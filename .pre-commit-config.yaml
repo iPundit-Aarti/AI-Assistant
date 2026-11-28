@@ -1,0 +1,19 @@
+# Install once with: cd backend && uv run pre-commit install --config ../.pre-commit-config.yaml
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+        files: ^backend/
+      - id: ruff-format
+        files: ^backend/
+  - repo: local
+    hooks:
+      - id: prettier
+        name: prettier
+        # Runs from the repo root (file paths are repo-relative); needs `pnpm install` in frontend/.
+        entry: node frontend/node_modules/prettier/bin/prettier.cjs --write --ignore-unknown --ignore-path frontend/.prettierignore
+        language: system
+        files: ^frontend/
+        exclude: ^frontend/pnpm-lock\.yaml$

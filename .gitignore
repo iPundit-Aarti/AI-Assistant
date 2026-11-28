@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+
+# Node / frontend
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local runtime data and secrets (never commit)
+.env
+.env.*
+lumen.local.yaml
+*.key
+.lumen/
+
+# Models and spike data downloaded at run time
+models/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

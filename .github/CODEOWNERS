@@ -1,0 +1,7 @@
+# Security-critical code needs review by the senior engineer (AGENTS.md, plan tasks marked 🔒).
+/backend/lumen/access/  @manoj-ipundit
+/backend/lumen/search/  @manoj-ipundit
+/backend/lumen/pii/     @manoj-ipundit
+/backend/lumen/crypto/  @manoj-ipundit
+/backend/lumen/auth/    @manoj-ipundit
+/backend/migrations/    @manoj-ipundit
