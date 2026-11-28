@@ -1,0 +1,43 @@
+{
+  "step": "step2_docling",
+  "machine": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "cpu": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+    "logical_cpus": 8,
+    "physical_cpus": 6,
+    "ram_gb": 7.6,
+    "torch_threads": "default"
+  },
+  "model_load_seconds": 148.023,
+  "files": [
+    {
+      "file": "handbook.pdf",
+      "seconds": 78.483,
+      "pages": 40,
+      "seconds_per_page": 1.96,
+      "tables_found": 20,
+      "characters": 60605,
+      "status": "ConversionStatus.SUCCESS"
+    },
+    {
+      "file": "scanned.pdf",
+      "seconds": 29.931,
+      "pages": 5,
+      "seconds_per_page": 5.99,
+      "tables_found": 3,
+      "characters": 6996,
+      "status": "ConversionStatus.SUCCESS"
+    },
+    {
+      "file": "policies.docx",
+      "seconds": 0.142,
+      "pages": 0,
+      "seconds_per_page": 0.14,
+      "tables_found": 1,
+      "characters": 7660,
+      "status": "ConversionStatus.SUCCESS"
+    }
+  ],
+  "peak_memory_mb": 1950.3
+}

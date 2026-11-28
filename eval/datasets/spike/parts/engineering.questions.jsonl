@@ -1,0 +1,10 @@
+{"id": "q-eng-01", "question": "How high can the mid-sized centrifugal pump push water at its sweet spot, and what's its pressure limit?", "answer_doc": "eng-002"}
+{"id": "q-eng-02", "question": "I need a number for a bearing we buy off the shelf from a supplier. What does that number look like and who gives it to me?", "answer_doc": "eng-005"}
+{"id": "q-eng-03", "question": "Which letters are we not allowed to use any more when bumping a drawing to its next issue?", "answer_doc": "eng-008"}
+{"id": "q-eng-04", "question": "What should the valve body be made of for a cold seawater intake line?", "answer_doc": "eng-010"}
+{"id": "q-eng-05", "question": "Who has to approve a small tweak like adding a note to a released part, and how long does it usually take?", "answer_doc": "eng-011"}
+{"id": "q-eng-06", "question": "How early do I need to reserve lab time at the UK site and how do I ask for it?", "answer_doc": "eng-018"}
+{"id": "q-eng-07", "question": "For inch drawings done for American clients, what's the default plus/minus on a three-decimal dimension?", "answer_doc": "eng-022"}
+{"id": "q-eng-08", "question": "What downstream pressure range can the bigger pilot-type regulator be adjusted to?", "answer_doc": "eng-020"}
+{"id": "q-eng-09", "question": "When I run a stress simulation on a casing, what margin against yield do I need at normal operating pressure?", "answer_doc": "eng-028"}
+{"id": "q-eng-10", "question": "How many years do we have to keep the CAD files of a pressure part after we stop using it?", "answer_doc": "eng-031"}
