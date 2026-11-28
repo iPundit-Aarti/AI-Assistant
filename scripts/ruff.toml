@@ -1,0 +1,2 @@
+# Use the backend's ruff settings for the repo scripts too.
+extend = "../backend/pyproject.toml"

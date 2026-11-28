@@ -61,13 +61,15 @@ jobs:
         run: uv sync --locked
 
       - name: Ruff format
-        run: uv run ruff format --check
+        run: uv run ruff format --check . ../scripts
 
       - name: Ruff lint
-        run: uv run ruff check
+        run: uv run ruff check . ../scripts
 
       - name: Mypy
-        run: uv run mypy lumen
+        run: |
+          uv run mypy lumen
+          uv run mypy --strict ../scripts/check_licenses.py ../scripts/make_notices.py
 
       - name: Check Postgres and pgvector
         if: runner.os == 'Linux'
@@ -121,6 +123,40 @@ jobs:
 
       - name: Build
         run: pnpm -r build
+
+  licenses:
+    name: license check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # setup-uv publishes only full version tags (no floating "v10").
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --locked
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Check licenses (02 §1 allow-list)
+        run: uv run --project backend python scripts/check_licenses.py
 
   secrets:
     name: secret scan (gitleaks)
