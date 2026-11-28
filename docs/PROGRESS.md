@@ -6,7 +6,7 @@ Updated by the developer (or agent) at the end of every task. Newest entries at 
 
 | Task | Who | Started | Notes |
 |---|---|---|---|
-| 0.4 Spike: local run and model choice | Claude (agent) | 2026-11-28 | **Paused** on 2026-11-28, waiting for a machine with 16 GB RAM for steps 4–5 (the laptop has 7.6 GB). Work so far is on branch `spike/task-0.4` (not pushed yet), with full notes there. |
+| 0.4 Spike: local run and model choice | Claude (agent) | 2026-11-28 | Paused on 2026-11-28 (laptop RAM); **resumed 2026-11-30** on the Ubuntu 24.04 VM `iep-ai` (8 vCPU, 11 GB RAM). Branch `spike/task-0.4`, rebased on `main` after 1.5. Done: spike scripts for steps 1–5 (`deploy/local/spike/`), 300 documents + 60 questions (`eval/datasets/spike/`), 314 tests pass; Windows results for steps 1–3 in `deploy/local/spike/results/windows/`. Found: pgserver 0.1.4 bundles PostgreSQL 16.2 + **pgvector 0.6.2** (no `halfvec`, no iterative scan; design needs ≥ 0.8). Stopped at step 4: 7.6 GB RAM laptop swaps with 0.6B models in full precision (~7.5 min per batch). Next: run steps 4–5 on a company server or the GitHub runner (16 GB), or in half precision locally; then steps 6–7, macOS/Ubuntu, ADR. License follow-ups for later tasks: torch (BSL-1.0, LLVM exception), cffi (MIT-0), regex (CNRI-Python), pypdfium2 (bundled libraries), pgserver (no metadata; LICENSE is Apache-2.0), aliases for "Apache 2.0 License" / "3-Clause BSD License". |
 
 ## Done
 

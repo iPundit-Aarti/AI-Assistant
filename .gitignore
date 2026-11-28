@@ -31,3 +31,6 @@ Thumbs.db
 
 # CI model cache
 .models-cache/
+
+# Spike working files (databases, samples, model outputs)
+deploy/local/spike/work/
