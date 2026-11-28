@@ -5,9 +5,9 @@ repos:
     hooks:
       - id: ruff-check
         args: [--fix]
-        files: ^backend/
+        files: ^(backend|scripts)/
       - id: ruff-format
-        files: ^backend/
+        files: ^(backend|scripts)/
   - repo: local
     hooks:
       - id: prettier

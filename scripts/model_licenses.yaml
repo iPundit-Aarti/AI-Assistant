@@ -1,0 +1,98 @@
+# AI model licenses, listed by hand (docs/02-REUSE-AND-LICENSES.md §3.4, §4).
+# scripts/make_notices.py copies the models marked `shipped: true` into
+# THIRD_PARTY_NOTICES.md. Licenses were checked against each model card on
+# 2026-11-28 (task 0.3). Re-check a card before shipping a new model or revision.
+#
+# `shipped` means the model is downloaded at install and delivered with the
+# product. Task 0.4 picks the default embedding model and reranker: set those
+# to `shipped: true` there.
+
+models:
+  # Embeddings
+  - id: microsoft/harrier-oss-v1-0.6b
+    use: Embeddings (default candidate, 1024 dims)
+    license: MIT
+    card: https://huggingface.co/microsoft/harrier-oss-v1-0.6b
+    shipped: false
+  - id: Qwen/Qwen3-Embedding-0.6B
+    use: Embeddings (default candidate, 1024 dims)
+    license: Apache-2.0
+    card: https://huggingface.co/Qwen/Qwen3-Embedding-0.6B
+    shipped: false
+  - id: BAAI/bge-m3
+    use: Embeddings (fallback, 1024 dims)
+    license: MIT
+    card: https://huggingface.co/BAAI/bge-m3
+    shipped: false
+
+  # Rerankers
+  - id: BAAI/bge-reranker-v2-m3
+    use: Reranker (default, multilingual)
+    license: Apache-2.0
+    card: https://huggingface.co/BAAI/bge-reranker-v2-m3
+    shipped: false
+  - id: cross-encoder/ms-marco-MiniLM-L6-v2
+    use: Reranker (fast, English)
+    license: Apache-2.0
+    card: https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2
+    shipped: false
+    note: Formerly named cross-encoder/ms-marco-MiniLM-L-6-v2 (the old name redirects).
+  - id: Qwen/Qwen3-Reranker-0.6B
+    use: Reranker candidate (spike only)
+    license: Apache-2.0
+    card: https://huggingface.co/Qwen/Qwen3-Reranker-0.6B
+    shipped: false
+    note: Official card says Apache-2.0; one secondary source differed (02 §3.4). Re-check before making it a default.
+  - id: mixedbread-ai/mxbai-rerank-base-v2
+    use: Reranker candidate (spike only)
+    license: Apache-2.0
+    card: https://huggingface.co/mixedbread-ai/mxbai-rerank-base-v2
+    shipped: false
+
+  # Parsing, OCR and personal-data screening (installed with the product)
+  - id: docling-project/docling-layout-heron
+    use: Document layout (Docling)
+    license: Apache-2.0
+    card: https://huggingface.co/docling-project/docling-layout-heron
+    shipped: true
+  - id: docling-project/docling-models
+    use: Table structure (Docling TableFormer)
+    license: Apache-2.0 AND CDLA-Permissive-2.0
+    card: https://huggingface.co/docling-project/docling-models
+    shipped: true
+    note: >-
+      The card lists both Apache-2.0 and CDLA-Permissive-2.0 (a permissive data
+      license not named in 02 §1). Confirm with the product owner in task 0.4,
+      before the first release that ships it.
+  - id: SWHL/RapidOCR
+    use: OCR (RapidOCR ONNX models)
+    license: Apache-2.0
+    card: https://huggingface.co/SWHL/RapidOCR
+    shipped: true
+  - id: spacy/en_core_web_lg
+    use: Language model for Presidio (personal-data screening)
+    license: MIT
+    card: https://huggingface.co/spacy/en_core_web_lg
+    shipped: true
+
+  # Optional chat models (customer's choice; not shipped by default)
+  - id: openai/gpt-oss-120b
+    use: Open-weight chat model (optional)
+    license: Apache-2.0
+    card: https://huggingface.co/openai/gpt-oss-120b
+    shipped: false
+  - id: openai/gpt-oss-20b
+    use: Open-weight helper model (optional)
+    license: Apache-2.0
+    card: https://huggingface.co/openai/gpt-oss-20b
+    shipped: false
+  - id: Qwen/Qwen3-4B
+    use: Local chat for development (Ollama qwen3:4b, optional)
+    license: Apache-2.0
+    card: https://huggingface.co/Qwen/Qwen3-4B
+    shipped: false
+  - id: Qwen/Qwen3-8B
+    use: Local chat for development (Ollama qwen3:8b, optional)
+    license: Apache-2.0
+    card: https://huggingface.co/Qwen/Qwen3-8B
+    shipped: false

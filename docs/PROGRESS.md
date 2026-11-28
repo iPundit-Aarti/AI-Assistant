@@ -6,7 +6,7 @@ Updated by the developer (or agent) at the end of every task. Newest entries at 
 
 | Task | Who | Started | Notes |
 |---|---|---|---|
-| — | | | |
+| 0.3 License check and notices | Claude (agent) | 2026-11-28 | Branch `chore/task-0.3`. Passing locally; waiting for the psycopg check in CI. |
 
 ## Done
 
