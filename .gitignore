@@ -28,3 +28,6 @@ models/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# CI model cache
+.models-cache/

@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    services:
+      # Service containers only run on Linux runners; an empty image skips it on Windows.
+      postgres:
+        image: ${{ matrix.os == 'ubuntu-latest' && 'pgvector/pgvector:pg16' || '' }}
+        env:
+          POSTGRES_USER: lumen
+          POSTGRES_PASSWORD: lumen
+          POSTGRES_DB: lumen_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lumen -d lumen_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Hugging Face model downloads land here so they can be cached between runs.
+      HF_HOME: ${{ github.workspace }}/.models-cache
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+
+      # setup-uv publishes only full version tags (no floating "v10").
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Cache model files
+        uses: actions/cache@v6
+        with:
+          path: .models-cache
+          key: models-${{ runner.os }}-${{ hashFiles('scripts/model_licenses.yaml') }}
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Ruff format
+        run: uv run ruff format --check
+
+      - name: Ruff lint
+        run: uv run ruff check
+
+      - name: Mypy
+        run: uv run mypy lumen
+
+      - name: Check Postgres and pgvector
+        if: runner.os == 'Linux'
+        env:
+          PGPASSWORD: lumen
+        run: >-
+          psql -h localhost -U lumen -d lumen_test -v ON_ERROR_STOP=1
+          -c "CREATE EXTENSION IF NOT EXISTS vector"
+          -c "SELECT version(), extversion FROM pg_extension WHERE extname = 'vector'"
+
+      - name: Pytest
+        env:
+          # Integration tests use this on Linux; on Windows it is unset and they skip.
+          LUMEN_TEST_DATABASE_URL: ${{ runner.os == 'Linux' && 'postgresql://lumen:lumen@localhost:5432/lumen_test' || '' }}
+        run: uv run pytest
+
+  frontend:
+    name: frontend (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Prettier
+        run: pnpm format:check
+
+      - name: ESLint
+        run: pnpm -r lint
+
+      - name: Vitest
+        run: pnpm -r test
+
+      - name: Build
+        run: pnpm -r build
+
+  secrets:
+    name: secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "$base/$tarball"
+          curl -sSfL "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt" | grep " $tarball\$" | sha256sum -c -
+          tar -xzf "$tarball" gitleaks
+
+      - name: Scan the full history for secrets
+        run: ./gitleaks git --redact --verbose --exit-code 1 .
