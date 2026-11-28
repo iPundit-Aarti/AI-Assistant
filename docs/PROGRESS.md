@@ -6,7 +6,7 @@ Updated by the developer (or agent) at the end of every task. Newest entries at 
 
 | Task | Who | Started | Notes |
 |---|---|---|---|
-| — | | | |
+| 0.2 CI pipeline | Claude (agent) | 2026-11-28 | Workflow written and passing locally; waiting for the pull-request check on GitHub. |
 
 ## Done
 
