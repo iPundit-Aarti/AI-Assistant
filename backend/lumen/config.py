@@ -1,0 +1,174 @@
+"""Settings from one YAML file plus `LUMEN_` environment variables (DESIGN §22).
+
+Priority, highest first: environment variables (`LUMEN_SERVER__PORT=9000`), the
+YAML file, then the defaults below. Secrets never go in the YAML file.
+
+Which YAML file: the one passed to `load_settings`, else `$LUMEN_CONFIG`, else
+`~/.lumen/lumen.yaml` (local), else `/etc/lumen/lumen.yaml` (VM), else none.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+    YamlConfigSettingsSource,
+)
+
+VM_CONFIG_FILE = Path("/etc/lumen/lumen.yaml")
+
+# A path where "~" means the user's home folder.
+HomePath = Annotated[Path, AfterValidator(lambda p: p.expanduser())]
+
+
+def _lumen_home(*parts: str) -> Path:
+    return Path.home().joinpath(".lumen", *parts)
+
+
+class Section(BaseModel):
+    """Base for config sections: unknown keys are errors, so typos don't go unnoticed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ServerSettings(Section):
+    host: str = "127.0.0.1"
+    port: int = 8600
+    public_url: str = "http://127.0.0.1:8600"
+
+
+class DatabaseSettings(Section):
+    # Passwords come from the key store or systemd credentials, never from here.
+    url: str = "postgresql+asyncpg://lumen_app@localhost/lumen"
+    worker_url: str = "postgresql+asyncpg://lumen_worker@localhost/lumen"
+    admin_url: str = "postgresql+asyncpg://lumen_admin@localhost/lumen"
+
+
+class StorageSettings(Section):
+    files_path: HomePath = Field(default_factory=lambda: _lumen_home("files"))
+
+
+class SecuritySettings(Section):
+    key_provider: Literal["keyring", "systemd", "file", "azure_keyvault", "aws_kms", "vault"] = (
+        "keyring"
+    )
+    session_hours: int = 8
+    idle_minutes: int = 30
+
+
+class SearchSettings(Section):
+    # Plugin names (embedder, reranker) are checked by the plugin registry (DESIGN §2.1).
+    language: Literal["english", "simple"] = "english"
+    embedder: str = "sentence_transformers"
+    embedding_model: str = "microsoft/harrier-oss-v1-0.6b"
+    embedding_dimensions: int = 1024
+    query_instruction: str = (
+        "Given a question from an employee, retrieve company documents that answer it"
+    )
+    reranker: str = "sentence_transformers"
+    reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    rerank_top: int = 20
+    min_rerank_score: float = 0.1
+    max_sources: int = 8
+
+
+class IngestSettings(Section):
+    chunker: str = "structured"
+    pii_screener: str = "presidio"
+    max_file_mb: int = 100
+    pii_names_only_is_sensitive: bool = False
+
+
+class ModelsSettings(Section):
+    cache_path: HomePath = Field(default_factory=lambda: _lumen_home("models"))
+    cpu_threads: int = 6
+
+
+class JobsSettings(Section):
+    process_document_workers: int = 6
+
+
+class HandoverSettings(Section):
+    enabled: bool = True
+    time_limit_minutes: int = 10
+    low_confidence_count: int = 2
+    thumbs_down_count: int = 2
+    auto: bool = False
+    wait_alert_seconds: int = 120
+
+
+class MemorySettings(Section):
+    enabled: bool = True
+    expire_months: int = 12
+
+
+class RetentionSettings(Section):
+    conversations_days: int = 365
+    chat_files_days: int = 30
+    audit_days: int = 730
+
+
+class Settings(BaseSettings):
+    """All settings in the config file (DESIGN §22)."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="LUMEN_", env_nested_delimiter="__", extra="forbid"
+    )
+
+    server: ServerSettings = Field(default_factory=ServerSettings)
+    database: DatabaseSettings = Field(default_factory=DatabaseSettings)
+    storage: StorageSettings = Field(default_factory=StorageSettings)
+    security: SecuritySettings = Field(default_factory=SecuritySettings)
+    search: SearchSettings = Field(default_factory=SearchSettings)
+    ingest: IngestSettings = Field(default_factory=IngestSettings)
+    models: ModelsSettings = Field(default_factory=ModelsSettings)
+    jobs: JobsSettings = Field(default_factory=JobsSettings)
+    handover: HandoverSettings = Field(default_factory=HandoverSettings)
+    memory: MemorySettings = Field(default_factory=MemorySettings)
+    retention: RetentionSettings = Field(default_factory=RetentionSettings)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Environment variables win over the YAML file; no .env or secrets folder."""
+        yaml_file = settings_cls.model_config.get("yaml_file")
+        if yaml_file is None:
+            return init_settings, env_settings
+        return init_settings, env_settings, YamlConfigSettingsSource(settings_cls, yaml_file)
+
+
+def find_config_file() -> Path | None:
+    """The YAML file to use when none is given (see the module docstring)."""
+    if chosen := os.environ.get("LUMEN_CONFIG"):
+        return Path(chosen).expanduser()
+    for candidate in (_lumen_home("lumen.yaml"), VM_CONFIG_FILE):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def load_settings(config_file: Path | None = None) -> Settings:
+    """Load settings; raises FileNotFoundError for a missing chosen file, ValidationError
+    for bad values."""
+    path = config_file or find_config_file()
+    if path is None:
+        return Settings()
+    if not path.is_file():
+        raise FileNotFoundError(f"config file not found: {path}")
+
+    class FileSettings(Settings):
+        model_config = SettingsConfigDict(yaml_file=path, yaml_file_encoding="utf-8")
+
+    return FileSettings()
