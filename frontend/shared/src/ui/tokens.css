@@ -1,0 +1,122 @@
+/*
+ * Design tokens (DESIGN §17.1). The only file with raw colour values.
+ * Components use the semantic tokens below, through Tailwind classes like
+ * bg-surface, text-muted, border-border, bg-accent (mapped in theme.css).
+ *
+ * Light is the default; dark applies with class "dark" (or data-theme="dark") on <html>
+ * or on the widget's shadow host. Customers may override --accent* for their brand.
+ * Text colours meet WCAG 2.2 AA (4.5:1) on --surface and --surface-raised.
+ */
+
+:root,
+:host {
+  /* Neutral 12-step scale: 1-2 backgrounds, 3-5 fills, 6-8 borders, 9-10 solid, 11-12 text. */
+  --gray-1: #fcfcfd;
+  --gray-2: #f7f8f9;
+  --gray-3: #eef0f2;
+  --gray-4: #e5e8eb;
+  --gray-5: #dce0e4;
+  --gray-6: #d1d6db;
+  --gray-7: #bfc6cc;
+  --gray-8: #a3acb4;
+  --gray-9: #78828b;
+  --gray-10: #6b757e;
+  --gray-11: #545d65;
+  --gray-12: #1b1f23;
+
+  --surface: var(--gray-2);
+  --surface-raised: #ffffff;
+  --surface-sunken: var(--gray-3);
+  --surface-hover: var(--gray-4);
+  --text: var(--gray-12);
+  --text-muted: var(--gray-11);
+  --border: var(--gray-6);
+  --border-control: var(
+    --gray-9
+  ); /* inputs and checkboxes: 3:1 against the surface */
+
+  --accent: #0f766e; /* deep teal */
+  --accent-hover: #115e59;
+  --accent-contrast: #ffffff;
+  --accent-subtle: #e3f3f1;
+  --accent-text: #0f6b64;
+
+  --danger: #b42318;
+  --danger-hover: #912018;
+  --danger-contrast: #ffffff;
+  --danger-subtle: #fdecea;
+  --danger-text: #a51f15;
+
+  --warning: #b54708;
+  --warning-contrast: #ffffff;
+  --warning-subtle: #fef4e6;
+  --warning-text: #93370d;
+
+  --success: #067647;
+  --success-contrast: #ffffff;
+  --success-subtle: #e7f6ee;
+  --success-text: #05603a;
+
+  --ring: var(--accent);
+  --overlay: rgb(16 18 20 / 0.45);
+  --shadow-popover:
+    0 4px 16px rgb(16 18 20 / 0.12), 0 1px 3px rgb(16 18 20 / 0.08);
+
+  color-scheme: light;
+}
+
+:root.dark,
+:root[data-theme="dark"],
+:host(.dark),
+:host([data-theme="dark"]),
+.dark {
+  /* Designed for dark, not inverted: no pure black, softer accents, same contrast rules. */
+  --gray-1: #111315;
+  --gray-2: #17191c;
+  --gray-3: #1f2225;
+  --gray-4: #262a2e;
+  --gray-5: #2d3136;
+  --gray-6: #363b40;
+  --gray-7: #434a50;
+  --gray-8: #59626a;
+  --gray-9: #6e7881;
+  --gray-10: #7c868f;
+  --gray-11: #b2bac1;
+  --gray-12: #eceef0;
+
+  --surface: var(--gray-1);
+  --surface-raised: var(--gray-2);
+  --surface-sunken: #0c0e10;
+  --surface-hover: var(--gray-4);
+  --text: var(--gray-12);
+  --text-muted: var(--gray-11);
+  --border: var(--gray-6);
+  --border-control: var(--gray-9);
+
+  --accent: #14b8a6;
+  --accent-hover: #2cc8b6;
+  --accent-contrast: #04211f;
+  --accent-subtle: #10302d;
+  --accent-text: #4fd1c1;
+
+  --danger: #f97066;
+  --danger-hover: #fb8a82;
+  --danger-contrast: #2a0a07;
+  --danger-subtle: #3a1714;
+  --danger-text: #fda29b;
+
+  --warning: #fdb022;
+  --warning-contrast: #2a1a00;
+  --warning-subtle: #34260b;
+  --warning-text: #fec84b;
+
+  --success: #47cd89;
+  --success-contrast: #052e1a;
+  --success-subtle: #0f2e1f;
+  --success-text: #75e0a7;
+
+  --overlay: rgb(0 0 0 / 0.6);
+  --shadow-popover: 0 4px 16px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.3);
+
+  color-scheme: dark;
+}

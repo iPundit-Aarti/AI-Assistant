@@ -31,3 +31,8 @@ Thumbs.db
 
 # CI model cache
 .models-cache/
+
+# Playwright output (task 2.3)
+frontend/app/screenshots/
+frontend/app/test-results/
+frontend/app/playwright-report/
