@@ -8,8 +8,14 @@ from typing import Annotated, NoReturn
 import typer
 from pydantic import ValidationError
 
-from lumen.config import load_settings
+from lumen.config import Settings, load_settings
 from lumen.log import configure_logging
+from lumen.plugins.registry import (
+    PluginError,
+    describe_plugins,
+    load_plugins,
+    plugin_setting_problems,
+)
 
 app = typer.Typer(
     name="lumen",
@@ -74,9 +80,24 @@ def migrate() -> None:
 
 
 @app.command()
-def doctor() -> None:
+def doctor(ctx: typer.Context) -> None:
     """Check the installation and show how to fix each problem."""
-    _not_built("doctor")
+    settings: Settings = ctx.obj
+    # Task 0.6 adds the other checks (Python, Postgres, key store, disk, models).
+    try:
+        load_plugins()
+    except PluginError as error:
+        typer.echo(f"FAIL plugins: {error}")
+        raise typer.Exit(1) from None
+    typer.echo("Registered plugins:")
+    for line in describe_plugins():
+        typer.echo(f"  {line}")
+    problems = plugin_setting_problems(settings)
+    for problem in problems:
+        typer.echo(f"FAIL {problem} Fix: install the plugin or change the setting.")
+    if problems:
+        raise typer.Exit(1)
+    typer.echo("OK   every plugin chosen in the settings is registered.")
 
 
 @app.command()
