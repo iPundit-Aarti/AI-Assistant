@@ -18,6 +18,7 @@ dependencies = [
     "sentence-transformers>=5.0",
     "spacy>=3.8,<3.9",
     "torch>=2.6",
+    "torchvision>=0.21",
 ]
 
 [dependency-groups]
@@ -34,6 +35,8 @@ package = false
 en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
 # PyPI's Linux torch wheels include CUDA (several GB); use the CPU build there (decision C7).
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+# torchvision (Docling's layout model) must come from the same index as torch.
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
