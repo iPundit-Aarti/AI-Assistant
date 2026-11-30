@@ -34,11 +34,31 @@ Hugging Face cache. Steps 4 and 5 run each model in its own process.
 
 Quick try with less data: `uv run python step1_pgvector.py --rows 20000 --queries 20`.
 
-## Not covered yet (task 0.4 steps 6 and 7)
+## Steps 6 and 7 (Linux VM)
 
-- Step 6, size profiles on a 4 vCPU / 16 GB Linux VM with 2 parsing processes.
-- Step 7, pgserver's Postgres under systemd for a day of restarts and `pg_dump` backups.
-- Runs on macOS and Ubuntu.
+| Step | Command | What it measures | Time |
+|---|---|---|---|
+| 6 | `uv run python step6_profile.py` | `small` profile (DESIGN §21.4): 2 parsing processes (Docling + Presidio) and the embedder + small reranker at once, on 4 CPUs; peak memory of all processes vs the 10 GB worker budget | 10–30 min |
+| 7 | `uv run python step7_service.py setup`, then `... run --hours 24`, then `... teardown` | pgserver's Postgres as a systemd user service: cycles of writes, `pg_dump` + restore check, clean restarts and hard kills | 24 h (Linux only) |
+
+Step 4 accepts `--batch-size` to use less memory; the scores don't change.
+
+## On a Linux VM
+
+```bash
+sudo apt update && sudo apt install -y git tmux
+curl -LsSf https://astral.sh/uv/install.sh | sh && source ~/.local/bin/env
+git clone -b spike/task-0.4 https://github.com/iPundit-Aarti/AI-Assistant.git ~/lumen
+cd ~/lumen/deploy/local/spike && uv sync && uv run pytest -q
+tmux new -s spike        # survives SSH drops: Ctrl+B then D to leave, `tmux attach -t spike` to return
+```
+
+Run steps 1–6 in order, then step 7 (it runs for a day). Results land in
+`results/linux/`; send them back with `git add results/linux`, `git commit` and `git push`.
+
+## Still to do elsewhere
+
+- The macOS run (steps 1–3), for example on GitHub's macOS runner.
 
 ## Clean up after the decision
 
