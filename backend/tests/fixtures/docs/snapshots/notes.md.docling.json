@@ -1,0 +1,44 @@
+[
+  {
+    "type": "heading",
+    "text": "Onboarding",
+    "level": 1,
+    "page": null
+  },
+  {
+    "type": "paragraph",
+    "text": "Welcome to the team. This page lists your first steps.",
+    "level": null,
+    "page": null
+  },
+  {
+    "type": "heading",
+    "text": "First day",
+    "level": 2,
+    "page": null
+  },
+  {
+    "type": "list",
+    "text": "- Collect your laptop from IT.\n- Meet your buddy.",
+    "level": null,
+    "page": null
+  },
+  {
+    "type": "heading",
+    "text": "Tools",
+    "level": 2,
+    "page": null
+  },
+  {
+    "type": "paragraph",
+    "text": "Install the command-line tools:",
+    "level": null,
+    "page": null
+  },
+  {
+    "type": "code",
+    "text": "setup-tools --all",
+    "level": null,
+    "page": null
+  }
+]

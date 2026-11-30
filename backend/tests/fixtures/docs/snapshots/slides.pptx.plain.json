@@ -1,0 +1,26 @@
+[
+  {
+    "type": "heading",
+    "text": "Quarterly Update",
+    "level": 1,
+    "page": 1
+  },
+  {
+    "type": "list",
+    "text": "- Revenue grew in every region\n- Two new offices opened",
+    "level": null,
+    "page": 1
+  },
+  {
+    "type": "heading",
+    "text": "Next Steps",
+    "level": 1,
+    "page": 2
+  },
+  {
+    "type": "list",
+    "text": "- Hire three support engineers\n- Launch the partner portal",
+    "level": null,
+    "page": 2
+  }
+]

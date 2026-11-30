@@ -198,6 +198,8 @@ class FakeExtractor(Extractor):
 
 
 def test_extractor_for_takes_first_match_and_fallback_last() -> None:
+    EXTRACTORS.classes.clear()  # only the two below (restored after the test)
+
     @register_extractor("plain_fake")
     class Plain(FakeExtractor):
         is_fallback = True

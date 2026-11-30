@@ -1,0 +1,8 @@
+[
+  {
+    "type": "table",
+    "text": "| Expense type    |   Limit (EUR) | Approval   |\n|-----------------|---------------|------------|\n| Hotel per night |           140 | Manager    |\n| Dinner          |            45 | None       |\n| Taxi per day    |            60 | Manager    |",
+    "level": null,
+    "page": 1
+  }
+]

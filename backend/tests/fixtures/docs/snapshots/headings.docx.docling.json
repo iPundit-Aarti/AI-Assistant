@@ -1,0 +1,56 @@
+[
+  {
+    "type": "heading",
+    "text": "Leave Policy",
+    "level": 1,
+    "page": null
+  },
+  {
+    "type": "heading",
+    "text": "Annual leave",
+    "level": 2,
+    "page": null
+  },
+  {
+    "type": "paragraph",
+    "text": "Full-time employees get 25 days of annual leave per year.",
+    "level": null,
+    "page": null
+  },
+  {
+    "type": "heading",
+    "text": "Carrying over",
+    "level": 3,
+    "page": null
+  },
+  {
+    "type": "paragraph",
+    "text": "Up to five unused days move to the next year.",
+    "level": null,
+    "page": null
+  },
+  {
+    "type": "list",
+    "text": "- Ask your manager first.\n- Use them before the end of March.",
+    "level": null,
+    "page": null
+  },
+  {
+    "type": "heading",
+    "text": "Sick leave",
+    "level": 2,
+    "page": null
+  },
+  {
+    "type": "paragraph",
+    "text": "Tell your manager before 10:00 on the first day.",
+    "level": null,
+    "page": null
+  },
+  {
+    "type": "table",
+    "text": "| Expense type    |   Limit (EUR) | Approval   |\n|-----------------|---------------|------------|\n| Hotel per night |           140 | Manager    |\n| Dinner          |            45 | None       |\n| Taxi per day    |            60 | Manager    |",
+    "level": null,
+    "page": null
+  }
+]
