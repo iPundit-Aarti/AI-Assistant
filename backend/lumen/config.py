@@ -10,10 +10,11 @@ Which YAML file: the one passed to `load_settings`, else `$LUMEN_CONFIG`, else
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -78,11 +79,33 @@ class SearchSettings(Section):
     max_sources: int = 8
 
 
+class PiiPattern(Section):
+    """A custom personal-data pattern (DESIGN §8.4), like an employee ID `EMP-\\d{6}`."""
+
+    name: str = Field(pattern=r"^[A-Z][A-Z0-9_]*$")  # finding type and label, like EMP_ID
+    regex: str
+    score: float = Field(default=0.8, ge=0, le=1)
+    sensitive_with_person: bool = True  # a name close to it makes the document sensitive
+
+    @field_validator("regex")
+    @classmethod
+    def _compiles(cls, value: str) -> str:
+        try:
+            re.compile(value)
+        except re.error as error:
+            raise ValueError(f"not a valid regular expression: {error}") from None
+        return value
+
+
 class IngestSettings(Section):
     chunker: str = "structured"
     pii_screener: str = "presidio"
     max_file_mb: int = 100
     pii_names_only_is_sensitive: bool = False
+    # Countries whose national ID numbers are detected (decided 2026-11-30: India and UK).
+    pii_id_countries: list[str] = Field(default_factory=lambda: ["IN", "UK"])
+    # Set in the portal later; until then here (task 1.8).
+    pii_custom_patterns: list[PiiPattern] = Field(default_factory=list)
 
 
 class ModelsSettings(Section):

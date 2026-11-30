@@ -1,0 +1,8 @@
+Project sync, Monday
+
+Attendees: Priya Testperson, Oliver Exampleton, Meera Sampleton.
+
+Priya walked through the release plan. Oliver will update the test suite before
+Thursday. Meera asked for a demo for the sales team next week.
+
+Actions: Oliver to share the test report; Priya to book the demo room.

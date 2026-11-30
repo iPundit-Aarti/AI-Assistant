@@ -34,11 +34,12 @@ from lumen.plugins.types import (
 )
 
 # Modules that hold built-in plugins; importing one registers its plugins.
-# Tasks 1.7-1.8 add their modules here.
+# Task 1.7 adds the embedder and reranker modules here.
 BUILTIN_MODULES: tuple[str, ...] = (
     "lumen.plugins.extractors.docling",
     "lumen.plugins.extractors.plain",
     "lumen.plugins.chunkers.structured",
+    "lumen.plugins.pii.presidio",
 )
 
 log = structlog.get_logger(__name__)
