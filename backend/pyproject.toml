@@ -6,11 +6,14 @@ readme = "../README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "docling[rapidocr]>=2.150",
+    "en-core-web-lg>=3.8.0",
     "openpyxl>=3.1",
+    "presidio-analyzer>=2.2",
     "pydantic-settings[yaml]>=2.6",
     "pypdfium2>=4.30",
     "python-docx>=1.1",
     "python-pptx>=1.0",
+    "spacy>=3.8,<3.9",
     "structlog>=24.4",
     "tiktoken>=0.8",
     "torch>=2.6",
@@ -38,6 +41,8 @@ dev = [
 ]
 
 [tool.uv.sources]
+# spaCy's English model for Presidio (MIT), pinned to a release wheel.
+en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
 # PyPI's Linux torch wheels include CUDA (several GB); use the CPU build there (decision C7).
 # torchvision (needed by Docling's layout model) must come from the same index as torch.
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]

@@ -2,6 +2,7 @@
 /backend/lumen/access/  @manoj-ipundit
 /backend/lumen/search/  @manoj-ipundit
 /backend/lumen/pii/     @manoj-ipundit
+/backend/lumen/plugins/pii/  @manoj-ipundit
 /backend/lumen/crypto/  @manoj-ipundit
 /backend/lumen/auth/    @manoj-ipundit
 /backend/migrations/    @manoj-ipundit

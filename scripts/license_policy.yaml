@@ -31,6 +31,10 @@ allowed:
   - BSL-1.0
   - Apache-2.0 WITH LLVM-exception
   - CNRI-Python
+  # Decided by the developer on 2026-11-30 (task 1.8): "MIT No Attribution", more
+  # permissive than MIT. Used by cffi (cryptography, argon2-cffi).
+  # https://opensource.org/license/mit-0
+  - MIT-0
 
 # 02 §1 "Allowed, unmodified only": install as a dependency, never copy or edit the files.
 allowed_unmodified:
@@ -181,3 +185,24 @@ exceptions:
       holds the whole MIT license text instead of the name, so it is matched here
       word for word. Reviewed by the agent on 2026-11-30 (task 1.6).
     url: https://github.com/openai/tiktoken/blob/main/LICENSE
+  - ecosystem: python
+    package: shapely
+    license: BSD-3-Clause
+    dev_only: false
+    note: >-
+      Needed by RapidOCR (Docling's OCR). The wheel bundles GEOS (LGPL-2.1) as
+      separate, unmodified shared libraries (geos*.dll / libgeos*.so). Found by a scan
+      of bundled license files in task 1.8. Accepted by the developer on 2026-11-30 for
+      development, like opencv-python-headless; MUST be re-decided with it before the
+      first release (task 2.10).
+    url: https://github.com/shapely/shapely/blob/main/LICENSE_GEOS
+  - ecosystem: python
+    package: pywin32
+    license: Python Software Foundation License
+    dev_only: false
+    note: >-
+      Windows only (Docling's PDF parser needs it); not installed on Linux servers. It
+      contains the unused `adodbapi` module under LGPL-2.1. Found by a scan of bundled
+      license files in task 1.8. Accepted by the developer on 2026-11-30 for
+      development; MUST be re-decided before the Windows laptop bundle ships (task 2.10).
+    url: https://github.com/mhammond/pywin32
