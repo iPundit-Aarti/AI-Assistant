@@ -1,0 +1,23 @@
+[
+  {
+    "position": 0,
+    "text": "Welcome to the team. This page lists your first steps.",
+    "token_count": 12,
+    "heading": "Onboarding",
+    "page": null
+  },
+  {
+    "position": 1,
+    "text": "- Collect your laptop from IT.\n- Meet your buddy.",
+    "token_count": 12,
+    "heading": "Onboarding > First day",
+    "page": null
+  },
+  {
+    "position": 2,
+    "text": "Install the command-line tools:\n\nsetup-tools --all",
+    "token_count": 10,
+    "heading": "Onboarding > Tools",
+    "page": null
+  }
+]

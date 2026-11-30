@@ -34,10 +34,11 @@ from lumen.plugins.types import (
 )
 
 # Modules that hold built-in plugins; importing one registers its plugins.
-# Tasks 1.6-1.8 add their modules here.
+# Tasks 1.7-1.8 add their modules here.
 BUILTIN_MODULES: tuple[str, ...] = (
     "lumen.plugins.extractors.docling",
     "lumen.plugins.extractors.plain",
+    "lumen.plugins.chunkers.structured",
 )
 
 log = structlog.get_logger(__name__)
