@@ -4,6 +4,11 @@ Backend packages come from pip-licenses, frontend packages from
 license-checker-rseidelsohn (docs/02-REUSE-AND-LICENSES.md §4). Exits with 1
 if any package is not allowed or has an unknown license, naming each one.
 
+It also reads the license files inside every shipped Python package and fails on
+a full GPL/LGPL/AGPL license text there (a library bundled in a binary wheel, like
+FFmpeg inside OpenCV), unless the text has the GCC Runtime Library Exception
+(02 §1) or the package has a reviewed `bundled_reviewed` entry in the policy.
+
 Run from the repo root or from backend/ (it needs the backend environment):
 
     uv run --project backend python scripts/check_licenses.py
@@ -20,7 +25,9 @@ import re
 import shutil
 import subprocess  # noqa: S404  (runs our own tools with fixed arguments)
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass, field
+from importlib.metadata import Distribution
 from pathlib import Path
 
 import yaml
@@ -74,6 +81,8 @@ class Policy:
     not_allowed_suffixes: list[str]
     aliases: dict[str, str]
     exceptions: dict[tuple[str, str], Exception_] = field(default_factory=dict)
+    # package (normalised name) -> copyleft kinds reviewed as bundled inside it
+    bundled_reviewed: dict[str, set[str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -113,6 +122,10 @@ def load_policy(path: Path = POLICY_FILE) -> Policy:
         not_allowed_suffixes=list(data.get("not_allowed_suffixes") or []),
         aliases=dict(data.get("aliases") or {}),
         exceptions=exceptions,
+        bundled_reviewed={
+            normalize_name(item["package"]): {str(kind) for kind in item["kinds"]}
+            for item in data.get("bundled_reviewed") or []
+        },
     )
 
 
@@ -221,6 +234,76 @@ def evaluate(package: Package, policy: Policy) -> Verdict:
 
     ok, reason = judge_license(package.license, policy)
     return Verdict(package, ok, reason)
+
+
+# --- copyleft license texts bundled inside shipped packages ----------------------
+
+COPYLEFT_TITLE = re.compile(
+    r"^\s*GNU\s+(LESSER\s+|LIBRARY\s+|AFFERO\s+)?GENERAL\s+PUBLIC\s+LICENSE\s*$",
+    re.MULTILINE | re.IGNORECASE,
+)
+LICENSE_FILE = re.compile(
+    r"(^|/)(licen[cs]e|copying|notice)[^/]*$|(^|/)(licenses|build_licenses|\.wheel-licenses)/",
+    re.IGNORECASE,
+)
+GCC_EXCEPTION = "GCC RUNTIME LIBRARY EXCEPTION"  # allowed by 02 §1
+
+
+@dataclass(frozen=True)
+class Bundled:
+    """A copyleft license text found in a license file inside a package."""
+
+    package: str
+    version: str
+    file: str  # path inside the installed package
+    kind: str  # "GPL", "LGPL" or "AGPL"
+
+
+def copyleft_kinds(text: str) -> set[str]:
+    """Copyleft licenses whose full text (title line) is in `text`, unless it carries the
+    GCC Runtime Library Exception. A mere mention ("GPL-compatible") is not a match."""
+    if GCC_EXCEPTION in text.upper():
+        return set()
+    names = {"LESSER": "LGPL", "LIBRARY": "LGPL", "AFFERO": "AGPL"}
+    return {
+        names.get((m.group(1) or "").strip().upper(), "GPL") for m in COPYLEFT_TITLE.finditer(text)
+    }
+
+
+def scan_bundled(shipped: set[str], dists: Iterable[Distribution] | None = None) -> list[Bundled]:
+    """Copyleft texts in the license files of the installed packages named in `shipped`."""
+    from importlib.metadata import distributions  # noqa: PLC0415
+
+    found: list[Bundled] = []
+    seen: set[str] = set()
+    for dist in distributions() if dists is None else dists:
+        name = normalize_name(dist.metadata["Name"] or "")
+        if name not in shipped or name in seen:
+            continue
+        seen.add(name)
+        for file in dist.files or []:
+            path = str(file).replace("\\", "/")
+            if not LICENSE_FILE.search(path):
+                continue
+            try:
+                text = Path(str(dist.locate_file(file))).read_text(
+                    encoding="utf-8", errors="replace"
+                )
+            except OSError:
+                continue
+            for kind in sorted(copyleft_kinds(text)):
+                found.append(Bundled(dist.metadata["Name"], dist.version, path, kind))
+    return found
+
+
+def bundled_problems(found: list[Bundled], policy: Policy) -> list[str]:
+    """One message per bundled copyleft text that has no reviewed entry."""
+    return [
+        f"[python] {b.package} {b.version} (ships): {b.kind} license text in {b.file} "
+        f"-> bundled copyleft is not on the allow-list: ask first (02 §1)"
+        for b in found
+        if b.kind not in policy.bundled_reviewed.get(normalize_name(b.package), set())
+    ]
 
 
 def failures(verdicts: list[Verdict]) -> list[Verdict]:
@@ -404,22 +487,39 @@ def main(argv: list[str] | None = None) -> int:
             print(("OK    " if verdict.ok else "FAIL  ") + describe(verdict))
         print()
 
+    bundled = scan_bundled(
+        {normalize_name(p.name) for p in packages if p.ecosystem == "python" and p.production}
+    )
+    problems = bundled_problems(bundled, policy)
+    if args.list:
+        for item in bundled:
+            ok = item.kind in policy.bundled_reviewed.get(normalize_name(item.package), set())
+            mark = "OK    " if ok else "FAIL  "
+            print(f"{mark}[bundled] {item.package}: {item.kind} in {item.file}")
+        print()
+
     bad = failures(verdicts)
     shipped = sum(p.production for p in packages)
-    if bad:
+    if bad or problems:
+        extra = f" and {len(problems)} bundled copyleft texts are not reviewed" if problems else ""
         print(
-            f"License check FAILED: {len(bad)} of {len(packages)} packages are not allowed:",
+            f"License check FAILED: {len(bad)} of {len(packages)} packages are not allowed{extra}:",
             file=sys.stderr,
         )
         for verdict in bad:
             print("  " + describe(verdict), file=sys.stderr)
+        for problem in problems:
+            print("  " + problem, file=sys.stderr)
         print(
             "Fix: remove the package, or record a reviewed decision in "
             "scripts/license_policy.yaml.",
             file=sys.stderr,
         )
         return 1
-    print(f"License check passed: {len(packages)} packages ({shipped} shipped), all allowed.")
+    print(
+        f"License check passed: {len(packages)} packages ({shipped} shipped), all allowed; "
+        f"{len(bundled)} bundled copyleft texts, all reviewed."
+    )
     return 0
 
 

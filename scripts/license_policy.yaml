@@ -142,20 +142,6 @@ exceptions:
       Decided by the developer on 2026-11-30 (task 1.5).
     url: https://github.com/pypdfium2-team/pypdfium2/tree/main/LICENSES
   - ecosystem: python
-    package: opencv-python-headless
-    license: Apache 2.0
-    dev_only: false
-    note: >-
-      Needed by RapidOCR (Docling's OCR). The wheel bundles FFmpeg (LGPL-2.1) as a
-      separate, unmodified shared library (opencv_videoio_ffmpeg on Windows;
-      libav* in opencv_python_headless.libs on Linux). Lumen never reads video.
-      Accepted by the developer on 2026-11-30 (task 1.5, option 1) for
-      development. MUST be re-decided by the product owner before the first
-      release (task 2.10): keep it (with a legal check of the LGPL terms: keep the
-      license text, never modify it, keep it a replaceable file) or ship our own
-      OpenCV build without FFmpeg.
-    url: https://github.com/opencv/opencv-python#licensing
-  - ecosystem: python
     package: tiktoken
     license: |-
         MIT License
@@ -185,10 +171,26 @@ exceptions:
       holds the whole MIT license text instead of the name, so it is matched here
       word for word. Reviewed by the agent on 2026-11-30 (task 1.6).
     url: https://github.com/openai/tiktoken/blob/main/LICENSE
-  - ecosystem: python
-    package: shapely
-    license: BSD-3-Clause
-    dev_only: false
+
+# Copyleft license texts found INSIDE shipped packages (check_licenses.py reads the
+# license files of every shipped package). Texts with the GCC Runtime Library Exception
+# are allowed by 02 §1 without an entry. Each entry lists the reviewed kinds
+# (GPL / LGPL / AGPL); any other kind found in that package still fails.
+bundled_reviewed:
+  - package: opencv-python-headless
+    kinds: [LGPL]
+    note: >-
+      Needed by RapidOCR (Docling's OCR). The wheel bundles FFmpeg (LGPL-2.1) as a
+      separate, unmodified shared library (opencv_videoio_ffmpeg on Windows;
+      libav* in opencv_python_headless.libs on Linux). Lumen never reads video.
+      Accepted by the developer on 2026-11-30 (task 1.5, option 1) for
+      development. MUST be re-decided by the product owner before the first
+      release (task 2.10): keep it (with a legal check of the LGPL terms: keep the
+      license text, never modify it, keep it a replaceable file) or ship our own
+      OpenCV build without FFmpeg.
+    url: https://github.com/opencv/opencv-python#licensing
+  - package: shapely
+    kinds: [LGPL]
     note: >-
       Needed by RapidOCR (Docling's OCR). The wheel bundles GEOS (LGPL-2.1) as
       separate, unmodified shared libraries (geos*.dll / libgeos*.so). Found by a scan
@@ -196,13 +198,28 @@ exceptions:
       development, like opencv-python-headless; MUST be re-decided with it before the
       first release (task 2.10).
     url: https://github.com/shapely/shapely/blob/main/LICENSE_GEOS
-  - ecosystem: python
-    package: pywin32
-    license: Python Software Foundation License
-    dev_only: false
+  - package: pywin32
+    kinds: [LGPL]
     note: >-
       Windows only (Docling's PDF parser needs it); not installed on Linux servers. It
       contains the unused `adodbapi` module under LGPL-2.1. Found by a scan of bundled
       license files in task 1.8. Accepted by the developer on 2026-11-30 for
       development; MUST be re-decided before the Windows laptop bundle ships (task 2.10).
     url: https://github.com/mhammond/pywin32
+  - package: pillow
+    kinds: [GPL]
+    note: >-
+      Pillow bundles FreeType, which is dual-licensed: the FreeType License (FTL) OR
+      GPL-2, so its LICENSE file contains the GPL text. We use FreeType under the
+      permissive FTL (its credit line is in THIRD_PARTY_NOTICES.md), as for pypdfium2.
+      Decided by the developer on 2026-11-30 (license scan follow-up).
+    url: https://github.com/python-pillow/Pillow/blob/main/LICENSE
+  - package: setuptools
+    kinds: [LGPL]
+    note: >-
+      Required at runtime by spaCy, thinc and PyTorch. It vendors `autocommand`
+      (LGPL-3.0), used only by two command-line helper scripts inside setuptools that
+      Lumen never runs. Accepted by the developer on 2026-11-30 for development, like
+      pywin32; MUST be re-decided before the first release (task 2.10), for example by
+      leaving the unused vendored folder out of the bundle.
+    url: https://github.com/pypa/setuptools/tree/main/setuptools/_vendor
