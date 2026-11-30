@@ -9,6 +9,7 @@ before the next one loads. The top 20 chunks per question are saved for step 5.
 
     uv run python step4_embeddings.py                  # all three models
     uv run python step4_embeddings.py --model BAAI/bge-m3
+    uv run python step4_embeddings.py --batch-size 8   # less memory, same scores
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ def candidates_file(model: str) -> str:
     return str(common.WORK_DIR / f"candidates_{model.replace('/', '__')}.json")
 
 
-def evaluate_model(model_name: str) -> dict[str, object]:
+def evaluate_model(model_name: str, batch_size: int = BATCH_SIZE) -> dict[str, object]:
     """Embed, rank and score one model (runs inside its own process)."""
     from sentence_transformers import SentenceTransformer  # noqa: PLC0415 (heavy import)
 
@@ -47,14 +48,14 @@ def evaluate_model(model_name: str) -> dict[str, object]:
     with common.timer() as doc_time:
         chunk_vectors = model.encode(
             [common.document_text(spec, c.text) for c in chunks],
-            batch_size=BATCH_SIZE,
+            batch_size=batch_size,
             normalize_embeddings=True,
             show_progress_bar=True,
         )
     with common.timer() as query_time:
         question_vectors = model.encode(
             [common.query_text(spec, q.question) for q in questions],
-            batch_size=BATCH_SIZE,
+            batch_size=batch_size,
             normalize_embeddings=True,
         )
 
@@ -77,6 +78,7 @@ def evaluate_model(model_name: str) -> dict[str, object]:
         "dimensions": dims,
         "query_instruction": spec.query_prompt or None,
         "chunks": len(chunks),
+        "batch_size": batch_size,
         "questions": len(questions),
         "load_seconds": load["seconds"],
         "embed_seconds": doc_time["seconds"],
@@ -94,11 +96,14 @@ def main() -> None:
     """Run one model (--model) or every model, each in a fresh process."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", choices=sorted(common.EMBEDDERS))
+    parser.add_argument(
+        "--batch-size", type=int, default=BATCH_SIZE, help="texts per batch (less = less memory)"
+    )
     args = parser.parse_args()
     common.WORK_DIR.mkdir(parents=True, exist_ok=True)
 
     if args.model:
-        result = evaluate_model(args.model)
+        result = evaluate_model(args.model, args.batch_size)
         out = common.WORK_DIR / f"step4_{args.model.replace('/', '__')}.json"
         out.write_text(json.dumps(result, indent=2), encoding="utf-8")
         print(json.dumps({k: v for k, v in result.items() if k != "missed_top10"}, indent=2))
@@ -107,7 +112,8 @@ def main() -> None:
     results = []
     for model in common.EMBEDDERS:
         print(f"\n=== {model} ===", flush=True)
-        subprocess.run([sys.executable, __file__, "--model", model], check=True)  # noqa: S603
+        command = [sys.executable, __file__, "--model", model, "--batch-size", str(args.batch_size)]
+        subprocess.run(command, check=True)  # noqa: S603
         out = common.WORK_DIR / f"step4_{model.replace('/', '__')}.json"
         results.append(json.loads(out.read_text(encoding="utf-8")))
     best = max(results, key=lambda r: (r["top5"], r["top10"], r["chunks_per_second"]))

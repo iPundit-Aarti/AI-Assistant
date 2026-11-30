@@ -177,6 +177,39 @@ def report(tag: str) -> str:
                 ],
             ),
         ]
+
+    if s6 := _load(folder, "step6_profile"):
+        search = s6["search"]
+        cpus = s6["cpus_used"]
+        out += [
+            "",
+            f"### Step 6: `small` profile ({cpus if isinstance(cpus, int) else len(cpus)} CPUs, "
+            f"{s6['parsing_workers']} parsing processes)",
+            f"Embedder `{s6['embedder']}`, reranker `{s6['reranker']}`; "
+            f"total {s6['total_seconds']} s",
+            f"Peak memory of all processes: **{s6['peak_total_memory_gb']} GB** "
+            f"(worker budget {s6['worker_budget_gb']} GB: "
+            f"{'fits' if s6['fits_small_profile'] else 'does NOT fit'}); "
+            f"main process {s6['peak_main_process_mb']} MB, "
+            f"parsing processes {s6['peak_worker_mb']} MB",
+            f"While parsing: {search['chunks_per_second']} chunks/s embedded; rerank p50 "
+            f"{search['rerank_ms_per_question_p50']} ms, "
+            f"p95 {search['rerank_ms_per_question_p95']} ms per question",
+        ]
+
+    if s7 := _load(folder, "step7_service"):
+        restart, kill = s7["restart_seconds"], s7["recovery_after_kill_seconds"]
+        out += [
+            "",
+            "### Step 7: pgserver Postgres as a systemd service",
+            f"{s7['cycles']} cycles ({s7['hours_planned']} h planned, started {s7['started']}): "
+            f"{s7['clean_restarts']} clean restarts, {s7['hard_kills']} hard kills, "
+            f"{s7['restores_ok']} backups restored OK; data lost: {s7['data_lost']}; "
+            f"verdict: **{s7['verdict']}**",
+            f"Restart p50/max {restart['p50']}/{restart['max']} s; recovery after kill "
+            f"p50/max {kill['p50']}/{kill['max']} s; pg_dump p50 {s7['dump_seconds']['p50']} s",
+            *(f"- {failure}" for failure in s7["failures"][:10]),
+        ]
     return "\n".join(out) + "\n"
 
 
