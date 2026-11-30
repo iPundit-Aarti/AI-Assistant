@@ -219,3 +219,85 @@ def test_model_licenses_file_loads() -> None:
     models = mn.load_models(SCRIPTS / "model_licenses.yaml")
     assert models
     assert all(m.card.startswith("https://") for m in models)
+
+
+# --- copyleft texts bundled inside shipped packages ---------------------------------
+
+LGPL_TEXT = (
+    "                  GNU LESSER GENERAL PUBLIC LICENSE\n       Version 2.1, February 1999\n..."
+)
+GPL_WITH_GCC = (
+    "                    GNU GENERAL PUBLIC LICENSE\n...\n"
+    "GCC RUNTIME LIBRARY EXCEPTION\nVersion 3.1, 31 March 2009\n"
+)
+MENTION_ONLY = "This license is GPL-compatible; see the GNU General Public License for details."
+
+
+def make_dist(root: Path, name: str, files: dict[str, str]) -> Path:
+    """An installed-package folder (.dist-info with RECORD) holding the given files."""
+    info = root / f"{name.replace('-', '_')}-1.0.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n")
+    record = []
+    for relative, text in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        record.append(f"{relative},,")
+    (info / "RECORD").write_text("\n".join(record) + "\n")
+    return info
+
+
+def test_copyleft_kinds() -> None:
+    assert cl.copyleft_kinds(LGPL_TEXT) == {"LGPL"}
+    assert cl.copyleft_kinds("GNU AFFERO GENERAL PUBLIC LICENSE\nVersion 3") == {"AGPL"}
+    assert cl.copyleft_kinds("   GNU GENERAL PUBLIC LICENSE   \n") == {"GPL"}
+    assert cl.copyleft_kinds(GPL_WITH_GCC) == set()  # allowed by 02 §1
+    assert cl.copyleft_kinds(MENTION_ONLY) == set()  # a mention is not the license text
+
+
+def test_scan_finds_lgpl_hidden_in_a_shipped_package(tmp_path: Path) -> None:
+    """The OpenCV case: metadata says Apache 2.0, a bundled file is LGPL."""
+    from importlib.metadata import Distribution
+
+    info = make_dist(
+        tmp_path,
+        "hidden-lgpl",
+        {
+            "hidden_lgpl-1.0.dist-info/LICENSE-3RD-PARTY.txt": LGPL_TEXT,
+            "hidden_lgpl/code.py": LGPL_TEXT,
+        },
+    )
+    other = make_dist(tmp_path / "b", "clean", {"clean-1.0.dist-info/LICENSE": MENTION_ONLY})
+    dists = [Distribution.at(info), Distribution.at(other)]
+    found = cl.scan_bundled({"hidden-lgpl", "clean"}, dists)
+    assert [(b.package, b.kind) for b in found] == [("hidden-lgpl", "LGPL")]
+    assert (
+        found[0].file == "hidden_lgpl-1.0.dist-info/LICENSE-3RD-PARTY.txt"
+    )  # code files are not read
+
+
+def test_scan_skips_packages_that_do_not_ship(tmp_path: Path) -> None:
+    from importlib.metadata import Distribution
+
+    info = make_dist(tmp_path, "dev-tool", {"dev_tool-1.0.dist-info/LICENSE": LGPL_TEXT})
+    assert cl.scan_bundled(set(), [Distribution.at(info)]) == []
+
+
+def test_unreviewed_bundled_copyleft_fails_and_names_the_file() -> None:
+    found = [cl.Bundled("hidden-lgpl", "1.0", "x.dist-info/LICENSE", "LGPL")]
+    problems = cl.bundled_problems(found, POLICY)
+    assert len(problems) == 1
+    assert (
+        "hidden-lgpl" in problems[0]
+        and "x.dist-info/LICENSE" in problems[0]
+        and "LGPL" in problems[0]
+    )
+
+
+def test_reviewed_bundled_copyleft_passes() -> None:
+    """opencv-python-headless (FFmpeg, LGPL) has a reviewed entry in the policy."""
+    found = [cl.Bundled("opencv-python-headless", "5.1", "cv2/LICENSE-3RD-PARTY.txt", "LGPL")]
+    assert cl.bundled_problems(found, POLICY) == []
+    gpl = [cl.Bundled("opencv-python-headless", "5.1", "cv2/LICENSE-3RD-PARTY.txt", "GPL")]
+    assert len(cl.bundled_problems(gpl, POLICY)) == 1  # only the reviewed kind is allowed
