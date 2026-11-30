@@ -13,6 +13,7 @@ dependencies = [
     "python-pptx>=1.0",
     "structlog>=24.4",
     "torch>=2.6",
+    "torchvision>=0.21",
     "typer>=0.15",
 ]
 
@@ -36,7 +37,9 @@ dev = [
 
 [tool.uv.sources]
 # PyPI's Linux torch wheels include CUDA (several GB); use the CPU build there (decision C7).
+# torchvision (needed by Docling's layout model) must come from the same index as torch.
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
