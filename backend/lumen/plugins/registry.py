@@ -16,15 +16,31 @@ from __future__ import annotations
 import importlib
 from collections.abc import Callable
 from importlib.metadata import entry_points
+from pathlib import Path
 from typing import Any, cast
+
+import structlog
 
 from lumen.config import Settings
 from lumen.errors import LumenError
-from lumen.plugins.types import Chunker, Embedder, Extractor, PiiScreener, Plugin, Reranker
+from lumen.plugins.types import (
+    Block,
+    Chunker,
+    Embedder,
+    Extractor,
+    PiiScreener,
+    Plugin,
+    Reranker,
+)
 
 # Modules that hold built-in plugins; importing one registers its plugins.
-# Tasks 1.5-1.8 add their modules here.
-BUILTIN_MODULES: tuple[str, ...] = ()
+# Tasks 1.6-1.8 add their modules here.
+BUILTIN_MODULES: tuple[str, ...] = (
+    "lumen.plugins.extractors.docling",
+    "lumen.plugins.extractors.plain",
+)
+
+log = structlog.get_logger(__name__)
 
 
 class PluginError(LumenError):
@@ -37,6 +53,12 @@ class UnknownPluginError(PluginError):
     """The settings name a plugin that isn't registered."""
 
     code = "unknown_plugin"
+
+
+class ExtractionError(LumenError):
+    """A file's text could not be extracted (the document gets status `failed`)."""
+
+    code = "extraction_failed"
 
 
 class Registry[P: Plugin]:
@@ -192,3 +214,24 @@ def describe_plugins() -> list[str]:
         f"{registry.kind}s: {', '.join(registry.names()) or '(none)'}"
         for registry in ALL_REGISTRIES
     ]
+
+
+def extract_with_fallback(path: Path, mime: str, settings: Settings) -> list[Block]:
+    """Extract with the first extractor that handles `mime`; if it fails, try the next
+    (fallbacks last). Raises ExtractionError naming every extractor that failed."""
+    ordered = sorted(EXTRACTORS.classes.items(), key=lambda item: item[1].is_fallback)
+    failures = []
+    for name, cls in ordered:
+        extractor = cls(settings)
+        if not extractor.can_handle(mime):
+            continue
+        try:
+            return extractor.extract(path)
+        except Exception as error:  # any parser bug must not stop the fallback
+            # Only the error type: messages can quote the file's content or name.
+            log.warning("extractor_failed", extractor=name, error=type(error).__name__)
+            reason = str(error) if isinstance(error, ExtractionError) else type(error).__name__
+            failures.append(f"{name}: {reason}")
+    if not failures:
+        raise ExtractionError(f"No extractor handles {mime!r}.")
+    raise ExtractionError("Every extractor failed. " + "; ".join(failures))

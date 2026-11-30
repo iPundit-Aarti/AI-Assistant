@@ -1,0 +1,56 @@
+[
+  {
+    "type": "heading",
+    "text": "IT Help",
+    "level": 1,
+    "page": null
+  },
+  {
+    "type": "paragraph",
+    "text": "Most problems are solved by restarting the laptop.",
+    "level": null,
+    "page": null
+  },
+  {
+    "type": "heading",
+    "text": "Passwords",
+    "level": 2,
+    "page": null
+  },
+  {
+    "type": "paragraph",
+    "text": "Passwords expire every 90 days.",
+    "level": null,
+    "page": null
+  },
+  {
+    "type": "paragraph",
+    "text": "Use at least 14 characters.",
+    "level": null,
+    "page": null
+  },
+  {
+    "type": "paragraph",
+    "text": "Never share your password.",
+    "level": null,
+    "page": null
+  },
+  {
+    "type": "paragraph",
+    "text": "Service Hours",
+    "level": null,
+    "page": null
+  },
+  {
+    "type": "paragraph",
+    "text": "Help desk 08:00-18:00",
+    "level": null,
+    "page": null
+  },
+  {
+    "type": "paragraph",
+    "text": "On-call Always",
+    "level": null,
+    "page": null
+  }
+]

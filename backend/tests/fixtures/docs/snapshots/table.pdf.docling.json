@@ -1,0 +1,38 @@
+[
+  {
+    "type": "heading",
+    "text": "1. Booking travel",
+    "level": 2,
+    "page": 1
+  },
+  {
+    "type": "paragraph",
+    "text": "Employees book trips through the travel desk at least ten days before departure. Economy class is the default for flights shorter than six hours.",
+    "level": null,
+    "page": 1
+  },
+  {
+    "type": "heading",
+    "text": "2. Expense limits",
+    "level": 2,
+    "page": 1
+  },
+  {
+    "type": "paragraph",
+    "text": "The limits below apply in every country.",
+    "level": null,
+    "page": 1
+  },
+  {
+    "type": "table",
+    "text": "| Expense type    |   Limit (EUR) | Approval   |\n|-----------------|---------------|------------|\n| Hotel per night |           140 | Manager    |\n| Dinner          |            45 | None       |\n| Taxi per day    |            60 | Manager    |",
+    "level": null,
+    "page": 1
+  },
+  {
+    "type": "heading",
+    "text": "Travel Policy",
+    "level": 2,
+    "page": 1
+  }
+]
