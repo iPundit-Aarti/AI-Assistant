@@ -1,0 +1,30 @@
+[
+  {
+    "position": 0,
+    "text": "Full-time employees get 25 days of annual leave per year.",
+    "token_count": 13,
+    "heading": "Leave Policy > Annual leave",
+    "page": null
+  },
+  {
+    "position": 1,
+    "text": "Up to five unused days move to the next year.\n\n- Ask your manager first.\n- Use them before the end of March.",
+    "token_count": 26,
+    "heading": "Leave Policy > Annual leave > Carrying over",
+    "page": null
+  },
+  {
+    "position": 2,
+    "text": "Tell your manager before 10:00 on the first day.",
+    "token_count": 13,
+    "heading": "Leave Policy > Sick leave",
+    "page": null
+  },
+  {
+    "position": 3,
+    "text": "| Expense type | Limit (EUR) | Approval |\n| --- | --- | --- |\n| Hotel per night | 140 | Manager |\n| Dinner | 45 | None |\n| Taxi per day | 60 | Manager |",
+    "token_count": 46,
+    "heading": "Leave Policy > Sick leave",
+    "page": null
+  }
+]

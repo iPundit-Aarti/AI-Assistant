@@ -39,6 +39,11 @@ class Chunk:
     page: int | None = None
 
 
+def embedding_text(title: str, chunk: Chunk) -> str:
+    """The text sent for embedding: title, heading path, then the chunk (DESIGN §8.5)."""
+    return f"{title}\n{chunk.heading or ''}\n\n{chunk.text}"
+
+
 @dataclass(frozen=True)
 class Finding:
     """Where personal data was found. Positions only, never the value itself."""

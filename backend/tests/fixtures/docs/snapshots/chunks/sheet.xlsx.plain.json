@@ -1,0 +1,9 @@
+[
+  {
+    "position": 0,
+    "text": "| Expense type | Limit (EUR) | Approval |\n| --- | --- | --- |\n| Hotel per night | 140 | Manager |\n| Dinner | 45 | None |\n| Taxi per day | 60 | Manager |",
+    "token_count": 46,
+    "heading": "Expense limits",
+    "page": null
+  }
+]
