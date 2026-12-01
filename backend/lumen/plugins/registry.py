@@ -22,6 +22,7 @@ from typing import Any, cast
 import structlog
 
 from lumen.config import Settings
+from lumen.connectors.base import Connector, ConnectorContext
 from lumen.errors import LumenError
 from lumen.plugins.types import (
     Block,
@@ -29,7 +30,6 @@ from lumen.plugins.types import (
     Embedder,
     Extractor,
     PiiScreener,
-    Plugin,
     Reranker,
 )
 
@@ -44,6 +44,7 @@ BUILTIN_MODULES: tuple[str, ...] = (
     "lumen.plugins.embedders.ollama",
     "lumen.plugins.embedders.litellm",
     "lumen.plugins.embedders.fake",
+    "lumen.connectors.upload",
 )
 
 log = structlog.get_logger(__name__)
@@ -73,16 +74,16 @@ class ExtractionError(LumenError):
     code = "extraction_failed"
 
 
-class Registry[P: Plugin]:
+class Registry[P]:
     """Name -> class for one kind of plugin."""
 
-    def __init__(self, kind: str, interface: type[Plugin], entry_point_group: str) -> None:
+    def __init__(self, kind: str, interface: type, entry_point_group: str) -> None:
         self.kind = kind  # "embedder"
         self.interface = interface
         self.entry_point_group = entry_point_group  # "lumen.embedders"
         self.classes: dict[str, type[P]] = {}
 
-    def register[C: type[Plugin]](self, name: str) -> Callable[[C], C]:
+    def register[C: type](self, name: str) -> Callable[[C], C]:
         """Class decorator that registers the class under `name`."""
 
         def wrap(cls: C) -> C:
@@ -138,12 +139,14 @@ CHUNKERS: Registry[Chunker] = Registry("chunker", Chunker, "lumen.chunkers")
 EMBEDDERS: Registry[Embedder] = Registry("embedder", Embedder, "lumen.embedders")
 RERANKERS: Registry[Reranker] = Registry("reranker", Reranker, "lumen.rerankers")
 PII_SCREENERS: Registry[PiiScreener] = Registry("pii_screener", PiiScreener, "lumen.pii_screeners")
+CONNECTORS: Registry[Connector] = Registry("connector", Connector, "lumen.connectors")
 ALL_REGISTRIES: tuple[Registry[Any], ...] = (
     EXTRACTORS,
     CHUNKERS,
     EMBEDDERS,
     RERANKERS,
     PII_SCREENERS,
+    CONNECTORS,
 )
 
 register_extractor = EXTRACTORS.register
@@ -151,6 +154,7 @@ register_chunker = CHUNKERS.register
 register_embedder = EMBEDDERS.register
 register_reranker = RERANKERS.register
 register_pii_screener = PII_SCREENERS.register
+register_connector = CONNECTORS.register
 
 
 def load_plugins() -> None:
@@ -235,6 +239,14 @@ def extractor_for(mime: str, settings: Settings) -> Extractor:
     raise UnknownPluginError(
         f"No extractor handles {mime!r}. Registered: {', '.join(EXTRACTORS.names()) or 'none'}."
     )
+
+
+def make_connector(
+    type_: str, config: dict[str, Any], secrets: dict[str, Any], ctx: ConnectorContext
+) -> Connector:
+    """The connector for a source's `type`, with its settings and secrets checked."""
+    cls = CONNECTORS.get(type_, "connectors.type")
+    return cls(cls.Settings.model_validate(config), cls.Secrets.model_validate(secrets), ctx)
 
 
 def describe_plugins() -> list[str]:
