@@ -1,0 +1,259 @@
+"""SQLAlchemy models for the core schema (task 1.1).
+
+Tables from DESIGN §5.1 (users, settings), §5.2 (connectors, access_rules, documents,
+chunks), §7 (jobs, schedules) and §5.5 (audit_log). Other tables come with the phases
+that need them. The migration in `backend/migrations/` creates exactly this schema.
+IDs are UUIDv7 made by the application (AGENTS.md); times are UTC with time zone.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pgvector.sqlalchemy import HALFVEC
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Computed,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, CITEXT, JSONB, TSVECTOR, UUID
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+EMBEDDING_DIMENSIONS = 1024  # DESIGN §8.6; checked at start-up against search.embedding_dimensions
+
+
+class Base(DeclarativeBase):
+    """Base class of every Lumen table."""
+
+
+def _now() -> Any:
+    return mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+# --- §5.1 People and settings ---------------------------------------------------------------
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("status IN ('active','suspended','deleted')", name="users_status_check"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    email: Mapped[str] = mapped_column(CITEXT, unique=True, nullable=False)
+    display_name: Mapped[str | None] = mapped_column(Text)
+    external_id: Mapped[str | None] = mapped_column(Text, unique=True)  # login provider subject
+    password_hash: Mapped[str | None] = mapped_column(Text)  # local accounts only (argon2id)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="active")
+    is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    is_agent: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    created_at: Mapped[datetime] = _now()
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Setting(Base):
+    """One row per setting key, edited in the portal."""
+
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    value: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    updated_at: Mapped[datetime] = _now()
+
+
+# --- §5.2 Sources, documents and chunks -------------------------------------------------------
+
+
+class Connector(Base):
+    __tablename__ = "connectors"
+    __table_args__ = (
+        CheckConstraint(
+            "access_mode IN ('portal_roles','source_permissions')",
+            name="connectors_access_mode_check",
+        ),
+        CheckConstraint(
+            "pii_policy IN ('review','redact','allow')", name="connectors_pii_policy_check"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    type: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    config: Mapped[Any] = mapped_column(JSONB, nullable=False)  # non-secret settings
+    secrets_enc: Mapped[bytes | None] = mapped_column(LargeBinary)  # encrypted credentials
+    access_mode: Mapped[str] = mapped_column(Text, nullable=False, server_default="portal_roles")
+    default_access: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default=text("'{everyone}'")
+    )
+    pii_policy: Mapped[str] = mapped_column(Text, nullable=False, server_default="review")
+    schedule: Mapped[str | None] = mapped_column(Text)  # cron
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    cursor: Mapped[Any | None] = mapped_column(JSONB)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_permission_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = _now()
+
+
+class AccessRule(Base):
+    """Portal rule: "folder /HR/Policies -> roles {hr, managers}"; longest prefix wins."""
+
+    __tablename__ = "access_rules"
+    __table_args__ = (UniqueConstraint("connector_id", "path_prefix"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    connector_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("connectors.id", ondelete="CASCADE"), nullable=False
+    )
+    path_prefix: Mapped[str] = mapped_column(Text, nullable=False)
+    access: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
+
+
+class Document(Base):
+    __tablename__ = "documents"
+    __table_args__ = (
+        UniqueConstraint("connector_id", "external_id"),
+        CheckConstraint(
+            "pii_status IN ('pending','clean','redacted','held','approved')",
+            name="documents_pii_status_check",
+        ),
+        CheckConstraint(
+            "status IN ('queued','processing','indexed','held','failed','deleted')",
+            name="documents_status_check",
+        ),
+        Index("documents_access", "access", postgresql_using="gin"),
+        Index("documents_status", "connector_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    connector_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("connectors.id", ondelete="CASCADE"), nullable=False
+    )
+    external_id: Mapped[str] = mapped_column(Text, nullable=False)
+    path: Mapped[str | None] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    mime_type: Mapped[str | None] = mapped_column(Text)
+    content_hash: Mapped[str | None] = mapped_column(Text)
+    source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    access: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
+    access_source: Mapped[Any | None] = mapped_column(JSONB)
+    access_override: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    pii_status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
+    pii_findings: Mapped[Any | None] = mapped_column(JSONB)  # types, counts, positions; no values
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="queued")
+    error: Mapped[str | None] = mapped_column(Text)
+    file_path: Mapped[str | None] = mapped_column(Text)
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _now()
+
+
+class Chunk(Base):
+    __tablename__ = "chunks"
+    __table_args__ = (
+        Index("chunks_access", "access", postgresql_using="gin"),
+        Index("chunks_search_text", "search_text", postgresql_using="gin"),
+        Index(
+            "chunks_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"embedding": "halfvec_cosine_ops"},
+        ),
+        Index("chunks_document", "document_id", "position"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    heading: Mapped[str | None] = mapped_column(Text)
+    page: Mapped[int | None] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    token_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    access: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False
+    )  # copy of documents.access
+    search_text: Mapped[Any] = mapped_column(
+        TSVECTOR,
+        Computed("to_tsvector('english', coalesce(heading,'') || ' ' || text)", persisted=True),
+    )
+    embedding: Mapped[Any | None] = mapped_column(HALFVEC(EMBEDDING_DIMENSIONS))
+
+
+# --- §7 Background jobs ------------------------------------------------------------------------
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued','running','done','failed')", name="jobs_status_check"),
+        Index(
+            "jobs_ready", text("priority DESC"), "id", postgresql_where=text("status = 'queued'")
+        ),
+        Index(
+            "jobs_unique_active",
+            "unique_key",
+            unique=True,
+            postgresql_where=text("status IN ('queued','running') AND unique_key IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    payload: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("5"))
+    run_after: Mapped[datetime] = _now()
+    locked_by: Mapped[str | None] = mapped_column(Text)
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    unique_key: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Schedule(Base):
+    __tablename__ = "schedules"
+
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+    cron: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    payload: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+
+
+# --- §5.5 Audit log ---------------------------------------------------------------------------
+
+
+class AuditLog(Base):
+    """Every search, tool call, admin change and handover. The app may only add and read rows."""
+
+    __tablename__ = "audit_log"
+    __table_args__ = (Index("audit_log_at_idx", "at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = _now()
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    action: Mapped[str] = mapped_column(Text, nullable=False)
+    target: Mapped[str | None] = mapped_column(Text)
+    details: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))

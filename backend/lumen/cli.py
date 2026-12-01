@@ -74,6 +74,17 @@ def init(
     home: Annotated[
         Path | None, typer.Option(help="Folder for config and data (default ~/.lumen).")
     ] = None,
+    admin_url: Annotated[
+        str | None,
+        typer.Option(
+            help="A Postgres superuser login "
+            "(for example postgresql://postgres@localhost/postgres): "
+            "Lumen creates its database and roles. The password is asked for, never stored."
+        ),
+    ] = None,
+    database_name: Annotated[
+        str, typer.Option(help="Name of the database --admin-url creates.")
+    ] = "lumen",
 ) -> None:
     """Set up ~/.lumen: config, folders, master key, database connection, models."""
     from lumen import install  # noqa: PLC0415 (keeps `lumen --help` fast)
@@ -88,6 +99,9 @@ def init(
             dev=dev,
             force=force,
             echo=typer.echo,
+            admin_url=admin_url,
+            database_name=database_name,
+            ask_password=lambda: typer.prompt("Admin password", hide_input=True),
         )
     except install.InitError as error:
         typer.echo(f"lumen init: {error}", err=True)
@@ -142,9 +156,25 @@ def worker() -> None:
 
 
 @app.command()
-def migrate() -> None:
-    """Bring the database up to date (Alembic migrations)."""
-    _not_built("migrate")
+def migrate(
+    ctx: typer.Context,
+    down: Annotated[
+        str | None,
+        typer.Option(help="Go back to this revision instead (`base` = no tables)."),
+    ] = None,
+) -> None:
+    """Bring the database up to date (Alembic migrations, as lumen_migrator)."""
+    from lumen.db.migrate import migrate as run_migrations  # noqa: PLC0415
+    from lumen.db.migrate import migrator_dsn  # noqa: PLC0415
+    from lumen.log import redact_text  # noqa: PLC0415
+
+    target = down or "head"
+    try:
+        run_migrations(migrator_dsn(ctx.obj), target, down=down is not None)
+    except Exception as error:  # say what went wrong, without passwords
+        typer.echo(f"lumen migrate: {redact_text(f'{type(error).__name__}: {error}')}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"Database is at {'revision ' + target if down else 'the newest revision'}.")
 
 
 @app.command()
