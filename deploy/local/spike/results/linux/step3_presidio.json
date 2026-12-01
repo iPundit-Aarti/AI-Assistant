@@ -1,0 +1,70 @@
+{
+  "step": "step3_presidio",
+  "machine": {
+    "os": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpu": "x86_64",
+    "logical_cpus": 8,
+    "physical_cpus": 4,
+    "ram_gb": 11.7,
+    "torch_threads": "default"
+  },
+  "load_seconds": 4.415,
+  "files": [
+    {
+      "file": "handbook.pdf.md",
+      "characters": 60582,
+      "seconds": 11.492,
+      "characters_per_second": 5272,
+      "findings": {
+        "DATE_TIME": 217,
+        "LOCATION": 142,
+        "US_DRIVER_LICENSE": 25,
+        "PERSON": 8,
+        "NRP": 1,
+        "URL": 1
+      }
+    },
+    {
+      "file": "policies.docx.md",
+      "characters": 7660,
+      "seconds": 0.422,
+      "characters_per_second": 18152,
+      "findings": {
+        "DATE_TIME": 24,
+        "LOCATION": 11,
+        "US_DRIVER_LICENSE": 4,
+        "PERSON": 1
+      }
+    },
+    {
+      "file": "scanned.pdf.md",
+      "characters": 7208,
+      "seconds": 0.953,
+      "characters_per_second": 7563,
+      "findings": {
+        "DATE_TIME": 21,
+        "LOCATION": 11,
+        "PERSON": 5,
+        "US_DRIVER_LICENSE": 5
+      }
+    }
+  ],
+  "planted_expected": [
+    "CREDIT_CARD",
+    "DATE_TIME",
+    "EMAIL_ADDRESS",
+    "PERSON",
+    "PHONE_NUMBER"
+  ],
+  "planted_found": [
+    "CREDIT_CARD",
+    "DATE_TIME",
+    "EMAIL_ADDRESS",
+    "PERSON",
+    "PHONE_NUMBER",
+    "URL"
+  ],
+  "planted_missed": [],
+  "peak_memory_mb": 1328.0
+}

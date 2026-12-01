@@ -4,41 +4,41 @@
 # 2026-11-28 (task 0.3). Re-check a card before shipping a new model or revision.
 #
 # `shipped` means the model is downloaded at install and delivered with the
-# product. Task 0.4 picks the default embedding model and reranker: set those
-# to `shipped: true` there.
+# product. Task 0.4 (ADR 0001) chose harrier as the embedding model and no
+# reranker by default.
 
 models:
   # Embeddings
   - id: microsoft/harrier-oss-v1-0.6b
-    use: Embeddings (default candidate, 1024 dims)
+    use: Embeddings (default, 1024 dims; chosen in ADR 0001)
     license: MIT
     card: https://huggingface.co/microsoft/harrier-oss-v1-0.6b
-    shipped: false
+    shipped: true
   - id: Qwen/Qwen3-Embedding-0.6B
-    use: Embeddings (default candidate, 1024 dims)
+    use: Embeddings (alternative, 1024 dims; not chosen in ADR 0001)
     license: Apache-2.0
     card: https://huggingface.co/Qwen/Qwen3-Embedding-0.6B
     shipped: false
   - id: BAAI/bge-m3
-    use: Embeddings (fallback, 1024 dims)
+    use: Embeddings (alternative, 1024 dims; not chosen in ADR 0001)
     license: MIT
     card: https://huggingface.co/BAAI/bge-m3
     shipped: false
 
   # Rerankers
   - id: BAAI/bge-reranker-v2-m3
-    use: Reranker (default, multilingual)
+    use: Reranker (alternative, multilingual; too slow on CPU per ADR 0001)
     license: Apache-2.0
     card: https://huggingface.co/BAAI/bge-reranker-v2-m3
     shipped: false
   - id: cross-encoder/ms-marco-MiniLM-L6-v2
-    use: Reranker (fast, English)
+    use: Reranker (alternative, fast, English; lowered top-1 in ADR 0001)
     license: Apache-2.0
     card: https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2
     shipped: false
     note: Formerly named cross-encoder/ms-marco-MiniLM-L-6-v2 (the old name redirects).
   - id: Qwen/Qwen3-Reranker-0.6B
-    use: Reranker candidate (spike only)
+    use: Reranker (optional, for GPU servers; off by default per ADR 0001)
     license: Apache-2.0
     card: https://huggingface.co/Qwen/Qwen3-Reranker-0.6B
     shipped: false

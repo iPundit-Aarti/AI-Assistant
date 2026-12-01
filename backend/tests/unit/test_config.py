@@ -38,6 +38,8 @@ def test_defaults_match_design(isolated: Path) -> None:
     assert settings.server.host == "127.0.0.1"
     assert settings.server.port == 8600
     assert settings.search.embedding_dimensions == 1024
+    assert settings.search.embedding_model == "microsoft/harrier-oss-v1-0.6b"  # ADR 0001
+    assert settings.search.reranker == "none"  # ADR 0001 (D2)
     assert settings.search.rerank_top == 20
     assert settings.handover.time_limit_minutes == 10
     assert settings.retention.audit_days == 730
