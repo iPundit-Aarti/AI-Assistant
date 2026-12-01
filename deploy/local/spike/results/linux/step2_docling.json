@@ -1,0 +1,43 @@
+{
+  "step": "step2_docling",
+  "machine": {
+    "os": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpu": "x86_64",
+    "logical_cpus": 8,
+    "physical_cpus": 4,
+    "ram_gb": 11.7,
+    "torch_threads": "default"
+  },
+  "model_load_seconds": 67.226,
+  "files": [
+    {
+      "file": "handbook.pdf",
+      "seconds": 206.264,
+      "pages": 40,
+      "seconds_per_page": 5.16,
+      "tables_found": 20,
+      "characters": 60582,
+      "status": "ConversionStatus.SUCCESS"
+    },
+    {
+      "file": "scanned.pdf",
+      "seconds": 47.807,
+      "pages": 5,
+      "seconds_per_page": 9.56,
+      "tables_found": 3,
+      "characters": 7208,
+      "status": "ConversionStatus.SUCCESS"
+    },
+    {
+      "file": "policies.docx",
+      "seconds": 0.112,
+      "pages": 0,
+      "seconds_per_page": 0.11,
+      "tables_found": 1,
+      "characters": 7660,
+      "status": "ConversionStatus.SUCCESS"
+    }
+  ],
+  "peak_memory_mb": 2521.7
+}

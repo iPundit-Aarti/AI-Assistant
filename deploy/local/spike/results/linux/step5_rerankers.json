@@ -1,0 +1,57 @@
+{
+  "step": "step5_rerankers",
+  "machine": {
+    "os": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpu": "x86_64",
+    "logical_cpus": 8,
+    "physical_cpus": 4,
+    "ram_gb": 11.7,
+    "torch_threads": "default"
+  },
+  "candidates_from": "microsoft/harrier-oss-v1-0.6b",
+  "rerankers": [
+    {
+      "reranker": "BAAI/bge-reranker-v2-m3",
+      "license": "Apache-2.0",
+      "candidates_from": "microsoft/harrier-oss-v1-0.6b",
+      "load_seconds": 144.728,
+      "top1_before": 0.833,
+      "top1_after": 0.817,
+      "top5_before": 1.0,
+      "top5_after": 0.983,
+      "top5_change": -0.017,
+      "ms_per_question_p50": 95039.8,
+      "ms_per_question_p95": 116568.2,
+      "peak_memory_mb": 2875.8
+    },
+    {
+      "reranker": "cross-encoder/ms-marco-MiniLM-L6-v2",
+      "license": "Apache-2.0",
+      "candidates_from": "microsoft/harrier-oss-v1-0.6b",
+      "load_seconds": 13.885,
+      "top1_before": 0.833,
+      "top1_after": 0.75,
+      "top5_before": 1.0,
+      "top5_after": 0.983,
+      "top5_change": -0.017,
+      "ms_per_question_p50": 982.7,
+      "ms_per_question_p95": 1450.4,
+      "peak_memory_mb": 806.4
+    },
+    {
+      "reranker": "Qwen/Qwen3-Reranker-0.6B",
+      "license": "Apache-2.0",
+      "candidates_from": "microsoft/harrier-oss-v1-0.6b",
+      "load_seconds": 96.979,
+      "top1_before": 0.833,
+      "top1_after": 0.9,
+      "top5_before": 1.0,
+      "top5_after": 0.983,
+      "top5_change": -0.017,
+      "ms_per_question_p50": 47878.8,
+      "ms_per_question_p95": 63136.0,
+      "peak_memory_mb": 2541.5
+    }
+  ]
+}

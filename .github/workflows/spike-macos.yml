@@ -1,0 +1,49 @@
+# Task 0.4 spike, steps 1-3 on macOS (Apple Silicon), on GitHub's hosted Mac.
+# Starts when this file is pushed to the spike branch, or from the Actions tab
+# ("Re-run jobs"). Results: the "spike-results-macos" artifact on the run's page.
+# Uses only the spike's fictional test data; no secrets.
+name: Spike on macOS (task 0.4)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [spike/task-0.4]
+    paths: [".github/workflows/spike-macos.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: deploy/local/spike
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Machine
+        run: sysctl -n machdep.cpu.brand_string; sysctl -n hw.ncpu; echo "$(( $(sysctl -n hw.memsize) / 1073741824 )) GB RAM"; sw_vers
+      - name: Install
+        run: uv sync
+      - name: Spike tests
+        run: uv run pytest -q
+      - name: Step 1 - embedded Postgres + pgvector
+        run: uv run python step1_pgvector.py
+      - name: Step 2 - Docling
+        run: uv run python make_samples.py && uv run python step2_docling.py
+      - name: Step 3 - Presidio
+        run: uv run python step3_presidio.py
+      - name: Report
+        if: always()
+        run: mkdir -p results/macos && uv run python report.py macos | tee results/macos/report.md
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: spike-results-macos
+          path: deploy/local/spike/results/macos/
+          if-no-files-found: warn

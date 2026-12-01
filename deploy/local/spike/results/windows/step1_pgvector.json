@@ -1,0 +1,59 @@
+{
+  "step": "step1_pgvector",
+  "machine": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "cpu": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+    "logical_cpus": 8,
+    "physical_cpus": 6,
+    "ram_gb": 7.6,
+    "torch_threads": "default"
+  },
+  "postgres_version": "PostgreSQL 16.2 on x86_64-pc-mingw64, compiled by gcc.exe (x86_64-posix-seh-rev2, Built by MinGW-W64 project) 12.2.0, 64-bit",
+  "pgvector_version": "0.6.2",
+  "halfvec_supported": false,
+  "vector_type_used": "vector(1024)",
+  "iterative_scan_supported": false,
+  "pgserver_start_seconds": 8.264,
+  "rows": 200000,
+  "insert_seconds": 23.9,
+  "hnsw_build_seconds": 154.8,
+  "gin_build_seconds": 0.4,
+  "table_size": "1075 MB",
+  "hnsw_index_size": "1563 MB",
+  "query_latency": [
+    {
+      "roles_per_user": 1,
+      "queries": 100,
+      "p50_ms": 51.5,
+      "p95_ms": 68.0,
+      "mean_ms": 54.2,
+      "rows_returned_avg": 3.9,
+      "queries_short_of_40": 100,
+      "uses_hnsw_index": true
+    },
+    {
+      "roles_per_user": 3,
+      "queries": 100,
+      "p50_ms": 36.4,
+      "p95_ms": 49.3,
+      "mean_ms": 38.0,
+      "rows_returned_avg": 11.1,
+      "queries_short_of_40": 100,
+      "uses_hnsw_index": true
+    },
+    {
+      "roles_per_user": 10,
+      "queries": 100,
+      "p50_ms": 37.7,
+      "p95_ms": 49.1,
+      "mean_ms": 39.1,
+      "rows_returned_avg": 34.2,
+      "queries_short_of_40": 88,
+      "uses_hnsw_index": true
+    }
+  ],
+  "recall_at_40_vs_exact": 0.05,
+  "recall_samples": 10,
+  "peak_memory_mb_client": 38.7
+}

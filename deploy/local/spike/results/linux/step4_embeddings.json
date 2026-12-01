@@ -1,0 +1,72 @@
+{
+  "step": "step4_embeddings",
+  "machine": {
+    "os": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpu": "x86_64",
+    "logical_cpus": 8,
+    "physical_cpus": 4,
+    "ram_gb": 11.7,
+    "torch_threads": "default"
+  },
+  "models": [
+    {
+      "model": "microsoft/harrier-oss-v1-0.6b",
+      "license": "MIT",
+      "dimensions": 1024,
+      "query_instruction": "Instruct: Given a question from an employee, retrieve company documents that answer it\nQuery: ",
+      "chunks": 349,
+      "batch_size": 32,
+      "questions": 60,
+      "load_seconds": 99.847,
+      "embed_seconds": 610.018,
+      "chunks_per_second": 0.6,
+      "query_ms_each": 203.4,
+      "top1": 0.833,
+      "top5": 1.0,
+      "top10": 1.0,
+      "missed_top10": [],
+      "peak_memory_mb": 2173.1
+    },
+    {
+      "model": "Qwen/Qwen3-Embedding-0.6B",
+      "license": "Apache-2.0",
+      "dimensions": 1024,
+      "query_instruction": "Instruct: Given a question from an employee, retrieve company documents that answer it\nQuery:",
+      "chunks": 349,
+      "batch_size": 32,
+      "questions": 60,
+      "load_seconds": 99.237,
+      "embed_seconds": 694.727,
+      "chunks_per_second": 0.5,
+      "query_ms_each": 205.7,
+      "top1": 0.7,
+      "top5": 0.967,
+      "top10": 0.967,
+      "missed_top10": [
+        "q-fin-10",
+        "q-sal-02"
+      ],
+      "peak_memory_mb": 2232.4
+    },
+    {
+      "model": "BAAI/bge-m3",
+      "license": "MIT",
+      "dimensions": 1024,
+      "query_instruction": null,
+      "chunks": 349,
+      "batch_size": 32,
+      "questions": 60,
+      "load_seconds": 154.045,
+      "embed_seconds": 1371.675,
+      "chunks_per_second": 0.3,
+      "query_ms_each": 505.7,
+      "top1": 0.85,
+      "top5": 0.983,
+      "top10": 1.0,
+      "missed_top10": [],
+      "peak_memory_mb": 3490.4
+    }
+  ],
+  "best_by_top5": "microsoft/harrier-oss-v1-0.6b"
+}

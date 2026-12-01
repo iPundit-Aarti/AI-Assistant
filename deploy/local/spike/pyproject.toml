@@ -1,0 +1,55 @@
+[project]
+name = "lumen-spike"
+version = "0.1.0"
+description = "Task 0.4 spike: local run and model choice (not shipped)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "asyncpg>=0.30",
+    "docling[rapidocr]>=2.150",
+    "en-core-web-lg",
+    "numpy>=2.0",
+    "pgserver>=0.1.4",
+    "presidio-analyzer>=2.2",
+    "presidio-anonymizer>=2.2",
+    "psutil>=7.0",
+    "python-docx>=1.1",
+    "pyyaml>=6.0",
+    "reportlab>=4.0",
+    "sentence-transformers>=5.0",
+    "spacy>=3.8,<3.9",
+    "torch>=2.6",
+    "torchvision>=0.21",
+]
+
+[dependency-groups]
+dev = [
+    "pip-licenses>=5.0",
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
+# PyPI's Linux torch wheels include CUDA (several GB); use the CPU build there (decision C7).
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+# torchvision (Docling's layout model) must come from the same index as torch.
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+extend = "../../../backend/pyproject.toml"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+# Research code: random test data (S311) and SQL built only from fixed numbers (S608).
+"*.py" = ["T201", "S311", "S608"]

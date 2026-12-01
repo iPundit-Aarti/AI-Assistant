@@ -67,13 +67,14 @@ class SearchSettings(Section):
     # Plugin names (embedder, reranker) are checked by the plugin registry (DESIGN §2.1).
     language: Literal["english", "simple"] = "english"
     embedder: str = "sentence_transformers"
-    embedding_model: str = "microsoft/harrier-oss-v1-0.6b"
+    embedding_model: str = "microsoft/harrier-oss-v1-0.6b"  # ADR 0001 (D1)
     embedding_dimensions: int = 1024
     query_instruction: str = (
         "Given a question from an employee, retrieve company documents that answer it"
     )
-    reranker: str = "sentence_transformers"
-    reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    # ADR 0001 (D2): no reranker on CPU; the model is used where reranking is switched on.
+    reranker: str = "none"
+    reranker_model: str = "Qwen/Qwen3-Reranker-0.6B"
     rerank_top: int = 20
     min_rerank_score: float = 0.1
     max_sources: int = 8

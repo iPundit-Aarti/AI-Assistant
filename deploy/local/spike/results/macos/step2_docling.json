@@ -1,0 +1,43 @@
+{
+  "step": "step2_docling",
+  "machine": {
+    "os": "macOS-26.7.2-arm64-arm-64bit",
+    "python": "3.12.10",
+    "cpu": "arm",
+    "logical_cpus": 3,
+    "physical_cpus": 3,
+    "ram_gb": 7.0,
+    "torch_threads": "default"
+  },
+  "model_load_seconds": 29.658,
+  "files": [
+    {
+      "file": "handbook.pdf",
+      "seconds": 78.345,
+      "pages": 40,
+      "seconds_per_page": 1.96,
+      "tables_found": 20,
+      "characters": 60593,
+      "status": "ConversionStatus.SUCCESS"
+    },
+    {
+      "file": "scanned.pdf",
+      "seconds": 52.299,
+      "pages": 5,
+      "seconds_per_page": 10.46,
+      "tables_found": 3,
+      "characters": 6826,
+      "status": "ConversionStatus.SUCCESS"
+    },
+    {
+      "file": "policies.docx",
+      "seconds": 0.173,
+      "pages": 0,
+      "seconds_per_page": 0.17,
+      "tables_found": 1,
+      "characters": 7660,
+      "status": "ConversionStatus.SUCCESS"
+    }
+  ],
+  "peak_memory_mb": 2698.7
+}

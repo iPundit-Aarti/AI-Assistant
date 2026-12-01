@@ -1,0 +1,59 @@
+{
+  "step": "step1_pgvector",
+  "machine": {
+    "os": "macOS-26.7.2-arm64-arm-64bit",
+    "python": "3.12.10",
+    "cpu": "arm",
+    "logical_cpus": 3,
+    "physical_cpus": 3,
+    "ram_gb": 7.0,
+    "torch_threads": "default"
+  },
+  "postgres_version": "PostgreSQL 16.2 on aarch64-apple-darwin23.5.0, compiled by Apple clang version 15.0.0 (clang-1500.0.40.1), 64-bit",
+  "pgvector_version": "0.6.2",
+  "halfvec_supported": false,
+  "vector_type_used": "vector(1024)",
+  "iterative_scan_supported": false,
+  "pgserver_start_seconds": 1.589,
+  "rows": 200000,
+  "insert_seconds": 60.2,
+  "hnsw_build_seconds": 284.5,
+  "gin_build_seconds": 0.7,
+  "table_size": "1075 MB",
+  "hnsw_index_size": "1563 MB",
+  "query_latency": [
+    {
+      "roles_per_user": 1,
+      "queries": 100,
+      "p50_ms": 25.4,
+      "p95_ms": 55.9,
+      "mean_ms": 30.3,
+      "rows_returned_avg": 3.9,
+      "queries_short_of_40": 100,
+      "uses_hnsw_index": true
+    },
+    {
+      "roles_per_user": 3,
+      "queries": 100,
+      "p50_ms": 18.5,
+      "p95_ms": 28.4,
+      "mean_ms": 20.0,
+      "rows_returned_avg": 11.9,
+      "queries_short_of_40": 100,
+      "uses_hnsw_index": true
+    },
+    {
+      "roles_per_user": 10,
+      "queries": 100,
+      "p50_ms": 40.7,
+      "p95_ms": 96.4,
+      "mean_ms": 47.4,
+      "rows_returned_avg": 34.6,
+      "queries_short_of_40": 80,
+      "uses_hnsw_index": true
+    }
+  ],
+  "recall_at_40_vs_exact": 0.045,
+  "recall_samples": 10,
+  "peak_memory_mb_client": 38.2
+}
