@@ -120,6 +120,9 @@ class ModelsSettings(Section):
 
 class JobsSettings(Section):
     process_document_workers: int = 6
+    # Hard limits per file for reading and screening (DESIGN §19.1), task 1.10.
+    process_timeout_seconds: int = 300
+    process_memory_mb: int = 6144  # per pool process, Linux only; 0 = no limit
 
 
 class HandoverSettings(Section):

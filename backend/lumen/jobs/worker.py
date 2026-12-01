@@ -65,9 +65,11 @@ async def run_worker(
         options = replace(options, poll_seconds=poll_seconds)
     dsn = dsn or dsn_for(settings.database.worker_url, settings)
     worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:6]}"
-    for module in JOB_MODULES:
-        importlib.import_module(module)
-    pool.configure(settings.jobs.process_document_workers)
+    for name in JOB_MODULES:
+        module = importlib.import_module(name)
+        if hasattr(module, "on_worker_start"):  # tidy-up a job module needs first
+            module.on_worker_start(settings)
+    pool.configure(settings.jobs.process_document_workers, settings.jobs.process_memory_mb)
     log.info("worker_started", worker=worker_id)
     while not stop.is_set():
         try:

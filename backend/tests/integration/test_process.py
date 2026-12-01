@@ -84,7 +84,7 @@ def setup(
     config = tmp_path / "lumen.yaml"
     config.write_text(json.dumps(values), encoding="utf-8")
 
-    async def inline(function: Callable[..., Any], *args: Any) -> Any:
+    async def inline(function: Callable[..., Any], *args: Any, **_: Any) -> Any:
         return await asyncio.to_thread(function, *args)
 
     # CPU steps run in this process (a spawned pool would not see the test screener).
@@ -504,3 +504,24 @@ def test_blocks_survive_the_round_trip() -> None:
 
     block = Block("heading", "Title", level=1)
     assert pickle.loads(pickle.dumps(block)) == block  # noqa: S301
+
+
+def test_two_jobs_for_one_document_never_run_at_once(setup: dict[str, Any]) -> None:
+    """A follow-up job (queued when a file is uploaded again while its job runs) waits
+    for the running one, so the document is extracted and embedded only once."""
+    (setup["docs"] / "a.md").write_text("# A\n\nSome text.\n", encoding="utf-8")
+    assert cli(setup, "ingest", str(setup["docs"])).exit_code == 0
+    (doc,) = query(setup["dsn"], "SELECT id FROM documents")
+    query(
+        setup["dsn"],
+        "INSERT INTO jobs (kind, payload, priority, unique_key) "
+        "VALUES ('process_document', $1::jsonb, 10, $2)",
+        json.dumps({"document_id": str(doc["id"])}),
+        f"process_document:{doc['id']}:again",
+    )
+    asyncio.run(work_until_done(setup))  # the worker runs both kinds of slot at once
+    assert len(setup["embed_calls"]) == 1  # embedded once, not twice
+    row = documents(setup["dsn"])["a.md"]
+    assert (row["status"], row["version"]) == ("indexed", 1)
+    jobs = query(setup["dsn"], "SELECT status FROM jobs WHERE kind = 'process_document'")
+    assert [j["status"] for j in jobs] == ["done", "done"]

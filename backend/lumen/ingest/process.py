@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import tempfile
+import time
 import uuid
 import weakref
 from dataclasses import dataclass
@@ -27,6 +29,7 @@ from lumen.errors import LumenError
 from lumen.ids import uuid7
 from lumen.ingest import steps
 from lumen.jobs import pool
+from lumen.jobs.pool import ProcessingTimeout
 from lumen.jobs.registry import JobContext, job
 from lumen.log import redact_text
 from lumen.plugins.registry import ExtractionError, start_embedder
@@ -37,7 +40,8 @@ log = structlog.get_logger(__name__)
 
 MAX_ROUNDS = 3  # start again this often if the file is replaced while being processed
 # Errors that will not go away by trying again: the document fails at once.
-PERMANENT = (ExtractionError, StorageError, CryptoError)
+PERMANENT = (ExtractionError, StorageError, CryptoError, ProcessingTimeout, MemoryError)
+WORK_FOLDER = ".work"  # decrypted copies being read, under storage.files_path
 
 _embedders: dict[tuple[str, str, int], Embedder] = {}
 _embed_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
@@ -68,21 +72,45 @@ class Step:
 async def process_document(payload: dict[str, Any], ctx: JobContext) -> None:
     """Process one document; see the module docstring."""
     document_id = uuid.UUID(payload["document_id"])
-    for _ in range(MAX_ROUNDS):
-        if await _process_once(document_id, ctx) != "changed":
-            return
-    raise LumenError("the file kept changing while it was processed")
+    lock_key = f"process_document:{document_id}"
+    async with ctx.db.acquire() as conn:
+        # One job per document at a time (a follow-up job waits for the running one), so
+        # the same file is never extracted and embedded twice at once.
+        await conn.execute("SELECT pg_advisory_lock(hashtextextended($1, 0))", lock_key)
+        try:
+            for _ in range(MAX_ROUNDS):
+                if await _process_once(conn, document_id, ctx) != "changed":
+                    return
+            raise LumenError("the file kept changing while it was processed")
+        finally:
+            await conn.execute("SELECT pg_advisory_unlock(hashtextextended($1, 0))", lock_key)
 
 
-async def _process_once(document_id: uuid.UUID, ctx: JobContext) -> str:
+def on_worker_start(settings: Settings) -> None:
+    """Remove decrypted copies left behind by a worker that was killed while reading a
+    file (normally each copy is removed as soon as it has been read)."""
+    work = Path(settings.storage.files_path) / WORK_FOLDER
+    if not work.is_dir():
+        return
+    # Older than any read can take: never a copy another worker is still reading.
+    cutoff = time.time() - max(3600, 2 * settings.jobs.process_timeout_seconds)
+    for entry in work.iterdir():
+        if entry.stat().st_mtime < cutoff:
+            if entry.is_dir():
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                entry.unlink(missing_ok=True)
+            log.info("work_copy_removed")
+
+
+async def _process_once(conn: asyncpg.Connection, document_id: uuid.UUID, ctx: JobContext) -> str:
     """One pass; returns done, gone (deleted or missing), failed or changed."""
     step = Step()
     try:
-        async with ctx.db.acquire() as conn:
-            doc = await _start(conn, document_id)
-            if doc is None:
-                return "gone"
-            store = FileStore(ctx.settings.storage.files_path, await load_box(conn, ctx.settings))
+        doc = await _start(conn, document_id)
+        if doc is None:
+            return "gone"
+        store = FileStore(ctx.settings.storage.files_path, await load_box(conn, ctx.settings))
         step.name = "Reading the stored file"
         content = await asyncio.to_thread(store.open, doc.file_path)
         step.name = "Extracting text"
@@ -90,17 +118,26 @@ async def _process_once(document_id: uuid.UUID, ctx: JobContext) -> str:
         text_hash = steps.content_hash(doc.title, blocks)
         if text_hash == doc.content_hash:
             step.name = "Updating access"
-            return await _save_unchanged(ctx.db, doc)
+            return await _save_unchanged(conn, doc)
         step.name = "Checking for personal data"
         prepared = await pool.run_in_process(
-            steps.prepare, blocks, doc.title, doc.pii_policy, ctx.settings
+            steps.prepare,
+            blocks,
+            doc.title,
+            doc.pii_policy,
+            ctx.settings,
+            time_limit=ctx.settings.jobs.process_timeout_seconds,
         )
         step.name = "Creating embeddings"
         vectors = await _embed(ctx.settings, doc.title, prepared.chunks)
         step.name = "Saving"
-        return await _save(ctx.db, doc, text_hash, prepared, vectors)
+        return await _save(conn, doc, text_hash, prepared, vectors)
     except PERMANENT as error:
-        await _finish_failed(ctx.db, document_id, f"{step.name} failed: {error}")
+        reason = str(error)
+        if isinstance(error, MemoryError):
+            limit = ctx.settings.jobs.process_memory_mb
+            reason = f"the file needs more memory than allowed (jobs.process_memory_mb = {limit})"
+        await _finish_failed(ctx.db, document_id, f"{step.name} failed: {reason}")
         return "failed"
     except Exception as error:
         message = f"{step.name} failed: {type(error).__name__}"
@@ -142,12 +179,18 @@ async def _start(conn: asyncpg.Connection, document_id: uuid.UUID) -> Loaded | N
 async def _extract(content: bytes, doc: Loaded, settings: Settings) -> list[Any]:
     """Blocks of the file. The extractors read files, so the decrypted original is
     written to a private temporary folder next to the files and removed straight after."""
-    work = Path(settings.storage.files_path) / ".work"
-    work.mkdir(parents=True, exist_ok=True)
+    work = Path(settings.storage.files_path) / WORK_FOLDER
+    work.mkdir(mode=0o700, parents=True, exist_ok=True)  # this user only (Unix)
     with tempfile.TemporaryDirectory(dir=work) as folder:
         path = Path(folder) / f"original{PurePosixPath(doc.file_path).suffix}"
         await asyncio.to_thread(path.write_bytes, content)
-        return await pool.run_in_process(steps.extract, str(path), doc.mime_type, settings)
+        return await pool.run_in_process(
+            steps.extract,
+            str(path),
+            doc.mime_type,
+            settings,
+            time_limit=settings.jobs.process_timeout_seconds,
+        )
 
 
 def _embedder(settings: Settings) -> Embedder:
@@ -183,9 +226,9 @@ async def _lock_for_save(conn: asyncpg.Connection, doc: Loaded) -> str | None:
     return None
 
 
-async def _save_unchanged(db: asyncpg.Pool, doc: Loaded) -> str:
+async def _save_unchanged(conn: asyncpg.Connection, doc: Loaded) -> str:
     """The text is the same as last time: only the access may have changed (§8.1 step 3)."""
-    async with db.acquire() as conn, conn.transaction():
+    async with conn.transaction():
         if reason := await _lock_for_save(conn, doc):
             return reason
         access = await decide_access(conn, doc.id)
@@ -202,7 +245,7 @@ async def _save_unchanged(db: asyncpg.Pool, doc: Loaded) -> str:
 
 
 async def _save(
-    db: asyncpg.Pool,
+    conn: asyncpg.Connection,
     doc: Loaded,
     text_hash: str,
     prepared: steps.Prepared,
@@ -219,7 +262,7 @@ async def _save(
             }
         )
     held = prepared.pii_status == "held"
-    async with db.acquire() as conn, conn.transaction():
+    async with conn.transaction():
         if reason := await _lock_for_save(conn, doc):
             return reason
         access = await decide_access(conn, doc.id)
