@@ -9,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from lumen import config
-from lumen.config import find_config_file, load_settings
+from lumen.config import Settings, find_config_file, load_settings
 
 
 @pytest.fixture(autouse=True)
@@ -112,3 +112,19 @@ def test_find_uses_home_then_vm_file(tmp_path: Path, isolated: Path) -> None:
     assert find_config_file() == vm
     local = write(isolated / ".lumen" / "lumen.yaml", "")
     assert find_config_file() == local
+
+
+def test_settings_from_a_file_can_be_sent_to_other_processes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker's process pool pickles the settings (task 1.10 found this with a real run)."""
+    import pickle  # noqa: PLC0415
+
+    config = tmp_path / "lumen.yaml"
+    config.write_text("jobs:\n  process_document_workers: 3\n", encoding="utf-8")
+    monkeypatch.setenv("LUMEN_MODELS__CPU_THREADS", "5")
+    settings = load_settings(config)
+    copy = pickle.loads(pickle.dumps(settings))  # noqa: S301
+    assert type(copy) is Settings
+    assert copy.jobs.process_document_workers == 3  # from the file
+    assert copy.models.cpu_threads == 5  # the environment still wins

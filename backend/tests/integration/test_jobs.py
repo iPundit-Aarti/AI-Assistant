@@ -91,7 +91,7 @@ def test_check_1000_jobs_with_4_workers_each_run_exactly_once(db: str, kind: str
     runs: Counter[int] = Counter()
 
     @registry.job(kind, concurrency=4)
-    async def record(payload: dict[str, Any]) -> None:
+    async def record(payload: dict[str, Any], ctx: Any) -> None:
         runs[payload["n"]] += 1
 
     async def scenario() -> None:
@@ -111,7 +111,7 @@ def test_check_failing_twice_then_succeeding_ends_done_with_3_attempts(db: str, 
     calls: list[int] = []
 
     @registry.job(kind)
-    async def flaky(payload: dict[str, Any]) -> None:
+    async def flaky(payload: dict[str, Any], ctx: Any) -> None:
         calls.append(1)
         if len(calls) < 3:
             raise RuntimeError("temporary problem")
@@ -131,7 +131,7 @@ def test_check_failing_twice_then_succeeding_ends_done_with_3_attempts(db: str, 
 
 def test_check_always_failing_ends_failed_after_5(db: str, kind: str) -> None:
     @registry.job(kind)
-    async def broken(payload: dict[str, Any]) -> None:
+    async def broken(payload: dict[str, Any], ctx: Any) -> None:
         raise ValueError("always wrong")
 
     async def scenario() -> None:
@@ -154,7 +154,7 @@ def test_check_a_killed_workers_job_runs_again_after_the_lock_timeout(db: str, k
     runs: list[int] = []
 
     @registry.job(kind)
-    async def work(payload: dict[str, Any]) -> None:
+    async def work(payload: dict[str, Any], ctx: Any) -> None:
         runs.append(1)
 
     async def scenario() -> None:
@@ -231,7 +231,7 @@ def test_higher_priority_runs_first(db: str) -> None:
 
 def test_jobs_without_a_handler_are_left_alone(db: str, kind: str) -> None:
     @registry.job(kind)
-    async def mine(payload: dict[str, Any]) -> None:
+    async def mine(payload: dict[str, Any], ctx: Any) -> None:
         return None
 
     async def scenario() -> None:
@@ -297,7 +297,7 @@ def test_notify_wakes_a_worker_before_the_poll(db: str, kind: str) -> None:
     started: list[datetime] = []
 
     @registry.job(kind)
-    async def note(payload: dict[str, Any]) -> None:
+    async def note(payload: dict[str, Any], ctx: Any) -> None:
         started.append(datetime.now(UTC))
 
     async def scenario() -> timedelta:

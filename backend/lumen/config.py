@@ -199,4 +199,6 @@ def load_settings(config_file: Path | None = None) -> Settings:
     class FileSettings(Settings):
         model_config = SettingsConfigDict(yaml_file=path, yaml_file_encoding="utf-8")
 
-    return FileSettings()
+    # Returned as a plain Settings with the same values: a class defined in here can't be
+    # pickled, and the worker's process pool must send settings to its processes.
+    return Settings.model_validate(FileSettings().model_dump())

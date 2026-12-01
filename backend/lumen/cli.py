@@ -308,6 +308,106 @@ async def _ingest(
         await conn.close()
 
 
+def _database_error(command: str, error: Exception) -> NoReturn:
+    """Say why the database could not be used, without passwords."""
+    typer.echo(f"lumen {command}: {redact_text(f'{type(error).__name__}: {error}')}", err=True)
+    raise typer.Exit(1)
+
+
+@app.command()
+def sources(ctx: typer.Context) -> None:
+    """List the sources with how many documents each has in every status."""
+    import asyncio  # noqa: PLC0415
+
+    import asyncpg  # noqa: PLC0415
+
+    from lumen.ingest.status import list_sources  # noqa: PLC0415
+
+    try:
+        rows = asyncio.run(list_sources(ctx.obj))
+    except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as error:
+        _database_error("sources", error)
+    if not rows:
+        typer.echo("No sources yet. Add files with `lumen ingest <folder>`.")
+        return
+    for row in rows:
+        counts = ", ".join(f"{status} {count}" for status, count in row.counts.items()) or "empty"
+        access = ", ".join(row.default_access) or "(nobody)"
+        typer.echo(f"{row.name}  [{row.type}]  access: {access}  documents: {counts}")
+
+
+documents_app = typer.Typer(
+    help="List documents with their status, or delete them.", no_args_is_help=False
+)
+app.add_typer(documents_app, name="documents")
+
+
+@documents_app.callback(invoke_without_command=True)
+def documents(
+    ctx: typer.Context,
+    source: Annotated[str | None, typer.Option(help="Only this source.")] = None,
+    status: Annotated[
+        str | None,
+        typer.Option(help="Only this status: queued, processing, indexed, held, failed, deleted."),
+    ] = None,
+    limit: Annotated[int, typer.Option(help="Show at most this many (newest first).")] = 100,
+) -> None:
+    """List documents: status, personal-data check, chunks, title and any error."""
+    if ctx.invoked_subcommand is not None:
+        return
+    import asyncio  # noqa: PLC0415
+
+    import asyncpg  # noqa: PLC0415
+
+    from lumen.ingest.status import UnknownSource, list_documents  # noqa: PLC0415
+
+    try:
+        rows = asyncio.run(list_documents(ctx.obj, source, status, limit))
+    except UnknownSource as error:
+        typer.echo(f"lumen documents: {error}", err=True)
+        raise typer.Exit(2) from None
+    except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as error:
+        _database_error("documents", error)
+    if not rows:
+        typer.echo("No documents.")
+        return
+    for row in rows:
+        typer.echo(
+            f"{row.id}  {row.status:<10} pii:{row.pii_status:<8} chunks:{row.chunks:<4} "
+            f"{row.source} / {row.external_id}"
+        )
+        if row.error:
+            typer.echo(f"    {row.error}")
+
+
+@documents_app.command("delete")
+def delete_documents(
+    ctx: typer.Context,
+    ids: Annotated[list[str], typer.Argument(help="Document IDs (from `lumen documents`).")],
+) -> None:
+    """Delete documents: their chunks go at once, the stored originals after 7 days."""
+    import asyncio  # noqa: PLC0415
+    import uuid  # noqa: PLC0415
+
+    import asyncpg  # noqa: PLC0415
+
+    from lumen.ingest.status import delete_documents as delete  # noqa: PLC0415
+
+    try:
+        document_ids = [uuid.UUID(value) for value in ids]
+    except ValueError:
+        typer.echo("lumen documents delete: give document IDs like 0193…-…", err=True)
+        raise typer.Exit(2) from None
+    try:
+        deleted, missing = asyncio.run(delete(ctx.obj, document_ids))
+    except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as error:
+        _database_error("documents delete", error)
+    typer.echo(f"Deleted {len(deleted)} document(s).")
+    if missing:
+        typer.echo(f"Not found or already deleted: {', '.join(map(str, missing))}", err=True)
+        raise typer.Exit(1)
+
+
 @app.command()
 def search() -> None:
     """Search the knowledge base from the command line."""
