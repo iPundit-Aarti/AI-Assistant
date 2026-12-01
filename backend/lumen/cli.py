@@ -150,9 +150,17 @@ def serve(
 
 
 @app.command()
-def worker() -> None:
-    """Start only the background worker (ingestion and other jobs)."""
-    _not_built("worker")
+def worker(ctx: typer.Context) -> None:
+    """Start only the background worker (ingestion and other jobs). Stop with Ctrl+C."""
+    import asyncio  # noqa: PLC0415
+
+    from lumen.jobs.worker import run_worker  # noqa: PLC0415
+
+    route_standard_logging()
+    try:
+        asyncio.run(run_worker(ctx.obj, asyncio.Event()))
+    except KeyboardInterrupt:
+        typer.echo("Worker stopped.")
 
 
 @app.command()

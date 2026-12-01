@@ -1,25 +1,155 @@
-"""The background worker loop. `lumen serve` runs it next to the web app (DESIGN §2).
+"""The background worker loop (DESIGN §7). `lumen worker` runs it alone; `lumen serve`
+runs it next to the web app.
 
-For now it only stays alive until it is told to stop: the job queue arrives in
-task 1.2, which fills in the loop body.
+Each round: take a ready job of a kind with a free slot and run its handler; when
+there is nothing to do, wait for a NOTIFY or the poll interval. Regularly: put jobs
+of crashed workers back in the queue, enqueue due schedules, delete old jobs.
+Connects as `lumen_worker` (database.worker_url). Without a database it keeps
+retrying quietly, so the web app still starts.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
+import socket
+import uuid
+from dataclasses import dataclass, replace
 
+import asyncpg
 import structlog
 
 from lumen.config import Settings
+from lumen.db.health import dsn_for
+from lumen.jobs import pool, queue, scheduler
+from lumen.jobs.registry import HANDLERS, default_concurrency
+from lumen.log import redact_text
 
 log = structlog.get_logger(__name__)
 
 
-async def run_worker(settings: Settings, stop: asyncio.Event, poll_seconds: float = 5.0) -> None:
-    """Run until `stop` is set, waking every `poll_seconds` (where jobs will be picked up)."""
-    log.info("worker_started", workers=settings.jobs.process_document_workers)
+@dataclass(frozen=True)
+class WorkerOptions:
+    """Timings (DESIGN §7). Tests shorten them."""
+
+    poll_seconds: float = 2.0  # fallback when no NOTIFY arrives
+    backoff_seconds: float = 15.0  # first retry wait; doubles each time
+    stale_after_seconds: float = 15 * 60  # a running job locked this long is put back
+    housekeeping_seconds: float = 30.0  # stale recovery and schedules
+    clean_up_seconds: float = 60 * 60  # deleting old jobs
+    reconnect_seconds: float = 5.0  # waiting for the database
+
+
+async def _wait(event: asyncio.Event, seconds: float) -> None:
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(event.wait(), timeout=seconds)
+
+
+async def run_worker(
+    settings: Settings,
+    stop: asyncio.Event,
+    poll_seconds: float | None = None,
+    *,
+    options: WorkerOptions | None = None,
+    dsn: str | None = None,
+    worker_id: str | None = None,
+) -> None:
+    """Run jobs until `stop` is set."""
+    options = options or WorkerOptions()
+    if poll_seconds is not None:
+        options = replace(options, poll_seconds=poll_seconds)
+    dsn = dsn or dsn_for(settings.database.worker_url, settings)
+    worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:6]}"
+    pool.configure(settings.jobs.process_document_workers)
+    log.info("worker_started", worker=worker_id)
     while not stop.is_set():
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=poll_seconds)
-    log.info("worker_stopped")
+        try:
+            await _serve(settings, stop, options, dsn, worker_id)
+        except (OSError, TimeoutError, asyncpg.PostgresError, asyncpg.InterfaceError) as error:
+            log.warning("worker_database_unavailable", error=type(error).__name__)
+            await _wait(stop, options.reconnect_seconds)
+    log.info("worker_stopped", worker=worker_id)
+
+
+async def _wait_for_either(first: asyncio.Event, second: asyncio.Event, seconds: float) -> None:
+    """Return when either event is set or after `seconds`, leaving no tasks behind."""
+    waiters = [asyncio.create_task(first.wait()), asyncio.create_task(second.wait())]
+    try:
+        await asyncio.wait(waiters, timeout=seconds, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for waiter in waiters:
+            waiter.cancel()
+
+
+async def _serve(
+    settings: Settings, stop: asyncio.Event, options: WorkerOptions, dsn: str, worker_id: str
+) -> None:
+    slots = {
+        kind: handler.concurrency or default_concurrency(kind, settings)
+        for kind, handler in HANDLERS.items()
+    }
+    semaphores = {kind: asyncio.Semaphore(count) for kind, count in slots.items()}
+    size = sum(slots.values()) + 2  # one connection per running job, plus the loop's
+    db = await asyncpg.create_pool(dsn, min_size=1, max_size=size, timeout=10)
+    listener = await asyncpg.connect(dsn, timeout=10)
+    wake = asyncio.Event()
+    await listener.add_listener(queue.CHANNEL, lambda *_: wake.set())
+    running: set[asyncio.Task[None]] = set()
+    loop = asyncio.get_running_loop()
+    next_housekeeping = next_clean_up = loop.time()
+    try:
+        while not stop.is_set():
+            if loop.time() >= next_housekeeping:
+                async with db.acquire() as conn:
+                    await queue.recover_stale(conn, options.stale_after_seconds)
+                    await scheduler.tick(conn)
+                next_housekeeping = loop.time() + options.housekeeping_seconds
+            if loop.time() >= next_clean_up:
+                async with db.acquire() as conn:
+                    await queue.clean_up(conn)
+                next_clean_up = loop.time() + options.clean_up_seconds
+
+            free = [kind for kind, slots in semaphores.items() if not slots.locked()]
+            job = None
+            if free:
+                async with db.acquire() as conn:
+                    job = await queue.take(conn, worker_id, free)
+            if job is not None:
+                await semaphores[job.kind].acquire()
+                task = asyncio.create_task(_run(db, job, semaphores[job.kind], options))
+                running.add(task)
+                task.add_done_callback(running.discard)
+                continue
+            wake.clear()
+            await _wait_for_either(wake, stop, options.poll_seconds)
+    finally:
+        if running:
+            await asyncio.gather(*running, return_exceptions=True)
+        await listener.close()
+        await db.close()
+
+
+async def _run(
+    db: asyncpg.Pool, job: queue.Job, slots: asyncio.Semaphore, options: WorkerOptions
+) -> None:
+    """Run one job's handler and record the result."""
+    try:
+        try:
+            await HANDLERS[job.kind].run(job.payload)
+        except Exception as error:  # any handler failure is retried or recorded
+            message = redact_text(f"{type(error).__name__}: {error}")
+            log.warning(
+                "job_failed",
+                job=job.id,
+                kind=job.kind,
+                attempt=job.attempts,
+                error=type(error).__name__,
+            )
+            async with db.acquire() as conn:
+                await queue.fail(conn, job, message, options.backoff_seconds)
+        else:
+            async with db.acquire() as conn:
+                await queue.complete(conn, job.id)
+    finally:
+        slots.release()
