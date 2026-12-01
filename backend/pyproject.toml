@@ -7,6 +7,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.14",
     "asyncpg>=0.30",
+    "croniter>=5.0",
     "docling[rapidocr]>=2.150",
     "en-core-web-lg>=3.8.0",
     "fastapi>=0.115",
@@ -87,7 +88,8 @@ target-version = "py312"
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]
+# Tests poll the database for a state change, which no event can signal.
+"tests/**" = ["S101", "ASYNC110"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -95,6 +97,6 @@ strict = true
 packages = ["lumen"]
 
 [[tool.mypy.overrides]]
-# pypdfium2 and asyncpg ship no type information.
-module = ["pypdfium2", "pypdfium2.*", "asyncpg", "asyncpg.*"]
+# pypdfium2, asyncpg and croniter ship no type information.
+module = ["pypdfium2", "pypdfium2.*", "asyncpg", "asyncpg.*", "croniter", "croniter.*"]
 ignore_missing_imports = true
