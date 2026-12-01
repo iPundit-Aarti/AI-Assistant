@@ -42,6 +42,7 @@ MAX_ROUNDS = 3  # start again this often if the file is replaced while being pro
 # Errors that will not go away by trying again: the document fails at once.
 PERMANENT = (ExtractionError, StorageError, CryptoError, ProcessingTimeout, MemoryError)
 WORK_FOLDER = ".work"  # decrypted copies being read, under storage.files_path
+EMBEDDING_STEP = "Creating embeddings"
 
 _embedders: dict[tuple[str, str, int], Embedder] = {}
 _embed_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
@@ -128,7 +129,7 @@ async def _process_once(conn: asyncpg.Connection, document_id: uuid.UUID, ctx: J
             ctx.settings,
             time_limit=ctx.settings.jobs.process_timeout_seconds,
         )
-        step.name = "Creating embeddings"
+        step.name = EMBEDDING_STEP
         vectors = await _embed(ctx.settings, doc.title, prepared.chunks)
         step.name = "Saving"
         return await _save(conn, doc, text_hash, prepared, vectors)
@@ -140,14 +141,29 @@ async def _process_once(conn: asyncpg.Connection, document_id: uuid.UUID, ctx: J
         await _finish_failed(ctx.db, document_id, f"{step.name} failed: {reason}")
         return "failed"
     except Exception as error:
-        message = f"{step.name} failed: {type(error).__name__}"
-        if isinstance(error, LumenError):
-            message += f": {error}"
+        message = f"{step.name} failed: {explain(error, step.name)}"
         if ctx.last_attempt:
             await _finish_failed(ctx.db, document_id, f"{message} (gave up)")
         else:
             await _set_status(ctx.db, document_id, "queued", f"{message}; trying again")
         raise
+
+
+def explain(error: Exception, step: str) -> str:
+    """A plain reason for an unexpected error, with a fix where there is a known one.
+    Never the error's own text for others' exceptions: it could quote the file."""
+    if isinstance(error, LumenError):
+        return str(error)
+    if isinstance(
+        error, asyncpg.PostgresConnectionError | asyncpg.InterfaceError | ConnectionError
+    ):
+        return "the database could not be reached; it is tried again automatically"
+    if step == EMBEDDING_STEP and isinstance(error, OSError):
+        return (
+            "the embedding model could not be loaded (files missing or not downloaded); "
+            "run `lumen doctor` to see how to fix it"
+        )
+    return f"unexpected error ({type(error).__name__})"
 
 
 async def _start(conn: asyncpg.Connection, document_id: uuid.UUID) -> Loaded | None:

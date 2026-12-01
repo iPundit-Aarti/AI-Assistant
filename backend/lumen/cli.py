@@ -61,6 +61,13 @@ def _require_master_key(settings: Settings) -> None:
         raise typer.Exit(2) from None
 
 
+def _quiet_logging() -> None:
+    """Commands a person runs and reads: only warnings and errors as log lines, so the
+    command's own output stays readable (serve and worker keep INFO)."""
+    configure_logging("WARNING")
+    route_standard_logging("WARNING")
+
+
 def _not_built(command: str) -> NoReturn:
     typer.echo(f"`lumen {command}` is not built yet.", err=True)
     raise typer.Exit(1)
@@ -250,7 +257,7 @@ def ingest(
         typer.echo(f"lumen ingest: {error}", err=True)
         raise typer.Exit(2) from None
     _require_master_key(settings)
-    route_standard_logging()
+    _quiet_logging()
     try:
         report = asyncio.run(_ingest(settings, paths, source, principals))
     except SourceAccessConflict as error:
@@ -264,6 +271,11 @@ def ingest(
     state = "created" if report.source_created else "existing"
     typer.echo(f"Source {source!r} ({state}; access: {', '.join(report.source_access)})")
     typer.echo(f"Queued {len(report.queued)} files for processing.")
+    if report.queued:
+        typer.echo(
+            "They are processed in the background by `lumen worker` (or `lumen serve`); "
+            "follow them with `lumen documents`."
+        )
     unsupported = [item for item in report.skipped if not item.error]
     if unsupported:
         typer.echo(f"Skipped {len(unsupported)} files that are not documents:")
@@ -323,6 +335,7 @@ def sources(ctx: typer.Context) -> None:
 
     from lumen.ingest.status import list_sources  # noqa: PLC0415
 
+    _quiet_logging()
     try:
         rows = asyncio.run(list_sources(ctx.obj))
     except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as error:
@@ -356,6 +369,16 @@ def documents(
     if ctx.invoked_subcommand is not None:
         return
     import asyncio  # noqa: PLC0415
+
+    from lumen.ingest.status import STATUS_ORDER  # noqa: PLC0415
+
+    if status is not None and status not in STATUS_ORDER:
+        typer.echo(
+            f"lumen documents: unknown status {status!r}. Use one of: {', '.join(STATUS_ORDER)}.",
+            err=True,
+        )
+        raise typer.Exit(2)
+    _quiet_logging()
 
     import asyncpg  # noqa: PLC0415
 
@@ -396,8 +419,11 @@ def delete_documents(
     try:
         document_ids = [uuid.UUID(value) for value in ids]
     except ValueError:
-        typer.echo("lumen documents delete: give document IDs like 0193…-…", err=True)
+        typer.echo(
+            "lumen documents delete: give document IDs as shown by `lumen documents`", err=True
+        )
         raise typer.Exit(2) from None
+    _quiet_logging()
     try:
         deleted, missing = asyncio.run(delete(ctx.obj, document_ids))
     except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as error:

@@ -16,6 +16,7 @@ from lumen.connectors.base import Connector, Deleted, FetchedItem, ItemRef, Item
 from lumen.errors import LumenError
 from lumen.ids import uuid7
 from lumen.ingest.delete import delete_by_external_id
+from lumen.ingest.filetypes import check_content
 from lumen.jobs import queue
 from lumen.storage import FileStore
 
@@ -98,6 +99,8 @@ async def ingest(
         else:
             try:
                 item = await connector.fetch(found)
+                if item.content is not None:
+                    check_content(found.external_id, item.mime_type, item.content)
             except ItemRejected as error:
                 report.skipped.append(Skipped(found.external_id, str(error), error=True))
                 continue

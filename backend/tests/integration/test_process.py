@@ -525,3 +525,17 @@ def test_two_jobs_for_one_document_never_run_at_once(setup: dict[str, Any]) -> N
     assert (row["status"], row["version"]) == ("indexed", 1)
     jobs = query(setup["dsn"], "SELECT status FROM jobs WHERE kind = 'process_document'")
     assert [j["status"] for j in jobs] == ["done", "done"]
+
+
+def test_unknown_status_is_refused(setup: dict[str, Any]) -> None:
+    result = cli(setup, "documents", "--status", "done")
+    assert result.exit_code == 2
+    assert "unknown status 'done'" in result.output
+
+
+def test_delete_prints_no_log_lines(setup: dict[str, Any]) -> None:
+    (setup["docs"] / "a.md").write_text("# A\n\nText.\n", encoding="utf-8")
+    assert cli(setup, "ingest", str(setup["docs"])).exit_code == 0
+    doc = documents(setup["dsn"])["a.md"]
+    result = cli(setup, "documents", "delete", str(doc["id"]))
+    assert result.output.strip() == "Deleted 1 document(s)."
