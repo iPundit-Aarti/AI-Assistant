@@ -8,6 +8,7 @@ dependencies = [
     "alembic>=1.14",
     "asyncpg>=0.30",
     "croniter>=5.0",
+    "cryptography>=44",
     "docling[rapidocr]>=2.150",
     "en-core-web-lg>=3.8.0",
     "fastapi>=0.115",

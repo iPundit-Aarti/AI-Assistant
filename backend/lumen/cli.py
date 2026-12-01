@@ -45,6 +45,17 @@ def main(
     configure_logging()
 
 
+def _require_master_key(settings: Settings) -> None:
+    """Refuse to start without a usable master key (task 1.3): encrypted data needs it."""
+    from lumen.crypto.box import MasterKeyMissing, master_key  # noqa: PLC0415
+
+    try:
+        master_key(settings)
+    except MasterKeyMissing as error:
+        typer.echo(f"Cannot start: {error}", err=True)
+        raise typer.Exit(2) from None
+
+
 def _not_built(command: str) -> NoReturn:
     typer.echo(f"`lumen {command}` is not built yet.", err=True)
     raise typer.Exit(1)
@@ -124,6 +135,7 @@ def serve(
     from lumen.plugins.registry import load_plugins, plugin_setting_problems  # noqa: PLC0415
 
     settings: Settings = ctx.obj
+    _require_master_key(settings)
     route_standard_logging()
     log = structlog.get_logger("lumen.serve")
     load_plugins()
@@ -156,6 +168,7 @@ def worker(ctx: typer.Context) -> None:
 
     from lumen.jobs.worker import run_worker  # noqa: PLC0415
 
+    _require_master_key(ctx.obj)
     route_standard_logging()
     try:
         asyncio.run(run_worker(ctx.obj, asyncio.Event()))
