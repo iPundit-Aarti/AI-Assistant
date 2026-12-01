@@ -61,6 +61,8 @@ class SecuritySettings(Section):
     )
     session_hours: int = 8
     idle_minutes: int = 30
+    # Where secrets are kept when key_provider is "file" (no OS key store), task 0.6.
+    secrets_path: HomePath = Field(default_factory=lambda: _lumen_home("secrets"))
 
 
 class SearchSettings(Section):

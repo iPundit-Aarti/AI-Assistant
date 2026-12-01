@@ -5,8 +5,13 @@ description = "Lumen: knowledge assistant platform"
 readme = "../README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "asyncpg>=0.30",
     "docling[rapidocr]>=2.150",
     "en-core-web-lg>=3.8.0",
+    "fastapi>=0.115",
+    "httpx>=0.28",
+    "huggingface-hub>=0.26",
+    "keyring>=25.5",
     "openpyxl>=3.1",
     "presidio-analyzer>=2.2",
     "pydantic-settings[yaml]>=2.6",
@@ -19,6 +24,7 @@ dependencies = [
     "torch>=2.6",
     "torchvision>=0.21",
     "typer>=0.15",
+    "uvicorn>=0.32",
 ]
 
 [project.scripts]
@@ -84,6 +90,6 @@ strict = true
 packages = ["lumen"]
 
 [[tool.mypy.overrides]]
-# pypdfium2 ships no type information.
-module = ["pypdfium2", "pypdfium2.*"]
+# pypdfium2 and asyncpg ship no type information.
+module = ["pypdfium2", "pypdfium2.*", "asyncpg", "asyncpg.*"]
 ignore_missing_imports = true

@@ -1,4 +1,4 @@
-"""The `lumen` command. Each command's body is filled in by a later task."""
+"""The `lumen` command. Commands not built yet say so; later tasks fill them in."""
 
 from __future__ import annotations
 
@@ -8,14 +8,8 @@ from typing import Annotated, NoReturn
 import typer
 from pydantic import ValidationError
 
-from lumen.config import Settings, load_settings
-from lumen.log import configure_logging
-from lumen.plugins.registry import (
-    PluginError,
-    describe_plugins,
-    load_plugins,
-    plugin_setting_problems,
-)
+from lumen.config import Settings, find_config_file, load_settings
+from lumen.log import configure_logging, route_standard_logging
 
 app = typer.Typer(
     name="lumen",
@@ -38,6 +32,7 @@ def main(
     """Load settings and set up logging before any command runs."""
     try:
         ctx.obj = load_settings(config)
+        ctx.meta["config_file"] = config or find_config_file()
     except FileNotFoundError as error:
         typer.echo(f"Config error: {error}", err=True)
         raise typer.Exit(2) from None
@@ -56,15 +51,88 @@ def _not_built(command: str) -> NoReturn:
 
 
 @app.command()
-def init() -> None:
-    """Create ~/.lumen: config, folders, embedded Postgres, master key, models."""
-    _not_built("init")
+def init(
+    profile: Annotated[
+        str, typer.Option(help="Size profile: small or standard (DESIGN §21.4).")
+    ] = "small",
+    database_url: Annotated[
+        str | None,
+        typer.Option(
+            help="PostgreSQL 16+ with pgvector 0.8+ "
+            "(default postgresql://lumen_app@localhost:5432/lumen)."
+        ),
+    ] = None,
+    models_from: Annotated[
+        Path | None,
+        typer.Option(help="Copy the models from this folder instead of downloading them."),
+    ] = None,
+    skip_models: Annotated[bool, typer.Option(help="Don't download models now.")] = False,
+    dev: Annotated[bool, typer.Option(help="Development set-up: master key in a file.")] = False,
+    force: Annotated[
+        bool, typer.Option(help="Replace an existing config (the master key is kept).")
+    ] = False,
+    home: Annotated[
+        Path | None, typer.Option(help="Folder for config and data (default ~/.lumen).")
+    ] = None,
+) -> None:
+    """Set up ~/.lumen: config, folders, master key, database connection, models."""
+    from lumen import install  # noqa: PLC0415 (keeps `lumen --help` fast)
+
+    try:
+        install.initialise(
+            home=home or install.default_home(),
+            profile=profile,
+            database_url=database_url,
+            models_from=models_from,
+            skip_models=skip_models,
+            dev=dev,
+            force=force,
+            echo=typer.echo,
+        )
+    except install.InitError as error:
+        typer.echo(f"lumen init: {error}", err=True)
+        raise typer.Exit(error.exit_code) from None
 
 
 @app.command()
-def serve() -> None:
+def serve(
+    ctx: typer.Context,
+    reload: Annotated[
+        bool, typer.Option(help="Restart when the code changes (development).")
+    ] = False,
+) -> None:
     """Start the web server and the background worker in one process."""
-    _not_built("serve")
+    import os  # noqa: PLC0415
+
+    import structlog  # noqa: PLC0415
+    import uvicorn  # noqa: PLC0415
+
+    from lumen.plugins.registry import load_plugins, plugin_setting_problems  # noqa: PLC0415
+
+    settings: Settings = ctx.obj
+    route_standard_logging()
+    log = structlog.get_logger("lumen.serve")
+    load_plugins()
+    # Until the embedder and reranker plugins exist (task 1.7) this only warns.
+    for problem in plugin_setting_problems(settings):
+        log.warning("plugin_setting_problem", problem=problem)
+    host, port = settings.server.host, settings.server.port
+    log.info("serving", url=f"http://{host}:{port}")
+    if reload:
+        if ctx.meta.get("config_file"):
+            os.environ["LUMEN_CONFIG"] = str(ctx.meta["config_file"])
+        uvicorn.run(
+            "lumen.app:app_from_environment",
+            factory=True,
+            reload=True,
+            host=host,
+            port=port,
+            log_config=None,
+        )
+    else:
+        from lumen.app import create_app  # noqa: PLC0415
+
+        uvicorn.run(create_app(settings), host=host, port=port, log_config=None)
 
 
 @app.command()
@@ -82,22 +150,18 @@ def migrate() -> None:
 @app.command()
 def doctor(ctx: typer.Context) -> None:
     """Check the installation and show how to fix each problem."""
-    settings: Settings = ctx.obj
-    # Task 0.6 adds the other checks (Python, Postgres, key store, disk, models).
-    try:
-        load_plugins()
-    except PluginError as error:
-        typer.echo(f"FAIL plugins: {error}")
-        raise typer.Exit(1) from None
-    typer.echo("Registered plugins:")
-    for line in describe_plugins():
-        typer.echo(f"  {line}")
-    problems = plugin_setting_problems(settings)
-    for problem in problems:
-        typer.echo(f"FAIL {problem} Fix: install the plugin or change the setting.")
-    if problems:
+    from lumen.doctor import run_checks  # noqa: PLC0415
+
+    checks = run_checks(ctx.obj, ctx.meta.get("config_file"))
+    width = max(len(check.name) for check in checks)
+    for check in checks:
+        typer.echo(f"{check.status.upper():<5} {check.name:<{width}}  {check.detail}")
+        if check.fix and check.status in ("fail", "warn"):
+            typer.echo(f"{'':<5} {'':<{width}}  Fix: {check.fix}")
+    failed = sum(check.status == "fail" for check in checks)
+    typer.echo(f"\n{failed} problem(s) to fix." if failed else "\nAll checks passed.")
+    if failed:
         raise typer.Exit(1)
-    typer.echo("OK   every plugin chosen in the settings is registered.")
 
 
 @app.command()
@@ -134,3 +198,7 @@ def restore() -> None:
 def create_admin() -> None:
     """Create an administrator account."""
     _not_built("create-admin")
+
+
+if __name__ == "__main__":
+    app()
