@@ -58,6 +58,7 @@ async def test_a_connector_needs_only_the_required_methods() -> None:
     assert await tiny.read_permissions(items[0]) is None  # no source permissions by default
     assert [person async for person in tiny.list_people()] == []
     assert not TinyConnector.supports_source_permissions
+    assert TinyConnector.lists_all_ids  # connectors can list every item unless they say not
 
 
 def test_settings_and_secrets_reject_unknown_fields() -> None:

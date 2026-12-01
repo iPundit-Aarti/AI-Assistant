@@ -27,6 +27,13 @@ class ConnectorError(LumenError):
     code = "connector_error"
 
 
+class CannotListAllIds(ConnectorError):
+    """The source can't list every current item, so missing IDs must never be read as
+    deletions (`Connector.lists_all_ids` is False)."""
+
+    code = "cannot_list_all_ids"
+
+
 class ItemRejected(ConnectorError):
     """One item can't be ingested (too big, unsafe, unreadable); the others continue."""
 
@@ -130,6 +137,9 @@ class Connector(ABC):
     type: ClassVar[str]  # "confluence"
     display_name: ClassVar[str]  # "Confluence"
     supports_source_permissions: ClassVar[bool] = False
+    # False for sources that can't list every current item (uploads): the daily
+    # deletion check (DESIGN §8.8) must skip them, and their list_all_ids raises.
+    lists_all_ids: ClassVar[bool] = True
 
     class Settings(BaseModel):
         """Non-secret settings (become the portal form; stored in `connectors.config`)."""
@@ -160,7 +170,8 @@ class Connector(ABC):
 
     @abstractmethod
     def list_all_ids(self) -> AsyncIterator[str]:
-        """Yield every current external_id. Used once a day to find deletions."""
+        """Yield every current external_id. Used once a day to find deletions.
+        Connectors with `lists_all_ids = False` raise CannotListAllIds instead."""
 
     @abstractmethod
     async def fetch(self, ref: ItemRef) -> FetchedItem:

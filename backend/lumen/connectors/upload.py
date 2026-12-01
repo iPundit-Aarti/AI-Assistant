@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from lumen.connectors.base import (
+    CannotListAllIds,
     Connector,
     ConnectorContext,
     Deleted,
@@ -83,6 +84,7 @@ class UploadConnector(Connector):
 
     type = "upload"
     display_name = "Upload"
+    lists_all_ids = False  # an upload names only its own files, never the whole source
 
     class Settings(Connector.Settings):
         # Files or folders to take now. Not saved with the source: every upload names
@@ -114,10 +116,13 @@ class UploadConnector(Connector):
             yield item
 
     async def list_all_ids(self) -> AsyncIterator[str]:
-        """The IDs of every file under the given paths."""
-        async for item in self.list_changes(None):
-            if isinstance(item, ItemRef):
-                yield item.external_id
+        """Refused: an empty or partial list here would look like every other uploaded
+        document had been deleted. Uploads are deleted only by an admin."""
+        raise CannotListAllIds(
+            "Upload sources can't list their documents; deletions happen only when an "
+            "admin deletes them."
+        )
+        yield  # pragma: no cover (makes this an async generator, like the interface)
 
     async def fetch(self, ref: ItemRef) -> FetchedItem:
         """The file's bytes; for a ZIP member, its unpacked bytes (size checked again)."""

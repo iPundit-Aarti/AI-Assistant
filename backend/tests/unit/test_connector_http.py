@@ -163,3 +163,66 @@ async def test_connection_errors_hide_credentials_too() -> None:
             await http.get("/page")
     assert "hunter2-password" not in str(caught.value)
     assert "ConnectError" in str(caught.value)
+
+
+# POST and PATCH may already have done something when a server error comes back, so they
+# are only sent again when that is known to be harmless.
+
+
+@respx.mock
+async def test_post_is_not_repeated_after_a_server_error() -> None:
+    clock = FakeClock()
+    route = respx.post(f"{BASE}/create").mock(return_value=httpx.Response(502))
+    async with client(clock) as http:
+        with pytest.raises(ConnectorHttpError) as caught:
+            await http.post("/create", json={})
+    assert route.call_count == 1
+    assert caught.value.status_code == 502
+
+
+@respx.mock
+async def test_post_is_not_repeated_after_a_read_timeout() -> None:
+    clock = FakeClock()
+    route = respx.post(f"{BASE}/create").mock(side_effect=httpx.ReadTimeout("slow"))
+    async with client(clock) as http:
+        with pytest.raises(ConnectorHttpError, match="ReadTimeout"):
+            await http.post("/create", json={})
+    assert route.call_count == 1  # the server may have acted before it stopped answering
+
+
+@respx.mock
+async def test_post_is_repeated_when_the_server_cannot_have_acted() -> None:
+    clock = FakeClock()
+    route = respx.post(f"{BASE}/create").mock(
+        side_effect=[
+            httpx.ConnectError("down"),
+            httpx.Response(429, headers={"Retry-After": "2"}),
+            httpx.Response(201),
+        ]
+    )
+    async with client(clock) as http:
+        assert (await http.post("/create", json={})).status_code == 201
+    assert route.call_count == 3
+
+
+@respx.mock
+async def test_a_post_that_only_reads_can_be_marked_repeatable() -> None:
+    clock = FakeClock()
+    route = respx.post(f"{BASE}/search").mock(
+        side_effect=[httpx.Response(503), httpx.Response(200)]
+    )
+    async with client(clock) as http:
+        assert (await http.post("/search", json={}, repeatable=True)).status_code == 200
+    assert route.call_count == 2
+
+
+@respx.mock
+async def test_patch_is_not_repeated_and_put_is() -> None:
+    clock = FakeClock()
+    patch = respx.patch(f"{BASE}/item").mock(return_value=httpx.Response(500))
+    put = respx.put(f"{BASE}/item").mock(side_effect=[httpx.Response(500), httpx.Response(200)])
+    async with client(clock) as http:
+        with pytest.raises(ConnectorHttpError):
+            await http.request("PATCH", "/item")
+        assert (await http.request("PUT", "/item")).status_code == 200
+    assert (patch.call_count, put.call_count) == (1, 2)

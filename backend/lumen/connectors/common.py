@@ -20,6 +20,10 @@ from lumen.connectors.base import ConnectorError
 from lumen.log import REDACTED, redact_text
 
 RETRY_STATUS = {408, 429, 500, 502, 503, 504}
+# Methods that do the same thing when sent twice (RFC 9110 §9.2.2): retried by default.
+REPEATABLE_METHODS = {"GET", "HEAD", "OPTIONS", "PUT", "DELETE"}
+# Failures where the request never reached the server: always safe to send again.
+NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
 @dataclass(frozen=True)
@@ -96,21 +100,28 @@ class ConnectorHttp:
         """GET with retries; see `request`."""
         return await self.request("GET", url, **kwargs)
 
-    async def post(self, url: str, **kwargs: Any) -> httpx.Response:
-        """POST with retries; see `request`."""
-        return await self.request("POST", url, **kwargs)
+    async def post(self, url: str, *, repeatable: bool = False, **kwargs: Any) -> httpx.Response:
+        """POST; pass `repeatable=True` only if sending it twice is harmless (a search that
+        only reads). See `request`."""
+        return await self.request("POST", url, repeatable=repeatable, **kwargs)
 
-    async def request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
-        """Send a request. Retries timeouts, connection errors, 408, 429 and 5xx with
-        backoff (or the server's Retry-After); returns any response below 400 and raises
-        ConnectorHttpError for the rest."""
+    async def request(
+        self, method: str, url: str, *, repeatable: bool | None = None, **kwargs: Any
+    ) -> httpx.Response:
+        """Send a request; return any response below 400, raise ConnectorHttpError for the
+        rest. Requests safe to send twice (GET, HEAD, OPTIONS, PUT, DELETE, or
+        `repeatable=True`) are retried after timeouts, connection errors, 408, 429 and 5xx,
+        with backoff or the server's Retry-After. Others (POST, PATCH) are retried only
+        when the server can't have acted on them: the connection failed, or it said 429."""
+        if repeatable is None:
+            repeatable = method.upper() in REPEATABLE_METHODS
         attempts = self.options.max_attempts
         for attempt in range(1, attempts + 1):
             await self._wait_for_rate_limit()
             try:
                 response = await self.client.request(method, url, **kwargs)
             except httpx.TransportError as error:
-                if attempt == attempts:
+                if attempt == attempts or not (repeatable or isinstance(error, NOT_SENT)):
                     raise self._error(
                         f"{type(error).__name__}: {error}", method, url, attempt
                     ) from None
@@ -118,7 +129,9 @@ class ConnectorHttp:
                 continue
             if response.status_code < 400:
                 return response
-            if response.status_code not in RETRY_STATUS or attempt == attempts:
+            status = response.status_code
+            retry = status == 429 or (repeatable and status in RETRY_STATUS)
+            if not retry or attempt == attempts:
                 raise self._error(
                     f"HTTP {response.status_code}", method, url, attempt, response.status_code
                 )

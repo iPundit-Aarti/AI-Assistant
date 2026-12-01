@@ -8,7 +8,13 @@ from pathlib import Path
 import pytest
 
 from lumen.config import Settings
-from lumen.connectors.base import ConnectorContext, ItemRef, ItemRejected, Skipped
+from lumen.connectors.base import (
+    CannotListAllIds,
+    ConnectorContext,
+    ItemRef,
+    ItemRejected,
+    Skipped,
+)
 from lumen.connectors.upload import UploadConnector
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "docs"
@@ -193,3 +199,16 @@ async def test_a_member_whose_header_lies_about_its_size_is_rejected(tmp_path: P
     refs, _ = await scan(upload)
     with pytest.raises(ItemRejected, match="could not be unpacked"):
         await upload.fetch(refs[0])
+
+
+async def test_list_all_ids_is_refused_so_deletion_checks_cannot_misread_it(
+    tmp_path: Path,
+) -> None:
+    """An empty or partial list would look like every other uploaded document was deleted
+    (DESIGN §8.8 daily check). Uploads say so up front and refuse the call."""
+    (tmp_path / "a.md").write_text("# A", encoding="utf-8")
+    upload = connector(tmp_path)
+    assert UploadConnector.lists_all_ids is False
+    with pytest.raises(CannotListAllIds, match="only when an admin deletes them"):
+        async for _ in upload.list_all_ids():
+            pass
