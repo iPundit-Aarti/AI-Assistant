@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -78,3 +79,17 @@ def lumen_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         if name.upper().startswith("LUMEN_"):
             monkeypatch.delenv(name)
     return home
+
+
+@pytest.fixture(scope="session")
+def zip_bomb(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A real ZIP bomb: about 1 MB on disk, 1.1 GB of zeros when unpacked (DESIGN §8.3
+    allows 1 GB). Built once per test run instead of committing a binary file."""
+    path = tmp_path_factory.mktemp("bomb") / "bomb.zip"
+    block = bytes(16 * 1024 * 1024)
+    info = zipfile.ZipInfo("zeros.txt")
+    info.compress_type = zipfile.ZIP_DEFLATED
+    with zipfile.ZipFile(path, "w") as archive, archive.open(info, "w", force_zip64=True) as out:
+        for _ in range(int(1.1 * 1024**3) // len(block)):
+            out.write(block)
+    return path

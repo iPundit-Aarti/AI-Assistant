@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import TYPE_CHECKING, Annotated, NoReturn
 
 import typer
 from pydantic import ValidationError
 
 from lumen.config import Settings, find_config_file, load_settings
-from lumen.log import configure_logging, route_standard_logging
+from lumen.log import configure_logging, redact_text, route_standard_logging
+
+if TYPE_CHECKING:
+    from lumen.ingest.intake import IngestReport
+
+SHOW_SKIPPED = 10  # `lumen ingest` lists at most this many skipped files
 
 app = typer.Typer(
     name="lumen",
@@ -187,7 +192,6 @@ def migrate(
     """Bring the database up to date (Alembic migrations, as lumen_migrator)."""
     from lumen.db.migrate import migrate as run_migrations  # noqa: PLC0415
     from lumen.db.migrate import migrator_dsn  # noqa: PLC0415
-    from lumen.log import redact_text  # noqa: PLC0415
 
     target = down or "head"
     try:
@@ -216,9 +220,92 @@ def doctor(ctx: typer.Context) -> None:
 
 
 @app.command()
-def ingest() -> None:
-    """Add files or folders to the knowledge base."""
-    _not_built("ingest")
+def ingest(
+    ctx: typer.Context,
+    paths: Annotated[list[Path], typer.Argument(help="Files, folders or ZIP files.", exists=True)],
+    source: Annotated[
+        str, typer.Option(help="Upload source to add them to (created if missing).")
+    ] = "Uploads",
+    access: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="Who may read a NEW source's documents, like role:finance "
+            "(repeat or separate with commas; default everyone)."
+        ),
+    ] = None,
+) -> None:
+    """Add files or folders to the knowledge base: each file is stored encrypted and
+    queued for processing."""
+    import asyncio  # noqa: PLC0415
+
+    import asyncpg  # noqa: PLC0415
+
+    from lumen.access.principals import PrincipalError, parse_principals  # noqa: PLC0415
+    from lumen.ingest.intake import SourceAccessConflict  # noqa: PLC0415
+
+    settings: Settings = ctx.obj
+    try:
+        principals = parse_principals(access) if access else None
+    except PrincipalError as error:
+        typer.echo(f"lumen ingest: {error}", err=True)
+        raise typer.Exit(2) from None
+    _require_master_key(settings)
+    route_standard_logging()
+    try:
+        report = asyncio.run(_ingest(settings, paths, source, principals))
+    except SourceAccessConflict as error:
+        typer.echo(f"lumen ingest: {error}", err=True)
+        raise typer.Exit(2) from None
+    except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as error:
+        # Type and redacted message only: never a password from the connection string.
+        typer.echo(f"lumen ingest: {redact_text(f'{type(error).__name__}: {error}')}", err=True)
+        raise typer.Exit(1) from None
+
+    state = "created" if report.source_created else "existing"
+    typer.echo(f"Source {source!r} ({state}; access: {', '.join(report.source_access)})")
+    typer.echo(f"Queued {len(report.queued)} files for processing.")
+    unsupported = [item for item in report.skipped if not item.error]
+    if unsupported:
+        typer.echo(f"Skipped {len(unsupported)} files that are not documents:")
+        for item in unsupported[:SHOW_SKIPPED]:
+            typer.echo(f"  {item.external_id}: {item.reason}")
+        if len(unsupported) > SHOW_SKIPPED:
+            typer.echo(f"  ... and {len(unsupported) - SHOW_SKIPPED} more")
+    if report.rejected:
+        typer.echo(f"Rejected {len(report.rejected)} file(s):", err=True)
+        for item in report.rejected:
+            typer.echo(f"  {item.external_id}: {item.reason}", err=True)
+        raise typer.Exit(1)
+
+
+async def _ingest(
+    settings: Settings, paths: list[Path], source: str, access: list[str] | None
+) -> IngestReport:
+    import asyncpg  # noqa: PLC0415
+
+    from lumen.connectors.base import ConnectorContext  # noqa: PLC0415
+    from lumen.crypto.box import load_box  # noqa: PLC0415
+    from lumen.db.health import dsn_for  # noqa: PLC0415
+    from lumen.ingest.intake import IngestReport, ingest, upload_source  # noqa: PLC0415
+    from lumen.plugins.registry import load_plugins, make_connector  # noqa: PLC0415
+    from lumen.storage import FileStore  # noqa: PLC0415
+
+    load_plugins()
+    # The worker's login: ingestion writes documents of every access (DESIGN §5.6).
+    conn = await asyncpg.connect(dsn_for(settings.database.worker_url, settings))
+    try:
+        source_id, created, source_access = await upload_source(conn, source, access)
+        store = FileStore(settings.storage.files_path, await load_box(conn, settings))
+        connector = make_connector(
+            "upload",
+            {"paths": [str(path.resolve()) for path in paths]},
+            {},
+            ConnectorContext(settings=settings, connector_id=source_id),
+        )
+        report = IngestReport(source_id, created, source_access)
+        return await ingest(conn, connector, source_id, store, report)
+    finally:
+        await conn.close()
 
 
 @app.command()
