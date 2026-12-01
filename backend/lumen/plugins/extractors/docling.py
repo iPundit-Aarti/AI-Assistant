@@ -43,8 +43,9 @@ SKIPPED_LABELS = {"page_header", "page_footer", "picture", "chart", "document_in
 
 
 @lru_cache(maxsize=2)
-def converter(num_threads: int) -> DocumentConverter:
-    """A Docling converter for the enabled formats (built once: it loads models)."""
+def converter(num_threads: int, artifacts: str | None = None) -> DocumentConverter:
+    """A Docling converter for the enabled formats (built once: it loads models).
+    `artifacts` is the folder `lumen init` downloaded Docling's models into, if any."""
     from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
     from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
@@ -64,6 +65,7 @@ def converter(num_threads: int) -> DocumentConverter:
         ),
         enable_remote_services=False,
         allow_external_plugins=False,
+        artifacts_path=artifacts,
     )
     return DocumentConverter(
         allowed_formats=[InputFormat(value) for value in sorted(set(MIME_FORMATS.values()))],
@@ -136,7 +138,11 @@ class DoclingExtractor(Extractor):
         """The file as blocks; raises ExtractionError if Docling doesn't finish cleanly."""
         from docling.datamodel.base_models import ConversionStatus
 
-        result = converter(self.settings.models.cpu_threads).convert(path, raises_on_error=False)
+        models = self.settings.models.cache_path / "docling"
+        artifacts = str(models) if models.is_dir() and any(models.iterdir()) else None
+        result = converter(self.settings.models.cpu_threads, artifacts).convert(
+            path, raises_on_error=False
+        )
         if result.status != ConversionStatus.SUCCESS:
             raise ExtractionError(
                 f"Docling did not finish (status {result.status.value}; "
