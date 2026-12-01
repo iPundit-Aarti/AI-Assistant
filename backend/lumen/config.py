@@ -49,6 +49,8 @@ class DatabaseSettings(Section):
     url: str = "postgresql+asyncpg://lumen_app@localhost/lumen"
     worker_url: str = "postgresql+asyncpg://lumen_worker@localhost/lumen"
     admin_url: str = "postgresql+asyncpg://lumen_admin@localhost/lumen"
+    # `lumen migrate` only (task 1.1; the table owner, DESIGN §5.6).
+    migrator_url: str = "postgresql+asyncpg://lumen_migrator@localhost/lumen"
 
 
 class StorageSettings(Section):

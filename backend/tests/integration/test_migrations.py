@@ -1,0 +1,153 @@
+"""The core schema migration on a real Postgres (task 1.1 Check).
+
+- `lumen migrate` then `lumen migrate --down base` both work.
+- As `lumen_app`, `DELETE FROM audit_log` is refused.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import asyncpg
+import pytest
+from typer.testing import CliRunner
+
+from lumen.cli import app
+from lumen.db.migrate import migrate
+
+CORE_TABLES = {
+    "users", "settings", "connectors", "access_rules", "documents", "chunks",
+    "jobs", "schedules", "audit_log",
+}  # fmt: skip
+
+
+async def tables(url: str) -> set[str]:
+    conn = await asyncpg.connect(url)
+    try:
+        rows = await conn.fetch(
+            "SELECT tablename FROM pg_tables "
+            "WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
+        )
+        return {row["tablename"] for row in rows}
+    finally:
+        await conn.close()
+
+
+async def as_role(url: str, role: str, sql: str) -> None:
+    conn = await asyncpg.connect(url)
+    try:
+        await conn.execute(f'SET ROLE "{role}"')
+        await conn.execute(sql)
+    finally:
+        await conn.close()
+
+
+def test_upgrade_creates_the_core_schema_owned_by_the_migrator(fresh_database: str) -> None:
+    migrate(fresh_database, "head", role="lumen_migrator")
+    assert asyncio.run(tables(fresh_database)) == CORE_TABLES
+
+    async def details() -> tuple[set[str], str, set[str]]:
+        conn = await asyncpg.connect(fresh_database)
+        try:
+            owners = {r["tableowner"] for r in await conn.fetch(
+                "SELECT tableowner FROM pg_tables WHERE schemaname = 'public'")}  # fmt: skip
+            embedding = await conn.fetchval(
+                "SELECT format_type(atttypid, atttypmod) FROM pg_attribute "
+                "WHERE attrelid = 'chunks'::regclass AND attname = 'embedding'"
+            )
+            extensions = {
+                r["extname"] for r in await conn.fetch("SELECT extname FROM pg_extension")
+            }
+            return owners, embedding, extensions
+        finally:
+            await conn.close()
+
+    owners, embedding, extensions = asyncio.run(details())
+    assert owners == {"lumen_migrator"}
+    assert embedding == "halfvec(1024)"
+    assert {"vector", "citext"} <= extensions
+
+
+def test_check_lumen_app_cannot_delete_or_change_the_audit_log(fresh_database: str) -> None:
+    migrate(fresh_database, "head", role="lumen_migrator")
+    insert = "INSERT INTO audit_log (action, details) VALUES ('test', '{}')"
+    asyncio.run(as_role(fresh_database, "lumen_app", insert))  # allowed
+    asyncio.run(as_role(fresh_database, "lumen_app", "SELECT * FROM audit_log"))  # allowed
+    for statement in (
+        "DELETE FROM audit_log",
+        "UPDATE audit_log SET action = 'x'",
+        "TRUNCATE audit_log",
+    ):
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            asyncio.run(as_role(fresh_database, "lumen_app", statement))
+
+
+def test_runtime_roles_can_use_the_other_tables(fresh_database: str) -> None:
+    migrate(fresh_database, "head", role="lumen_migrator")
+    for role in ("lumen_app", "lumen_worker", "lumen_admin"):
+        asyncio.run(
+            as_role(fresh_database, role, "INSERT INTO jobs (kind, payload) VALUES ('test', '{}')")
+        )
+        asyncio.run(as_role(fresh_database, role, "DELETE FROM jobs"))
+
+
+def test_check_migrate_then_down_to_base_with_the_command(
+    fresh_database: str, lumen_home: Path
+) -> None:
+    """`lumen migrate` then `lumen migrate --down base` (run as the admin login here)."""
+    config = lumen_home / "lumen.yaml"
+    url = fresh_database.replace("postgresql://", "postgresql+asyncpg://", 1)
+    config.write_text(f"database:\n  migrator_url: {url}\n", encoding="utf-8")
+    runner = CliRunner()
+
+    up = runner.invoke(app, ["--config", str(config), "migrate"])
+    assert up.exit_code == 0, up.output
+    assert asyncio.run(tables(fresh_database)) == CORE_TABLES
+
+    down = runner.invoke(app, ["--config", str(config), "migrate", "--down", "base"])
+    assert down.exit_code == 0, down.output
+    assert asyncio.run(tables(fresh_database)) == set()
+
+    again = runner.invoke(app, ["--config", str(config), "migrate"])
+    assert again.exit_code == 0, again.output
+
+
+def test_chunks_search_text_and_vector_index_work(fresh_database: str) -> None:
+    migrate(fresh_database, "head", role="lumen_migrator")
+
+    async def run() -> None:
+        conn = await asyncpg.connect(fresh_database)
+        try:
+            await conn.execute("SET ROLE lumen_worker")
+            connector = await conn.fetchval(
+                "INSERT INTO connectors (id, type, name, config) "
+                "VALUES (gen_random_uuid(), 'upload', 'Uploads', '{}') RETURNING id"
+            )
+            document = await conn.fetchval(
+                "INSERT INTO documents (id, connector_id, external_id, title, access) "
+                "VALUES (gen_random_uuid(), $1, 'a.pdf', 'Travel', '{everyone}') RETURNING id",
+                connector,
+            )
+            vector = "[" + ",".join(["0.01"] * 1024) + "]"
+            await conn.execute(
+                "INSERT INTO chunks "
+                "(id, document_id, position, heading, text, token_count, access, embedding) "
+                "VALUES (gen_random_uuid(), $1, 0, 'Hotels', 'The hotel limit is 140 EUR', "
+                "6, '{everyone}', $2::halfvec)",
+                document,
+                vector,
+            )
+            found = await conn.fetchval(
+                "SELECT count(*) FROM chunks "
+                "WHERE search_text @@ plainto_tsquery('english', 'hotel limits')"
+            )
+            assert found == 1
+            nearest = await conn.fetchval(
+                "SELECT text FROM chunks ORDER BY embedding <=> $1::halfvec LIMIT 1", vector
+            )
+            assert nearest == "The hotel limit is 140 EUR"
+        finally:
+            await conn.close()
+
+    asyncio.run(run())

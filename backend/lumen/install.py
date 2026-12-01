@@ -16,14 +16,23 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
+import asyncpg
 import yaml
 
-from lumen.config import load_settings
+from lumen.config import Settings, load_settings
 from lumen.crypto import secrets
 from lumen.db.health import database_status
+from lumen.db.setup import (
+    ROLES,
+    check_database_name,
+    create_database_and_roles,
+    password_secret,
+    role_urls,
+)
 from lumen.errors import LumenError
+from lumen.log import redact_text
 
 # DESIGN §21.4, with ADR 0001 (D2: no reranker on CPU, D4: small profile measured).
 PROFILES: dict[str, dict[str, dict[str, Any]]] = {
@@ -104,6 +113,69 @@ def download_docling_models(folder: Path) -> None:
     )
 
 
+async def admin_login_works(admin_dsn: str) -> bool:
+    """True if the admin login connects as it is (password in the URL or in pgpass.conf)."""
+    try:
+        conn = await asyncpg.connect(admin_dsn, timeout=10)
+    except (asyncpg.InvalidAuthorizationSpecificationError, asyncpg.InterfaceError):
+        return False
+    await conn.close()
+    return True
+
+
+def migrate_up(settings: Settings) -> None:
+    """Run the migrations as lumen_migrator (task 1.1)."""
+    from lumen.db.migrate import migrate, migrator_dsn  # noqa: PLC0415 (Alembic is slow to import)
+
+    migrate(migrator_dsn(settings), "head")
+
+
+def _with_password(dsn: str, password: str) -> str:
+    parts = urlsplit(dsn)
+    host = parts.netloc.rsplit("@", 1)[-1]
+    user = parts.username or "postgres"
+    return urlunsplit(parts._replace(netloc=f"{quote(user)}:{quote(password, safe='')}@{host}"))
+
+
+def _create_database(
+    admin_url: str,
+    database: str,
+    provider: str,
+    secrets_path: Path,
+    ask_password: Callable[[], str] | None,
+    echo: Echo,
+) -> dict[str, str]:
+    """Create the database and the four roles with the superuser login; return the config URLs.
+    The admin password is used here only and never stored."""
+    admin_dsn = normalise_database_url(admin_url).replace(
+        "postgresql+asyncpg://", "postgresql://", 1
+    )
+    if urlsplit(admin_dsn).password is None and not asyncio.run(admin_login_works(admin_dsn)):
+        if ask_password is None:
+            raise InitError("The admin login needs a password (or put it in pgpass.conf).")
+        admin_dsn = _with_password(admin_dsn, ask_password())
+    passwords: dict[str, str | None] = {}
+    for role in ROLES:
+        name = password_secret(role)
+        existing = secrets.load_secret(name, provider, secrets_path)
+        passwords[role] = existing or secrets.new_master_key()
+        if not existing:
+            secrets.save_secret(
+                name, passwords[role] or "", secrets_path, use_keyring=provider == "keyring"
+            )
+    try:
+        asyncio.run(create_database_and_roles(admin_dsn, database, passwords))
+    except Exception as error:  # connection, permission or SQL problems: say which, no secrets
+        raise InitError(
+            f"Could not set up the database: {redact_text(f'{type(error).__name__}: {error}')}"
+        ) from None
+    where = "OS key store" if provider == "keyring" else "key file folder"
+    echo(
+        f"Database: {database!r} with roles {', '.join(ROLES)} is ready (passwords in the {where})."
+    )
+    return role_urls(admin_dsn, database)
+
+
 def _setup_secrets(home: Path, dev: bool, echo: Echo) -> str:
     """Create (or keep) the master key; return the key provider: "keyring" or "file"."""
     secrets_path = home / "secrets"
@@ -180,6 +252,9 @@ def initialise(
     dev: bool,
     force: bool,
     echo: Echo,
+    admin_url: str | None = None,
+    database_name: str = "lumen",
+    ask_password: Callable[[], str] | None = None,
 ) -> Path:
     """Set up `home`; return the config file. Raises InitError with a fix in the message."""
     if profile not in PROFILES:
@@ -191,13 +266,30 @@ def initialise(
         )
     if models_from is not None and not models_from.is_dir():
         raise InitUsageError(f"--models-from: {models_from} is not a folder")
+    if admin_url and database_url:
+        raise InitUsageError(
+            "Use --admin-url (Lumen creates its database and roles) or --database-url "
+            "(an existing database), not both."
+        )
+    if admin_url:
+        check_database_name(database_name)
     url, password = split_password(normalise_database_url(database_url or DEFAULT_DATABASE_URL))
 
     files, models, secrets_path = home / "files", home / "models", home / "secrets"
     for folder in (home, files, models):
         folder.mkdir(parents=True, exist_ok=True)
     provider = _setup_secrets(home, dev, echo)
-    if password:
+    database: dict[str, str] = {
+        "url": url,
+        "worker_url": url,
+        "admin_url": url,
+        "migrator_url": url,
+    }
+    if admin_url:
+        database = _create_database(
+            admin_url, database_name, provider, secrets_path, ask_password, echo
+        )
+    elif password:
         where = secrets.save_secret(
             secrets.DATABASE_PASSWORD, password, secrets_path, use_keyring=provider == "keyring"
         )
@@ -208,7 +300,7 @@ def initialise(
 
     chosen = PROFILES[profile]
     config: dict[str, Any] = {
-        "database": {"url": url, "worker_url": url, "admin_url": url},
+        "database": database,
         "storage": {"files_path": str(files)},
         "security": {"key_provider": provider, "secrets_path": str(secrets_path)},
         "search": dict(chosen["search"]),
@@ -228,6 +320,14 @@ def initialise(
     )
     _install_models(models, wanted, models_from, skip_models, echo)
 
+    if admin_url:
+        try:
+            migrate_up(settings)
+        except Exception as error:
+            raise InitError(
+                f"Migrations failed: {redact_text(f'{type(error).__name__}: {error}')}"
+            ) from None
+        echo("Database: tables created (migrations applied).")
     status = asyncio.run(database_status(settings))
     echo(f"Database: {status.summary if status.reachable else 'not reachable yet'}.")
     _next_steps(home, config_file, profile, status.summary == "ok", echo)

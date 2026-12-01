@@ -92,6 +92,7 @@ def test_database_password_goes_to_the_key_store(lumen_home: Path, memory_keyrin
         "url": expected,
         "worker_url": expected,
         "admin_url": expected,
+        "migrator_url": expected,
     }
     assert memory_keyring.get_password("lumen", "database-password") == "s3cret-pw"
 

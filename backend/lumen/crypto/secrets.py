@@ -62,7 +62,11 @@ def save_secret(name: str, value: str, secrets_path: Path, *, use_keyring: bool)
 
 def read_secret(name: str, settings: Settings) -> str | None:
     """A secret from the key store chosen in the settings, or None if it isn't there."""
-    provider = settings.security.key_provider
+    return load_secret(name, settings.security.key_provider, settings.security.secrets_path)
+
+
+def load_secret(name: str, provider: str, secrets_path: Path) -> str | None:
+    """A secret from `provider` ("keyring" or "file"), or None if it isn't there."""
     if provider == "keyring":
         try:
             value = keyring.get_password(SERVICE, name)
@@ -71,7 +75,7 @@ def read_secret(name: str, settings: Settings) -> str | None:
         if value:
             return value
     if provider in ("keyring", "file"):
-        path = settings.security.secrets_path / name
+        path = secrets_path / name
         if path.is_file():
             return path.read_text(encoding="utf-8").strip() or None
     return None

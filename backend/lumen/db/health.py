@@ -48,17 +48,25 @@ class DatabaseStatus:
         return "ok"
 
 
-def connection_dsn(settings: Settings) -> str:
-    """The asyncpg connection string, with the password from the key store if needed."""
-    url = settings.database.url.replace("postgresql+asyncpg://", "postgresql://", 1)
+def dsn_for(url: str, settings: Settings) -> str:
+    """An asyncpg connection string for `url`, with that user's password from the key store
+    (`database-password-<user>`, or the single `database-password` that 0.6 stored)."""
+    url = url.replace("postgresql+asyncpg://", "postgresql://", 1)
     parts = urlsplit(url)
     if parts.password is None and parts.username:
-        password = read_secret(DATABASE_PASSWORD, settings)
+        password = read_secret(f"{DATABASE_PASSWORD}-{parts.username}", settings) or read_secret(
+            DATABASE_PASSWORD, settings
+        )
         if password:
             host = parts.netloc.split("@", 1)[1]
             netloc = f"{quote(parts.username)}:{quote(password, safe='')}@{host}"
             url = urlunsplit(parts._replace(netloc=netloc))
     return url
+
+
+def connection_dsn(settings: Settings) -> str:
+    """lumen_app's connection string (`database.url`), with its password from the key store."""
+    return dsn_for(settings.database.url, settings)
 
 
 async def check_database(dsn: str, connect_seconds: float = 5.0) -> DatabaseStatus:
