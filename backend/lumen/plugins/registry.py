@@ -40,6 +40,10 @@ BUILTIN_MODULES: tuple[str, ...] = (
     "lumen.plugins.extractors.plain",
     "lumen.plugins.chunkers.structured",
     "lumen.plugins.pii.presidio",
+    "lumen.plugins.embedders.sentence_transformers",
+    "lumen.plugins.embedders.ollama",
+    "lumen.plugins.embedders.litellm",
+    "lumen.plugins.embedders.fake",
 )
 
 log = structlog.get_logger(__name__)
@@ -55,6 +59,12 @@ class UnknownPluginError(PluginError):
     """The settings name a plugin that isn't registered."""
 
     code = "unknown_plugin"
+
+
+class EmbeddingDimensionError(PluginError):
+    """The embedding model's vectors don't have `search.embedding_dimensions` numbers."""
+
+    code = "embedding_dimensions"
 
 
 class ExtractionError(LumenError):
@@ -186,6 +196,23 @@ def make_chunker(settings: Settings) -> Chunker:
 def make_embedder(settings: Settings) -> Embedder:
     """The embedder chosen by `search.embedder`."""
     return EMBEDDERS.get(settings.search.embedder, "search.embedder")(settings)
+
+
+def start_embedder(settings: Settings) -> Embedder:
+    """The embedder, checked at start-up: its vectors must have exactly
+    `search.embedding_dimensions` numbers (the database column is fixed, DESIGN §5.2)."""
+    load_plugins()
+    embedder = make_embedder(settings)
+    actual, expected = embedder.dimensions, settings.search.embedding_dimensions
+    if actual != expected:
+        search = settings.search
+        raise EmbeddingDimensionError(
+            f"The embedding model {search.embedding_model!r} ({search.embedder}) returns "
+            f"{actual} numbers per text, but search.embedding_dimensions is {expected}. "
+            f"Choose a model with {expected} dimensions, or a hosted model that accepts "
+            f"dimensions={expected}."
+        )
+    return embedder
 
 
 def make_reranker(settings: Settings) -> Reranker:

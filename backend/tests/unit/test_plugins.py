@@ -132,32 +132,32 @@ class FakeEmbedder(Embedder):
 
 
 def test_decorator_registers_and_settings_reach_the_plugin() -> None:
-    @register_embedder("fake")
+    @register_embedder("test_embedder")
     class Fake(FakeEmbedder): ...
 
-    settings = Settings.model_validate({"search": {"embedder": "fake"}})
+    settings = Settings.model_validate({"search": {"embedder": "test_embedder"}})
     embedder = make_embedder(settings)
     assert isinstance(embedder, Fake)
     assert embedder.settings is settings
-    assert EMBEDDERS.get("fake") is Fake
+    assert EMBEDDERS.get("test_embedder") is Fake
 
 
 def test_same_name_for_another_class_fails() -> None:
-    @register_embedder("fake")
+    @register_embedder("test_embedder")
     class First(FakeEmbedder): ...
 
     with pytest.raises(PluginError, match="already registered"):
 
-        @register_embedder("fake")
+        @register_embedder("test_embedder")
         class Second(FakeEmbedder): ...
 
 
 def test_registering_the_same_class_twice_is_fine() -> None:
     class Fake(FakeEmbedder): ...
 
-    register_embedder("fake")(Fake)
-    register_embedder("fake")(Fake)
-    assert EMBEDDERS.get("fake") is Fake
+    register_embedder("test_embedder")(Fake)
+    register_embedder("test_embedder")(Fake)
+    assert EMBEDDERS.get("test_embedder") is Fake
 
 
 def test_wrong_interface_fails() -> None:
@@ -224,11 +224,11 @@ def test_extractor_for_with_no_match_fails() -> None:
 
 
 def test_setting_problems_name_each_unregistered_plugin() -> None:
-    @register_embedder("fake")
+    @register_embedder("test_embedder")
     class Fake(FakeEmbedder): ...
 
     settings = Settings.model_validate(
-        {"search": {"embedder": "fake", "reranker": "missing_reranker"}}
+        {"search": {"embedder": "test_embedder", "reranker": "missing_reranker"}}
     )
     problems = plugin_setting_problems(settings)
     assert not any("search.embedder" in p for p in problems)
@@ -253,12 +253,12 @@ def test_findings_hold_positions_not_values() -> None:
 
 
 def test_doctor_lists_registered_plugins(tmp_path: Path) -> None:
-    @register_embedder("fake")
+    @register_embedder("test_embedder")
     class Fake(FakeEmbedder): ...
 
     config_file = tmp_path / "lumen.yaml"
-    config_file.write_text("search:\n  embedder: fake\n", encoding="utf-8")
+    config_file.write_text("search:\n  embedder: test_embedder\n", encoding="utf-8")
     result = CliRunner().invoke(app, ["--config", str(config_file), "doctor"])
-    assert "embedders: fake" in result.output
+    assert "test_embedder" in result.output
     assert "search.reranker" in result.output  # default plugin not built yet (tasks 1.5-1.8)
     assert result.exit_code == 1
