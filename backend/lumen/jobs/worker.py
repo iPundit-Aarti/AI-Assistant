@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib
 import os
 import socket
 import uuid
@@ -23,10 +24,13 @@ import structlog
 from lumen.config import Settings
 from lumen.db.health import dsn_for
 from lumen.jobs import pool, queue, scheduler
-from lumen.jobs.registry import HANDLERS, default_concurrency
+from lumen.jobs.registry import HANDLERS, JobContext, default_concurrency
 from lumen.log import redact_text
 
 log = structlog.get_logger(__name__)
+
+# Modules whose @job handlers the worker runs; importing one registers its handlers.
+JOB_MODULES = ("lumen.ingest.process", "lumen.ingest.delete")
 
 
 @dataclass(frozen=True)
@@ -61,7 +65,11 @@ async def run_worker(
         options = replace(options, poll_seconds=poll_seconds)
     dsn = dsn or dsn_for(settings.database.worker_url, settings)
     worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:6]}"
-    pool.configure(settings.jobs.process_document_workers)
+    for name in JOB_MODULES:
+        module = importlib.import_module(name)
+        if hasattr(module, "on_worker_start"):  # tidy-up a job module needs first
+            module.on_worker_start(settings)
+    pool.configure(settings.jobs.process_document_workers, settings.jobs.process_memory_mb)
     log.info("worker_started", worker=worker_id)
     while not stop.is_set():
         try:
@@ -117,7 +125,7 @@ async def _serve(
                     job = await queue.take(conn, worker_id, free)
             if job is not None:
                 await semaphores[job.kind].acquire()
-                task = asyncio.create_task(_run(db, job, semaphores[job.kind], options))
+                task = asyncio.create_task(_run(settings, db, job, semaphores[job.kind], options))
                 running.add(task)
                 task.add_done_callback(running.discard)
                 continue
@@ -131,12 +139,16 @@ async def _serve(
 
 
 async def _run(
-    db: asyncpg.Pool, job: queue.Job, slots: asyncio.Semaphore, options: WorkerOptions
+    settings: Settings,
+    db: asyncpg.Pool,
+    job: queue.Job,
+    slots: asyncio.Semaphore,
+    options: WorkerOptions,
 ) -> None:
     """Run one job's handler and record the result."""
     try:
         try:
-            await HANDLERS[job.kind].run(job.payload)
+            await HANDLERS[job.kind].run(job.payload, JobContext(settings, db, job))
         except Exception as error:  # any handler failure is retried or recorded
             message = redact_text(f"{type(error).__name__}: {error}")
             log.warning(

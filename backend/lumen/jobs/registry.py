@@ -6,9 +6,28 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from lumen.config import Settings
+import asyncpg
 
-Handler = Callable[[dict[str, Any]], Awaitable[None]]
+from lumen.config import Settings
+from lumen.jobs.queue import Job
+
+
+@dataclass(frozen=True)
+class JobContext:
+    """What a handler gets besides the payload: the settings, the worker's connection pool
+    (as `lumen_worker`) and the job itself (for its attempt count)."""
+
+    settings: Settings
+    db: asyncpg.Pool
+    job: Job
+
+    @property
+    def last_attempt(self) -> bool:
+        """True if a failure now ends the job as `failed`."""
+        return self.job.attempts >= self.job.max_attempts
+
+
+Handler = Callable[[dict[str, Any], JobContext], Awaitable[None]]
 
 # DESIGN §7: concurrency per kind; process_document follows the settings.
 DEFAULT_CONCURRENCY = {"sync_connector": 2, "embed": 4}

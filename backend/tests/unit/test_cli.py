@@ -15,6 +15,8 @@ COMMANDS = [
     "migrate",
     "doctor",
     "ingest",
+    "sources",
+    "documents",
     "search",
     "keys",
     "backup",

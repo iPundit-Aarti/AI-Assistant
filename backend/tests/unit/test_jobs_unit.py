@@ -26,7 +26,7 @@ def test_backoff_doubles_from_15_seconds() -> None:
 
 def test_handler_registry() -> None:
     @registry.job("unit_test_kind", concurrency=3)
-    async def handler(payload: dict[str, Any]) -> None:
+    async def handler(payload: dict[str, Any], ctx: Any) -> None:
         return None
 
     try:
@@ -35,7 +35,7 @@ def test_handler_registry() -> None:
         with pytest.raises(ValueError, match="already"):
 
             @registry.job("unit_test_kind")
-            async def other(payload: dict[str, Any]) -> None:
+            async def other(payload: dict[str, Any], ctx: Any) -> None:
                 return None
 
     finally:

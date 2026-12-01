@@ -165,3 +165,27 @@ def test_check_zip_bomb_is_rejected_with_a_clear_error(
     assert "bomb.zip: ZIP unpacks to 1.1 GB (limit 1 GB)" in result.output
     assert query(setup["dsn"], "SELECT id FROM documents") == []
     assert query(setup["dsn"], "SELECT id FROM jobs") == []
+
+
+def test_a_renamed_program_is_rejected_before_it_is_stored(
+    setup: dict[str, Any], tmp_path: Path
+) -> None:
+    folder = tmp_path / "upload"
+    folder.mkdir()
+    (folder / "report.pdf").write_bytes(b"MZ\x90\x00" + bytes(200))
+    (folder / "notes.md").write_text("# Notes", encoding="utf-8")
+    result = ingest(setup, str(folder))
+    assert result.exit_code == 1
+    assert "upload/report.pdf: the content is not a real .pdf file (renamed?)" in result.output
+    assert [d["external_id"] for d in query(setup["dsn"], "SELECT external_id FROM documents")] == [
+        "upload/notes.md"
+    ]
+    assert len([p for p in setup["files"].rglob("*") if p.is_file()]) == 1  # not stored
+
+
+def test_ingest_says_how_files_get_processed_and_prints_no_log_lines(
+    setup: dict[str, Any],
+) -> None:
+    result = ingest(setup, str(FIXTURES / "notes.md"))
+    assert "processed in the background by `lumen worker`" in result.output
+    assert '"event"' not in result.output  # no JSON log lines for a person at a terminal

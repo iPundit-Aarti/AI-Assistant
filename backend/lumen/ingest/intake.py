@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import structlog
@@ -14,10 +15,13 @@ import structlog
 from lumen.connectors.base import Connector, Deleted, FetchedItem, ItemRef, ItemRejected, Skipped
 from lumen.errors import LumenError
 from lumen.ids import uuid7
+from lumen.ingest.delete import delete_by_external_id
+from lumen.ingest.filetypes import check_content
 from lumen.jobs import queue
 from lumen.storage import FileStore
 
 USER_PRIORITY = 10  # DESIGN §7: user-triggered jobs run first
+FOLLOW_UP_DELAY = timedelta(seconds=30)
 
 log = structlog.get_logger(__name__)
 
@@ -91,10 +95,12 @@ async def ingest(
         if isinstance(found, Skipped):
             report.skipped.append(found)
         elif isinstance(found, Deleted):
-            continue  # deletions are handled by task 1.10 (§8.8); uploads report none
+            await delete_by_external_id(conn, source_id, found.external_id)
         else:
             try:
                 item = await connector.fetch(found)
+                if item.content is not None:
+                    check_content(found.external_id, item.mime_type, item.content)
             except ItemRejected as error:
                 report.skipped.append(Skipped(found.external_id, str(error), error=True))
                 continue
@@ -125,19 +131,37 @@ async def queue_document(
     try:
         async with conn.transaction():
             document_id, old_file = await _upsert_document(conn, source_id, item, stored, content)
-            await queue.enqueue(
-                conn,
-                "process_document",
-                {"document_id": str(document_id)},
-                priority=USER_PRIORITY,
-                unique_key=f"process_document:{document_id}",
-            )
+            await _queue_processing(conn, document_id)
     except BaseException:
         store.delete(stored)  # no row points at it
         raise
     if old_file and old_file != stored:
         store.delete(old_file)
     return document_id
+
+
+async def _queue_processing(conn: asyncpg.Connection, document_id: uuid.UUID) -> None:
+    """Queue the document's process_document job. If one is already running, it may have
+    read the old copy: queue a follow-up that starts after it (the running job also
+    starts again if it notices the new copy before saving)."""
+    key = f"process_document:{document_id}"
+    payload = {"document_id": str(document_id)}
+    if await queue.enqueue(
+        conn, "process_document", payload, priority=USER_PRIORITY, unique_key=key
+    ):
+        return
+    running = await conn.fetchval(
+        "SELECT EXISTS (SELECT FROM jobs WHERE unique_key = $1 AND status = 'running')", key
+    )
+    if running:
+        await queue.enqueue(
+            conn,
+            "process_document",
+            payload,
+            priority=USER_PRIORITY,
+            unique_key=f"{key}:again",
+            run_after=datetime.now(UTC) + FOLLOW_UP_DELAY,
+        )
 
 
 async def _upsert_document(

@@ -120,6 +120,9 @@ class ModelsSettings(Section):
 
 class JobsSettings(Section):
     process_document_workers: int = 6
+    # Hard limits per file for reading and screening (DESIGN §19.1), task 1.10.
+    process_timeout_seconds: int = 300
+    process_memory_mb: int = 6144  # per pool process, Linux only; 0 = no limit
 
 
 class HandoverSettings(Section):
@@ -199,4 +202,6 @@ def load_settings(config_file: Path | None = None) -> Settings:
     class FileSettings(Settings):
         model_config = SettingsConfigDict(yaml_file=path, yaml_file_encoding="utf-8")
 
-    return FileSettings()
+    # Returned as a plain Settings with the same values: a class defined in here can't be
+    # pickled, and the worker's process pool must send settings to its processes.
+    return Settings.model_validate(FileSettings().model_dump())
