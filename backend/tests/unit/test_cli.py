@@ -37,7 +37,7 @@ def test_help_lists_every_command() -> None:
 def test_commands_are_placeholders_for_now(tmp_path: Path) -> None:
     config_file = tmp_path / "lumen.yaml"
     config_file.write_text("", encoding="utf-8")
-    result = runner.invoke(app, ["--config", str(config_file), "search"])
+    result = runner.invoke(app, ["--config", str(config_file), "keys"])
     assert result.exit_code == 1
     assert "not built yet" in result.output
 

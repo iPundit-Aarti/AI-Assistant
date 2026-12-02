@@ -435,9 +435,64 @@ def delete_documents(
 
 
 @app.command()
-def search() -> None:
+def search(
+    ctx: typer.Context,
+    question: Annotated[str, typer.Argument(help="What to look for.")],
+    as_: Annotated[
+        str,
+        typer.Option(
+            "--as",
+            help="Search as someone with these principals, comma-separated "
+            "(default: everyone, what any signed-in user may read).",
+        ),
+    ] = "everyone",
+    explain: Annotated[
+        bool, typer.Option(help="Show scores and why each result was visible.")
+    ] = False,
+) -> None:
     """Search the knowledge base from the command line."""
-    _not_built("search")
+    import asyncio  # noqa: PLC0415
+
+    import asyncpg  # noqa: PLC0415
+
+    from lumen.access.principals import PrincipalError, parse_principals  # noqa: PLC0415
+    from lumen.search.query import search as run_search  # noqa: PLC0415
+
+    settings: Settings = ctx.obj
+    try:
+        principals = parse_principals([as_])
+    except PrincipalError as error:
+        typer.echo(f"lumen search: {error}", err=True)
+        raise typer.Exit(2) from None
+    _quiet_logging()
+    try:
+        results = asyncio.run(run_search(settings, question, principals))
+    except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as error:
+        _database_error("search", error)
+    if not results:
+        typer.echo(f"No results visible to {', '.join(principals)}.")
+        return
+    for number, result in enumerate(results, start=1):
+        hit, score = result.ranked.hit, result.ranked.rerank_score
+        shown = f"{score:.2f}" if score is not None else f"{hit.score:.4f}"
+        place = " > ".join(part for part in (hit.title, hit.heading) if part)
+        page = f"  (page {hit.page})" if hit.page else ""
+        typer.echo(f"{number}. [{shown}] {place}{page}")
+        text = " ".join(hit.text.split())
+        typer.echo(f"   {text[:300]}{'...' if len(text) > 300 else ''}")
+        if explain:
+            ranks = ", ".join(
+                f"{name} #{rank}"
+                for name, rank in (("vector", hit.vector_rank), ("keyword", hit.keyword_rank))
+                if rank is not None
+            )
+            rerank = f"rerank {score:.3f}" if score is not None else "rerank off"
+            typer.echo(f"   source: {hit.external_id}")
+            typer.echo(f"   scores: RRF {hit.score:.4f} ({ranks}); {rerank}")
+            typer.echo(
+                f"   visible because: {', '.join(result.visible_because)} "
+                f"(document access: {', '.join(hit.access)}; access from: {result.access_from})"
+            )
 
 
 @app.command()

@@ -34,7 +34,7 @@ from lumen.plugins.types import (
 )
 
 # Modules that hold built-in plugins; importing one registers its plugins.
-# Task 1.7 adds the embedder and reranker modules here.
+# Embedders (task 1.7) and rerankers (task 1.11) included.
 BUILTIN_MODULES: tuple[str, ...] = (
     "lumen.plugins.extractors.docling",
     "lumen.plugins.extractors.plain",
@@ -44,6 +44,9 @@ BUILTIN_MODULES: tuple[str, ...] = (
     "lumen.plugins.embedders.ollama",
     "lumen.plugins.embedders.litellm",
     "lumen.plugins.embedders.fake",
+    "lumen.plugins.rerankers.none",
+    "lumen.plugins.rerankers.sentence_transformers",
+    "lumen.plugins.rerankers.litellm",
     "lumen.connectors.upload",
 )
 
