@@ -517,7 +517,7 @@ def test_held_document_preview_is_encrypted_and_cleared_after_decision(
 ) -> None:
     doc_id = held("salaries.csv")
     detail = admin.get(f"/api/admin/documents/{doc_id}").json()
-    assert detail["review_preview"]["text"].startswith("Name,Salary")
+    assert detail["review_preview"]["text"].startswith("| Name | Salary |")
     assert detail["review_preview"]["truncated"] is False
     assert "Alice" not in json.dumps(detail["findings"])
     (row,) = query(env["dsn"], "SELECT review_preview_enc FROM documents WHERE id = $1", doc_id)
