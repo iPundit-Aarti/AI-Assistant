@@ -15,7 +15,8 @@ from lumen.connectors.sql_database import SQLDatabaseConnector
 async def test_postgres_rows_sync_incrementally_and_warn_for_writable_users(
     fresh_database: str,
 ) -> None:
-    async with await asyncpg.connect(fresh_database) as connection:
+    connection = await asyncpg.connect(fresh_database)
+    try:
         await connection.execute(
             "CREATE TABLE sql_connector_items ("
             "id integer PRIMARY KEY, name text NOT NULL, description text NOT NULL, "
@@ -28,6 +29,8 @@ async def test_postgres_rows_sync_incrementally_and_warn_for_writable_users(
             "Warm white",
             datetime.now(UTC) - timedelta(days=1),
         )
+    finally:
+        await connection.close()
 
     url = make_url(fresh_database)
     database = SQLDatabaseConnector(
@@ -60,7 +63,8 @@ async def test_postgres_rows_sync_incrementally_and_warn_for_writable_users(
     assert fetched.text == "Product Desk lamp: Warm white"
     cursor = database.new_cursor()
 
-    async with await asyncpg.connect(fresh_database) as connection:
+    connection = await asyncpg.connect(fresh_database)
+    try:
         await connection.execute(
             "INSERT INTO sql_connector_items VALUES ($1, $2, $3, $4)",
             2,
@@ -68,6 +72,8 @@ async def test_postgres_rows_sync_incrementally_and_warn_for_writable_users(
             "Cool white",
             datetime.now(UTC) + timedelta(minutes=1),
         )
+    finally:
+        await connection.close()
 
     changed = [item async for item in database.list_changes(cursor)]
     assert [item.external_id for item in changed] == ["2"]
