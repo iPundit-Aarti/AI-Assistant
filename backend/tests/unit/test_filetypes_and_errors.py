@@ -74,3 +74,12 @@ def test_errors_are_explained_in_plain_words() -> None:
     # Other libraries' messages could quote the file: only the error type is kept.
     message = explain(ValueError("secret text from the file"), "Extracting text")
     assert message == "unexpected error (ValueError)"
+
+
+def test_items_without_an_extension_are_stored_with_their_types_extension() -> None:
+    from lumen.ingest.filetypes import name_for_storage  # noqa: PLC0415
+
+    assert name_for_storage("page-1", "text/markdown") == "page-1.md"
+    assert name_for_storage("docs/report.pdf", "application/pdf") == "docs/report.pdf"
+    assert name_for_storage("row-17", None) == "row-17"
+    assert name_for_storage("odd", "application/x-unknown") == "odd"

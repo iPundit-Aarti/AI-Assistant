@@ -1,0 +1,256 @@
+"""Admin documents API (DESIGN §18 `/api/admin/documents…`, task 2.2): list with
+filters, detail with chunks, retry, exclude / include, access override. Every change is
+audited. Runs as `lumen_admin` behind `require_admin`."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+import asyncpg
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
+
+from lumen import audit
+from lumen.access.decide import explain_access
+from lumen.access.principals import parse_principals
+from lumen.api.deps import Conflict, NotFound, SignedIn, admin_connection, require_admin
+from lumen.ingest.reaccess import update_document_access
+from lumen.jobs import queue
+
+router = APIRouter(prefix="/api/admin/documents", tags=["admin: documents"])
+
+Admin = Annotated[SignedIn, Depends(require_admin)]
+Conn = Annotated[asyncpg.Connection, Depends(admin_connection)]
+Status = Literal["queued", "processing", "indexed", "held", "failed", "deleted", "excluded"]
+PiiStatus = Literal["pending", "clean", "redacted", "held", "approved"]
+USER_PRIORITY = 10  # DESIGN §7: user-triggered
+
+
+class DocumentOut(BaseModel):
+    id: uuid.UUID
+    source_id: uuid.UUID
+    source_name: str
+    external_id: str
+    title: str
+    path: str | None
+    mime_type: str | None
+    status: Status
+    pii_status: PiiStatus
+    access: list[str]
+    access_override: list[str] | None
+    error: str | None
+    size_bytes: int | None
+    version: int
+    indexed_at: datetime | None
+    created_at: datetime
+    chunk_count: int
+
+
+class DocumentList(BaseModel):
+    items: list[DocumentOut]
+    total: int
+
+
+class ChunkOut(BaseModel):
+    id: uuid.UUID
+    position: int
+    heading: str | None
+    page: int | None
+    text: str
+    token_count: int
+    access: list[str]
+
+
+class Findings(BaseModel):
+    """Personal-data findings: types, counts and positions in the extracted text, never
+    the values (DESIGN §5.2), plus the reviewer's decision if there is one."""
+
+    counts: dict[str, int] = {}
+    sensitive: list[str] = []
+    positions: list[dict[str, Any]] = []
+    decision: dict[str, Any] | None = None
+
+
+class DocumentDetail(DocumentOut):
+    access_from: str
+    findings: Findings | None
+    chunks: list[ChunkOut]
+
+
+class AccessOverride(BaseModel):
+    access: list[str] | None  # None removes the override
+
+
+SELECT = """
+    SELECT d.id, d.connector_id AS source_id, c.name AS source_name, d.external_id, d.title,
+           d.path, d.mime_type, d.status, d.pii_status, d.access, d.access_override, d.error,
+           d.size_bytes, d.version, d.indexed_at, d.created_at, d.pii_findings,
+           (SELECT count(*) FROM chunks k WHERE k.document_id = d.id) AS chunk_count
+    FROM documents d JOIN connectors c ON c.id = d.connector_id
+"""
+
+
+def to_out(row: asyncpg.Record) -> DocumentOut:
+    """A documents row (from SELECT) as the API shape."""
+    fields = {name: row[name] for name in DocumentOut.model_fields}
+    return DocumentOut(**fields)
+
+
+def findings_of(row: asyncpg.Record) -> Findings | None:
+    """The stored findings record, as the API shape."""
+    raw = row["pii_findings"]
+    if raw is None:
+        return None
+    data = json.loads(raw) if isinstance(raw, str) else raw
+    return Findings(**data)
+
+
+async def load(conn: asyncpg.Connection, document_id: uuid.UUID) -> asyncpg.Record:
+    """One document row, or 404."""
+    row = await conn.fetchrow(SELECT + " WHERE d.id = $1", document_id)
+    if row is None:
+        raise NotFound("Document not found.")
+    return row
+
+
+async def queue_processing(conn: asyncpg.Connection, document_id: uuid.UUID) -> None:
+    """Queue the document's process_document job (user-triggered)."""
+    await queue.enqueue(
+        conn,
+        "process_document",
+        {"document_id": str(document_id)},
+        priority=USER_PRIORITY,
+        unique_key=f"process_document:{document_id}",
+    )
+
+
+@router.get("")
+async def list_documents(
+    _: Admin,
+    conn: Conn,
+    source_id: uuid.UUID | None = None,
+    status: Status | None = None,
+    pii_status: PiiStatus | None = None,
+    q: Annotated[
+        str | None, Query(max_length=200, description="Part of the title or path.")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> DocumentList:
+    """Documents, newest first, with filters."""
+    where = """
+        WHERE ($1::uuid IS NULL OR d.connector_id = $1)
+          AND ($2::text IS NULL OR d.status = $2)
+          AND ($3::text IS NULL OR d.pii_status = $3)
+          AND ($4::text IS NULL OR d.title ILIKE '%' || $4 || '%'
+               OR d.external_id ILIKE '%' || $4 || '%')
+    """
+    args = (source_id, status, pii_status, q)
+    # Fixed SQL text; every filter value is a query parameter.
+    total = await conn.fetchval("SELECT count(*) FROM documents d " + where, *args)  # noqa: S608
+    rows = await conn.fetch(
+        SELECT + where + " ORDER BY d.id DESC LIMIT $5 OFFSET $6", *args, limit, offset
+    )
+    return DocumentList(items=[to_out(row) for row in rows], total=total)
+
+
+@router.get("/{document_id}")
+async def get_document(document_id: uuid.UUID, _: Admin, conn: Conn) -> DocumentDetail:
+    """One document with its chunks, its findings and where its access comes from."""
+    row = await load(conn, document_id)
+    chunks = await conn.fetch(
+        "SELECT id, position, heading, page, text, token_count, access FROM chunks "
+        "WHERE document_id = $1 ORDER BY position",
+        document_id,
+    )
+    return DocumentDetail(
+        **to_out(row).model_dump(),
+        access_from=await explain_access(conn, document_id),
+        findings=findings_of(row),
+        chunks=[ChunkOut(**dict(chunk)) for chunk in chunks],
+    )
+
+
+@router.post("/{document_id}/retry")
+async def retry(document_id: uuid.UUID, admin: Admin, conn: Conn) -> DocumentOut:
+    """Process the document again from its stored original."""
+    row = await load(conn, document_id)
+    if row["status"] in ("deleted", "excluded"):
+        raise Conflict(f"A {row['status']} document can't be processed again.")
+    async with conn.transaction():
+        # Without the hash, processing does every step again (extract to embed).
+        await conn.execute(
+            "UPDATE documents SET status = 'queued', error = NULL, content_hash = NULL "
+            "WHERE id = $1",
+            document_id,
+        )
+        await queue_processing(conn, document_id)
+        await audit.write(conn, admin.id, "document.retry", target=f"document:{document_id}")
+    return to_out(await load(conn, document_id))
+
+
+async def exclude_document(
+    conn: asyncpg.Connection, document_id: uuid.UUID, admin: SignedIn, action: str
+) -> None:
+    """Status `excluded`, no chunks (in one transaction), audited as `action`."""
+    async with conn.transaction():
+        await conn.execute("DELETE FROM chunks WHERE document_id = $1", document_id)
+        await conn.execute(
+            "UPDATE documents SET status = 'excluded', error = NULL WHERE id = $1", document_id
+        )
+        if action == "document.exclude":
+            await audit.write(conn, admin.id, action, target=f"document:{document_id}")
+
+
+@router.post("/{document_id}/exclude")
+async def exclude(document_id: uuid.UUID, admin: Admin, conn: Conn) -> DocumentOut:
+    """Never index this document: its chunks go now, and uploading it again is refused
+    until it is included again."""
+    row = await load(conn, document_id)
+    if row["status"] == "deleted":
+        raise Conflict("A deleted document can't be excluded.")
+    await exclude_document(conn, document_id, admin, "document.exclude")
+    return to_out(await load(conn, document_id))
+
+
+@router.post("/{document_id}/include")
+async def include(document_id: uuid.UUID, admin: Admin, conn: Conn) -> DocumentOut:
+    """Undo an exclusion: the stored original is processed (and screened) again."""
+    row = await load(conn, document_id)
+    if row["status"] != "excluded":
+        raise Conflict("Only an excluded document can be included again.")
+    async with conn.transaction():
+        await conn.execute(
+            "UPDATE documents SET status = 'queued', content_hash = NULL, "
+            "pii_findings = pii_findings - 'decision' WHERE id = $1",
+            document_id,
+        )
+        await queue_processing(conn, document_id)
+        await audit.write(conn, admin.id, "document.include", target=f"document:{document_id}")
+    return to_out(await load(conn, document_id))
+
+
+@router.put("/{document_id}/access-override")
+async def set_access_override(
+    document_id: uuid.UUID, body: AccessOverride, admin: Admin, conn: Conn
+) -> DocumentOut:
+    """Set (or remove, with `null`) who may read this one document; it wins over rules
+    and defaults (§6.3). The document and its chunks change at once."""
+    await load(conn, document_id)
+    override = parse_principals(body.access) if body.access is not None else None
+    async with conn.transaction():
+        await conn.execute(
+            "UPDATE documents SET access_override = $2 WHERE id = $1", document_id, override
+        )
+        access = await update_document_access(conn, document_id)
+        await audit.write(
+            conn,
+            admin.id,
+            "access.override",
+            target=f"document:{document_id}",
+            details={"override": override, "access": access},
+        )
+    return to_out(await load(conn, document_id))

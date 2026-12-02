@@ -131,7 +131,7 @@ class Document(Base):
             name="documents_pii_status_check",
         ),
         CheckConstraint(
-            "status IN ('queued','processing','indexed','held','failed','deleted')",
+            "status IN ('queued','processing','indexed','held','failed','deleted','excluded')",
             name="documents_status_check",
         ),
         Index("documents_access", "access", postgresql_using="gin"),

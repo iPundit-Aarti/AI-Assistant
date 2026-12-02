@@ -13,4 +13,9 @@ export default tseslint.config(
     plugins: { "react-hooks": reactHooks },
     rules: reactHooks.configs.recommended.rules,
   },
+  {
+    // Build scripts run in Node, not the browser (task 2.2: `pnpm gen:api`).
+    files: ["**/scripts/**/*.mjs"],
+    languageOptions: { globals: globals.node },
+  },
 );
