@@ -48,3 +48,15 @@ def _is_office_zip(data: bytes) -> bool:
             return "[Content_Types].xml" in archive.namelist()
     except zipfile.BadZipFile:
         return False
+
+
+def name_for_storage(name: str, mime: str | None) -> str:
+    """The name whose extension the stored copy keeps (extractors pick their reader by
+    it). Items named without an extension, like a wiki page `page-1` of type
+    `text/markdown`, get the extension of their type."""
+    from lumen.connectors.upload import MIME_TYPES  # noqa: PLC0415 (connector module)
+
+    if PurePosixPath(name).suffix.lower() in MIME_TYPES or not mime:
+        return name
+    extension = next((ext for ext, kind in MIME_TYPES.items() if kind == mime), "")
+    return f"{name}{extension}"

@@ -18,7 +18,16 @@ from lumen.auth.sessions import COOKIE, CSRF_HEADER, SignedIn, csrf_matches, loa
 from lumen.config import Settings
 from lumen.errors import LumenError
 
-__all__ = ["SignedIn", "db_connection", "require_admin", "require_user", "settings_of"]
+__all__ = [
+    "Conflict",
+    "NotFound",
+    "SignedIn",
+    "admin_connection",
+    "db_connection",
+    "require_admin",
+    "require_user",
+    "settings_of",
+]
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -49,6 +58,24 @@ async def db_connection(request: Request) -> AsyncIterator[asyncpg.Connection]:
     pool: asyncpg.Pool = request.app.state.db
     async with pool.acquire() as conn:
         yield conn
+
+
+async def admin_connection(request: Request) -> AsyncIterator[asyncpg.Connection]:
+    """A connection as `lumen_admin` (DESIGN §5.6, §6.4): admin screens see every
+    document. Only for routes behind `require_admin`."""
+    pool: asyncpg.Pool = request.app.state.admin_db
+    async with pool.acquire() as conn:
+        yield conn
+
+
+class NotFound(LumenError):
+    code = "not_found"
+    status = 404
+
+
+class Conflict(LumenError):
+    code = "conflict"
+    status = 409
 
 
 async def current_user(

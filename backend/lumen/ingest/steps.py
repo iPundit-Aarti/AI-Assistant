@@ -27,7 +27,7 @@ SEPARATOR = "\n\n"  # between blocks in the text that is hashed and screened
 class Prepared:
     """The result of screening and chunking one document's text."""
 
-    pii_status: str  # clean | redacted | held | approved (allow policy: not screened)
+    pii_status: str  # clean | redacted | held | approved (allow, or a reviewer approved it)
     findings: Findings | None  # None when not screened
     chunks: list[Chunk]  # empty when held
 
@@ -54,12 +54,16 @@ def content_hash(title: str, blocks: list[Block]) -> str:
 
 
 def prepare(blocks: list[Block], title: str, pii_policy: str, settings: Settings) -> Prepared:
-    """Screen for personal data and apply the source's policy (§8.4), then chunk."""
+    """Screen for personal data and apply the policy (§8.4), then chunk. `pii_policy` is
+    the source's (`review`, `redact`, `allow`) or, after a reviewer's decision on this
+    content, `reviewed` (screened for the record, indexed as is)."""
     load_plugins()
     if pii_policy == "allow":
         return Prepared("approved", None, make_chunker(settings).split(blocks, title))
     screener = make_pii_screener(settings)
     findings = screener.screen(full_text(blocks))
+    if pii_policy == "reviewed":
+        return Prepared("approved", findings, make_chunker(settings).split(blocks, title))
     if pii_policy == "review" and findings.sensitive:
         return Prepared("held", findings, [])
     status = "clean"

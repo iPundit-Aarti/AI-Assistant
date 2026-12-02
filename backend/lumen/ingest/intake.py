@@ -8,6 +8,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import asyncpg
 import structlog
@@ -16,7 +17,7 @@ from lumen.connectors.base import Connector, Deleted, FetchedItem, ItemRef, Item
 from lumen.errors import LumenError
 from lumen.ids import uuid7
 from lumen.ingest.delete import delete_by_external_id
-from lumen.ingest.filetypes import check_content
+from lumen.ingest.filetypes import check_content, name_for_storage
 from lumen.jobs import queue
 from lumen.storage import FileStore
 
@@ -89,13 +90,17 @@ async def ingest(
     source_id: uuid.UUID,
     store: FileStore,
     report: IngestReport,
+    cursor: dict[str, Any] | None = None,
 ) -> IngestReport:
-    """Store and queue every item the connector lists."""
-    async for found in connector.list_changes(None):
+    """Store and queue every item the connector lists (changed since `cursor`)."""
+    async for found in connector.list_changes(cursor):
         if isinstance(found, Skipped):
             report.skipped.append(found)
         elif isinstance(found, Deleted):
             await delete_by_external_id(conn, source_id, found.external_id)
+        elif await _is_excluded(conn, source_id, found.external_id):
+            # An admin excluded it: never stored or indexed again until included (2.2).
+            report.skipped.append(Skipped(found.external_id, "excluded by an admin"))
         else:
             try:
                 item = await connector.fetch(found)
@@ -116,6 +121,17 @@ async def ingest(
     return report
 
 
+async def _is_excluded(conn: asyncpg.Connection, source_id: uuid.UUID, external_id: str) -> bool:
+    return bool(
+        await conn.fetchval(
+            "SELECT EXISTS (SELECT FROM documents WHERE connector_id = $1 AND external_id = $2 "
+            "AND status = 'excluded')",
+            source_id,
+            external_id,
+        )
+    )
+
+
 async def queue_document(
     conn: asyncpg.Connection,
     source_id: uuid.UUID,
@@ -127,7 +143,7 @@ async def queue_document(
     until processing decides it: fail closed) and queue its process_document job.
     Returns the document ID."""
     content = item.content if item.content is not None else (item.text or "").encode("utf-8")
-    stored = store.save(content, ref.external_id)
+    stored = store.save(content, name_for_storage(ref.external_id, item.mime_type))
     try:
         async with conn.transaction():
             document_id, old_file = await _upsert_document(conn, source_id, item, stored, content)

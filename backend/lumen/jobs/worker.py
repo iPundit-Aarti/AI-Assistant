@@ -30,7 +30,12 @@ from lumen.log import redact_text
 log = structlog.get_logger(__name__)
 
 # Modules whose @job handlers the worker runs; importing one registers its handlers.
-JOB_MODULES = ("lumen.ingest.process", "lumen.ingest.delete")
+JOB_MODULES = (
+    "lumen.ingest.process",
+    "lumen.ingest.delete",
+    "lumen.ingest.reaccess",
+    "lumen.ingest.sync",
+)
 
 
 @dataclass(frozen=True)

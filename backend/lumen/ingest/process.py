@@ -33,7 +33,7 @@ from lumen.jobs.pool import ProcessingTimeout
 from lumen.jobs.registry import JobContext, job
 from lumen.log import redact_text
 from lumen.plugins.registry import ExtractionError, start_embedder
-from lumen.plugins.types import Chunk, Embedder, embedding_text
+from lumen.plugins.types import Chunk, Embedder, Findings, embedding_text
 from lumen.storage import FileStore, StorageError
 
 log = structlog.get_logger(__name__)
@@ -41,6 +41,7 @@ log = structlog.get_logger(__name__)
 MAX_ROUNDS = 3  # start again this often if the file is replaced while being processed
 # Errors that will not go away by trying again: the document fails at once.
 PERMANENT = (ExtractionError, StorageError, CryptoError, ProcessingTimeout, MemoryError)
+POSITIONS_PER_TYPE = 20  # sample positions kept per entity type (§5.2)
 WORK_FOLDER = ".work"  # decrypted copies being read, under storage.files_path
 EMBEDDING_STEP = "Creating embeddings"
 
@@ -61,6 +62,7 @@ class Loaded:
     content_hash: str | None
     pii_status: str
     pii_policy: str
+    decision: dict[str, Any] | None  # a reviewer's decision (pii_findings.decision)
 
 
 class Step:
@@ -121,18 +123,19 @@ async def _process_once(conn: asyncpg.Connection, document_id: uuid.UUID, ctx: J
             step.name = "Updating access"
             return await _save_unchanged(conn, doc)
         step.name = "Checking for personal data"
+        decision = applicable_decision(doc.decision, text_hash)
         prepared = await pool.run_in_process(
             steps.prepare,
             blocks,
             doc.title,
-            doc.pii_policy,
+            policy_for(doc.pii_policy, decision),
             ctx.settings,
             time_limit=ctx.settings.jobs.process_timeout_seconds,
         )
         step.name = EMBEDDING_STEP
         vectors = await _embed(ctx.settings, doc.title, prepared.chunks)
         step.name = "Saving"
-        return await _save(conn, doc, text_hash, prepared, vectors)
+        return await _save(conn, doc, text_hash, prepared, vectors, decision)
     except PERMANENT as error:
         reason = str(error)
         if isinstance(error, MemoryError):
@@ -147,6 +150,43 @@ async def _process_once(conn: asyncpg.Connection, document_id: uuid.UUID, ctx: J
         else:
             await _set_status(ctx.db, document_id, "queued", f"{message}; trying again")
         raise
+
+
+def applicable_decision(decision: dict[str, Any] | None, text_hash: str) -> dict[str, Any] | None:
+    """A reviewer's decision counts only for the content it was made on (decided by the
+    developer, 2026-12-02): a changed file is screened again."""
+    if decision and decision.get("content_hash") == text_hash:
+        return decision
+    return None
+
+
+def policy_for(source_policy: str, decision: dict[str, Any] | None) -> str:
+    """The screening policy for this run: the source's, or the reviewer's choice (§8.4).
+    Approve and Restrict index the text as is; Redact replaces the findings."""
+    if decision is None:
+        return source_policy
+    return "redact" if decision["choice"] == "redact" else "reviewed"
+
+
+def findings_record(findings: Findings | None, decision: dict[str, Any] | None) -> str | None:
+    """`pii_findings`: entity types, counts, sensitive combinations and a sample of
+    positions in the extracted text (§5.2; never the values), plus the decision used."""
+    if findings is None:
+        return json.dumps({"decision": decision}) if decision else None
+    positions: list[dict[str, Any]] = []
+    per_type: dict[str, int] = {}
+    for item in sorted(findings.items, key=lambda f: f.start):
+        if per_type.get(item.entity_type, 0) < POSITIONS_PER_TYPE:
+            per_type[item.entity_type] = per_type.get(item.entity_type, 0) + 1
+            positions.append({"type": item.entity_type, "start": item.start, "end": item.end})
+    record: dict[str, Any] = {
+        "counts": findings.counts(),
+        "sensitive": list(findings.sensitive_combinations),
+        "positions": positions,
+    }
+    if decision:
+        record["decision"] = decision
+    return json.dumps(record)
 
 
 def explain(error: Exception, step: str) -> str:
@@ -172,10 +212,10 @@ async def _start(conn: asyncpg.Connection, document_id: uuid.UUID) -> Loaded | N
         """
         UPDATE documents d SET status = 'processing'
         FROM connectors c
-        WHERE d.id = $1 AND c.id = d.connector_id AND d.status <> 'deleted'
+        WHERE d.id = $1 AND c.id = d.connector_id AND d.status NOT IN ('deleted', 'excluded')
           AND d.file_path IS NOT NULL
         RETURNING d.id, d.title, d.mime_type, d.file_path, d.content_hash, d.pii_status,
-                  c.pii_policy
+                  c.pii_policy, d.pii_findings -> 'decision' AS decision
         """,
         document_id,
     )
@@ -189,6 +229,7 @@ async def _start(conn: asyncpg.Connection, document_id: uuid.UUID) -> Loaded | N
         content_hash=row["content_hash"],
         pii_status=row["pii_status"],
         pii_policy=row["pii_policy"],
+        decision=json.loads(row["decision"]) if row["decision"] else None,
     )
 
 
@@ -235,7 +276,7 @@ async def _lock_for_save(conn: asyncpg.Connection, doc: Loaded) -> str | None:
     row = await conn.fetchrow(
         "SELECT status, file_path FROM documents WHERE id = $1 FOR UPDATE", doc.id
     )
-    if row is None or row["status"] == "deleted":
+    if row is None or row["status"] in ("deleted", "excluded"):
         return "gone"
     if row["file_path"] != doc.file_path:
         return "changed"  # a newer copy was uploaded meanwhile: start again
@@ -266,17 +307,11 @@ async def _save(
     text_hash: str,
     prepared: steps.Prepared,
     vectors: list[list[float]],
+    decision: dict[str, Any] | None = None,
 ) -> str:
     """Replace the document's chunks in ONE transaction (§8.7): readers see the old
     version or the new one, never a mix."""
-    findings = None
-    if prepared.findings is not None:
-        findings = json.dumps(
-            {
-                "counts": prepared.findings.counts(),
-                "sensitive": list(prepared.findings.sensitive_combinations),
-            }
-        )
+    findings = findings_record(prepared.findings, decision)
     held = prepared.pii_status == "held"
     async with conn.transaction():
         if reason := await _lock_for_save(conn, doc):
