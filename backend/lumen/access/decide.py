@@ -46,10 +46,65 @@ def choose_access(
     if access_mode == "source_permissions":
         # Missing or unreadable source permissions mean nobody, never everyone (§6.3).
         return sorted(set(source_access or ()))
-    matching = [rule for rule in rules if (path or "").startswith(rule.path_prefix)]
-    if matching:
-        return sorted(set(max(matching, key=lambda rule: len(rule.path_prefix)).access))
+    rule = _best_rule(rules, path)
+    if rule is not None:
+        return sorted(set(rule.access))
     return sorted(set(default_access))
+
+
+def _best_rule(rules: Sequence[Rule], path: str | None) -> Rule | None:
+    matching = [rule for rule in rules if (path or "").startswith(rule.path_prefix)]
+    return max(matching, key=lambda rule: len(rule.path_prefix)) if matching else None
+
+
+def access_reason(
+    *,
+    override: Sequence[str] | None,
+    access_mode: str,
+    rules: Sequence[Rule],
+    default_access: Sequence[str],
+    path: str | None,
+) -> str:
+    """Where a document's access comes from, in the same order as `choose_access` (for
+    `lumen search --explain` and later the portal's "why" explainer)."""
+    if override is not None:
+        return "set on this document"
+    if access_mode == "source_permissions":
+        return "source permissions"
+    rule = _best_rule(rules, path)
+    if rule is not None:
+        return f"rule {rule.path_prefix or '(whole source)'}"
+    return "the source's default access"
+
+
+async def explain_access(conn: asyncpg.Connection, document_id: uuid.UUID) -> str:
+    """`access_reason` for a stored document."""
+    row = await conn.fetchrow(
+        """
+        SELECT d.path, d.access_override, c.id AS connector_id, c.access_mode, c.default_access
+        FROM documents d JOIN connectors c ON c.id = d.connector_id WHERE d.id = $1
+        """,
+        document_id,
+    )
+    if row is None:
+        return "unknown"
+    rules = await _rules(conn, row["connector_id"])
+    return access_reason(
+        override=row["access_override"],
+        access_mode=row["access_mode"],
+        rules=rules,
+        default_access=row["default_access"],
+        path=row["path"],
+    )
+
+
+async def _rules(conn: asyncpg.Connection, connector_id: uuid.UUID) -> list[Rule]:
+    return [
+        Rule(r["path_prefix"], tuple(r["access"]))
+        for r in await conn.fetch(
+            "SELECT path_prefix, access FROM access_rules WHERE connector_id = $1", connector_id
+        )
+    ]
 
 
 async def decide_access(conn: asyncpg.Connection, document_id: uuid.UUID) -> list[str]:
@@ -64,13 +119,7 @@ async def decide_access(conn: asyncpg.Connection, document_id: uuid.UUID) -> lis
     )
     if row is None:
         return []
-    rules = [
-        Rule(r["path_prefix"], tuple(r["access"]))
-        for r in await conn.fetch(
-            "SELECT path_prefix, access FROM access_rules WHERE connector_id = $1",
-            row["connector_id"],
-        )
-    ]
+    rules = await _rules(conn, row["connector_id"])
     if row["access_mode"] == "source_permissions" and row["access_override"] is None:
         # Reading source permissions arrives with the permission sync (phase 7); until
         # then such documents are visible to nobody.

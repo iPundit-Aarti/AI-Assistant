@@ -120,9 +120,11 @@ class Embedder(Plugin, ABC):
 class Reranker(Plugin, ABC):
     """Scores passages against a question. Chosen by `search.reranker`."""
 
+    reorders: ClassVar[bool] = True  # False for `none`: the search order is kept
+
     @abstractmethod
     def rerank(self, query: str, passages: list[str]) -> list[float]:
-        """One relevance score per passage, in the same order."""
+        """One relevance score 0-1 per passage, in the same order."""
 
 
 class PiiScreener(Plugin, ABC):

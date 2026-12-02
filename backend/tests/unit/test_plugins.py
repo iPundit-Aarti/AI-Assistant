@@ -257,8 +257,12 @@ def test_doctor_lists_registered_plugins(tmp_path: Path) -> None:
     class Fake(FakeEmbedder): ...
 
     config_file = tmp_path / "lumen.yaml"
-    config_file.write_text("search:\n  embedder: test_embedder\n", encoding="utf-8")
+    config_file.write_text(
+        "search:\n  embedder: test_embedder\n  reranker: no_such_reranker\n", encoding="utf-8"
+    )
     result = CliRunner().invoke(app, ["--config", str(config_file), "doctor"])
     assert "test_embedder" in result.output
-    assert "search.reranker" in result.output  # default plugin not built yet (tasks 1.5-1.8)
+    # A setting naming an unregistered plugin is named (independent of which built-in
+    # plugins earlier tests left registered).
+    assert "Unknown reranker 'no_such_reranker' in settings (search.reranker)" in result.output
     assert result.exit_code == 1
