@@ -34,6 +34,7 @@ class FileServerConnector(Connector):
 
     type = "file_server"
     display_name = "File server"
+    detect_changes_by_metadata = True
 
     class Settings(Connector.Settings):
         root_path: Path

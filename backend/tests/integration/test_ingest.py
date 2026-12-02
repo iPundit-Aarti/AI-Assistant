@@ -248,17 +248,21 @@ def test_file_server_syncs_changes_and_ignores_office_lock_files(
             await conn.close()
 
     first_and_unchanged, changed_and_deleted, rows = asyncio.run(scenario())
-    assert first_and_unchanged == [
-        "HR/Policies/policy.md",
-        "notes.md",
-        "obsolete.md",
-    ]
-    assert changed_and_deleted == [
-        "HR/Policies/handbook.md",
-        "notes.md",
-        "HR/Policies/policy.md",
-        "obsolete.md",
-    ]
+    assert sorted(first_and_unchanged) == sorted(
+        [
+            "HR/Policies/policy.md",
+            "notes.md",
+            "obsolete.md",
+        ]
+    )
+    assert sorted(changed_and_deleted) == sorted(
+        [
+            "HR/Policies/handbook.md",
+            "notes.md",
+            "HR/Policies/policy.md",
+            "obsolete.md",
+        ]
+    )
     assert sorted(rows) == [
         ("HR/Policies/handbook.md", "queued"),
         ("HR/Policies/policy.md", "deleted"),

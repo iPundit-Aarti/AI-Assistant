@@ -137,6 +137,7 @@ class Connector(ABC):
     type: ClassVar[str]  # "confluence"
     display_name: ClassVar[str]  # "Confluence"
     supports_source_permissions: ClassVar[bool] = False
+    detect_changes_by_metadata: ClassVar[bool] = False
     # False for sources that can't list every current item (uploads): the daily
     # deletion check (DESIGN §8.8) must skip them, and their list_all_ids raises.
     lists_all_ids: ClassVar[bool] = True
