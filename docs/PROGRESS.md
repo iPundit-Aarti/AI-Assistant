@@ -2,6 +2,12 @@
 
 Updated by the developer (or agent) at the end of every task. Newest entries at the top of each section.
 
+## In progress
+
+| Task | Who | Started | Notes |
+|---|---|---|---|
+| 3.1 File server connector | Copilot | 2026-12-02 | Implemented the mounted-folder connector, metadata-based sync change detection, two-level folder tree, and Linux/Windows mount guide. Focused checks: 27 passed, 16 skipped; Ruff and mypy pass. The PostgreSQL-backed sync/rename/deletion acceptance test remains unverified because `LUMEN_TEST_DATABASE_URL` is unset. No VM installation or configuration was performed. |
+
 ## Done
 
 | Task | Date | Summary | Deviations / ADR | Clean-room note (permission tasks only) |
@@ -41,7 +47,10 @@ Updated by the developer (or agent) at the end of every task. Newest entries at 
 
 | Task | Question | Options considered | Asked whom / when |
 |---|---|---|---|
-| — | | | |
+| 2.9 First VM install (online) | A qualifying fresh Ubuntu 24.04 test target is not available/confirmed. The separate VM is Ubuntu-based rather than Ubuntu 24.04 and reports 8 vCPU, 11 GiB RAM, and a 96G root filesystem; its RAM is below the plan's 16 GB target. No installation or configuration is authorized yet. | Defer the deployment check; later use a fresh Ubuntu 24.04 VM meeting the plan's resources, or use an Ubuntu laptop only as a documented deviation if approved. | Product owner approved deferral / 2026-12-02 |
+| 2.10 Offline bundle | Blocked by task 2.9; its offline install check also requires a fresh Ubuntu 24.04 target with outbound networking restricted. | Resume after task 2.9's target and installation permission are available. | Product owner / 2026-12-02 |
+
+**Deferral note (2026-12-02):** Tasks 2.9 and 2.10 are deferred, not skipped or done. Later feature work may proceed when its explicit task dependencies are satisfied and can be tested locally; this does not complete the phase 2 / M2 deployment checks.
 
 ## Measurements
 

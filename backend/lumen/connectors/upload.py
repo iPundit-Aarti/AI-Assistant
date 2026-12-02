@@ -29,33 +29,12 @@ from lumen.connectors.base import (
     Skipped,
     TestResult,
 )
+from lumen.connectors.file_types import mime_type_for
 from lumen.plugins.registry import register_connector
 
-# The formats of DESIGN §8.3, by file extension.
-MIME_TYPES = {
-    ".pdf": "application/pdf",
-    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ".html": "text/html",
-    ".htm": "text/html",
-    ".md": "text/markdown",
-    ".markdown": "text/markdown",
-    ".txt": "text/plain",
-    ".csv": "text/csv",
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".eml": "message/rfc822",
-}
 MAX_ZIP_FILES = 1000
 MAX_ZIP_UNPACKED_BYTES = 1024**3  # 1 GB
 READ_BLOCK = 1024 * 1024
-
-
-def mime_type_for(name: str) -> str | None:
-    """The MIME type of a supported file, by extension; None for anything else."""
-    return MIME_TYPES.get(PurePosixPath(name).suffix.lower())
 
 
 def _size_text(size: int) -> str:
