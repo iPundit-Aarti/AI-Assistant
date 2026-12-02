@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import asyncpg
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 
 from lumen.api import (
     admin_connectors,
@@ -27,6 +29,12 @@ from lumen.jobs.worker import run_worker
 
 POOL_SIZE = 10  # connections for API requests (as lumen_app)
 ADMIN_POOL_SIZE = 4  # connections for admin requests (as lumen_admin)
+WEB_ROOT = Path(__file__).parent / "web"
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+    "form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; font-src 'self'; connect-src 'self'"
+)
 
 
 def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
@@ -71,6 +79,40 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         admin_settings,
     ):
         app.include_router(router.router)
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/{path:path}", include_in_schema=False)
+    async def serve_frontend(path: str = "") -> FileResponse:
+        """Serve packaged portal files and fall back to the SPA entry point."""
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(status_code=404)
+
+        root = WEB_ROOT.resolve()
+        requested = (root / path).resolve()
+        if not requested.is_relative_to(root):
+            raise HTTPException(status_code=404)
+
+        if requested.is_file():
+            file = requested
+            cache_control = (
+                "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
+            )
+        elif path == "assets" or path.startswith("assets/"):
+            raise HTTPException(status_code=404)
+        else:
+            file = root / "index.html"
+            if not file.is_file():
+                raise HTTPException(status_code=404, detail="Portal assets are not installed.")
+            cache_control = "no-cache"
+
+        return FileResponse(
+            file,
+            headers={
+                "Cache-Control": cache_control,
+                "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+            },
+        )
+
     return app
 
 

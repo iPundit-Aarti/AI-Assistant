@@ -36,6 +36,7 @@ Thumbs.db
 frontend/app/screenshots/
 frontend/app/test-results/
 frontend/app/playwright-report/
+backend/lumen/web/
 
 # Spike working files (databases, samples, model outputs)
 deploy/local/spike/work/
