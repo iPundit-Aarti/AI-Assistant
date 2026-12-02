@@ -32,6 +32,7 @@ log = structlog.get_logger(__name__)
 # Modules whose @job handlers the worker runs; importing one registers its handlers.
 JOB_MODULES = (
     "lumen.ingest.process",
+    "lumen.ingest.reembed",
     "lumen.ingest.delete",
     "lumen.ingest.reaccess",
     "lumen.ingest.sync",

@@ -10,6 +10,7 @@ export type Rule = Schema<"RuleOut">;
 export type Folder = Schema<"FolderNode">;
 export type Job = Schema<"JobOut">;
 export type ConnectorType = Schema<"ConnectorTypeOut">;
+export type SearchIngestSettings = Schema<"SettingsOut">;
 
 const REFRESH_MS = 3000;
 const WAITING = new Set(["queued", "processing"]);
@@ -156,6 +157,15 @@ export const waitingJobsQuery = queryOptions({
     ),
   refetchInterval: (query) =>
     (query.state.data ?? []).length > 0 ? REFRESH_MS : false,
+});
+
+export const searchIngestSettingsQuery = queryOptions({
+  queryKey: ["settings", "search-ingest"],
+  queryFn: () => call(api.GET("/api/admin/settings/search-ingest")),
+  refetchInterval: (query) =>
+    ["queued", "running"].includes(query.state.data?.reembed?.status ?? "")
+      ? REFRESH_MS
+      : false,
 });
 
 /** Status words and tones for documents (DESIGN §17.1: words, never colour alone). */

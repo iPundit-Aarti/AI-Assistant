@@ -70,8 +70,8 @@ export const SECTIONS: Section[] = [
     label: "Settings",
     to: "/portal/settings",
     icon: Settings,
-    available: false,
-  },
+    available: true,
+  }, // task 2.7
 ];
 
 export const availableSections = (): Section[] =>

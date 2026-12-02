@@ -15,6 +15,7 @@ from lumen.access.session import user_session
 from lumen.config import Settings
 from lumen.db.health import dsn_for
 from lumen.plugins.registry import make_reranker, start_embedder
+from lumen.runtime_settings import load_runtime_settings
 from lumen.search.hybrid import hybrid_search
 from lumen.search.rerank import Ranked, rerank_hits
 
@@ -33,12 +34,13 @@ async def search(
 ) -> list[Result]:
     """The best sources for `question` that someone with `principals` may read."""
     visible = visible_chunks(principals, admin=admin)
-    embedder = await asyncio.to_thread(start_embedder, settings)
-    vector = await asyncio.to_thread(embedder.embed_query, question)
     # Admin search uses the admin role; all other search uses the user-facing app role.
     database_url = settings.database.admin_url if admin else settings.database.url
     conn = await asyncpg.connect(dsn_for(database_url, settings))
     try:
+        settings = await load_runtime_settings(conn, settings)
+        embedder = await asyncio.to_thread(start_embedder, settings)
+        vector = await asyncio.to_thread(embedder.embed_query, question)
         async with user_session(conn, visible.principals):
             hits = await hybrid_search(
                 conn, vector, question, visible, language=settings.search.language

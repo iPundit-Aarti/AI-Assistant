@@ -6,6 +6,7 @@ Updated by the developer (or agent) at the end of every task. Newest entries at 
 
 | Task | Who | Started | Notes |
 |---|---|---|---|
+| 2.7 Portal: search and ingestion settings | Copilot | 2026-12-02 | Implemented the settings API and portal page for search models, chunking, PII patterns, upload limits, model tests, encrypted hosted credentials and re-embedding progress. Re-embedding stages vectors separately and switches them with the active model only after completion; runtime search and ingestion settings read portal values. Backend suite: 402 passed, 112 skipped; focused settings/re-embedding integration tests and the settings browser test were skipped because `LUMEN_TEST_DATABASE_URL` is unset. Frontend build, lint and unit tests passed. Keep In progress until database-backed checks run. Product owner confirmed `none` as the default reranker; rerankers remain available as opt-in. |
 
 ## Done
 

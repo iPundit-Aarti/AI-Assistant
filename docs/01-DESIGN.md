@@ -1083,7 +1083,7 @@ If the model doesn't support tools, the helper model's `wants_person_data` flag 
 | Job | Default | Why | Alternatives |
 |---|---|---|---|
 | Embeddings | `microsoft/harrier-oss-v1-0.6b` (MIT) or `Qwen/Qwen3-Embedding-0.6B` (Apache-2.0), decided by the spike | Best small open models on the multilingual MTEB benchmark; run on CPU; 1024 dims | `BAAI/bge-m3` (MIT); hosted OpenAI/Azure/Bedrock/Cohere |
-| Reranking | `BAAI/bge-reranker-v2-m3` (Apache-2.0) | Proven, multilingual, runs on CPU for 20 passages | `cross-encoder/ms-marco-MiniLM-L-6-v2` (fast, English); `Qwen/Qwen3-Reranker-0.6B`; `mixedbread-ai/mxbai-rerank-base-v2` (Apache-2.0); hosted Cohere |
+| Reranking | None by default on CPU (ADR 0001 D2) | The measured rerankers did not improve top-5 and exceeded the search latency target | Optional: `BAAI/bge-reranker-v2-m3`, `cross-encoder/ms-marco-MiniLM-L-6-v2`, `Qwen/Qwen3-Reranker-0.6B`, `mixedbread-ai/mxbai-rerank-base-v2` (Apache-2.0), or hosted Cohere |
 | Chat (production) | A hosted model from the customer's cloud (decision C7). For open-weight models there, prefer Apache-2.0 or MIT licensed ones, for example OpenAI `gpt-oss-120b` (Apache-2.0) | CPU-only servers can't run good chat models at useful speed | Any LiteLLM provider |
 | Helper model (rewriting questions, titles, memory) | A small, cheap hosted model, or `gpt-oss-20b` (Apache-2.0) | Many small calls; speed and cost matter more than depth | |
 | Vision (images in chat) | The chat model, if it accepts images | One model is simpler | A separate hosted vision model |
@@ -1471,7 +1471,7 @@ A Windows zip for laptops (`lumen-offline-1.0.0-windows-x86_64.zip`, with embedd
 | Server | 4 vCPU, 16 GB RAM, 100 GB SSD | 8 vCPU, 32 GB RAM, 200 GB SSD |
 | Postgres `shared_buffers` | 4 GB | 8 GB |
 | Embedding model | same default as `standard` (quality matters most) | spike decision (§12.1) |
-| Reranker | `cross-encoder/ms-marco-MiniLM-L-6-v2` (fast; use bge-reranker-v2-m3 if content isn't English) | `BAAI/bge-reranker-v2-m3` |
+| Reranker | None by default on CPU (ADR 0001 D2) | None by default on CPU (ADR 0001 D2) |
 | `rerank_top` | 15 | 20 |
 | Parsing worker processes (`process_document_workers`) | 2 | 6 |
 | Embedding threads (`models.cpu_threads`) | 3 | 6 |
@@ -1507,8 +1507,8 @@ search:
   embedding_model: microsoft/harrier-oss-v1-0.6b
   embedding_dimensions: 1024
   query_instruction: "Given a question from an employee, retrieve company documents that answer it"
-  reranker: sentence_transformers        # sentence_transformers | litellm | none
-  reranker_model: BAAI/bge-reranker-v2-m3
+  reranker: none                         # sentence_transformers | litellm | none
+  reranker_model: Qwen/Qwen3-Reranker-0.6B  # used when reranking is enabled
   rerank_top: 20
   min_rerank_score: 0.1
   max_sources: 8

@@ -196,6 +196,7 @@ class Chunk(Base):
         Computed("to_tsvector('english', coalesce(heading,'') || ' ' || text)", persisted=True),
     )
     embedding: Mapped[Any | None] = mapped_column(HALFVEC(EMBEDDING_DIMENSIONS))
+    embedding_next: Mapped[Any | None] = mapped_column(HALFVEC(EMBEDDING_DIMENSIONS))
 
 
 # --- §7 Background jobs ------------------------------------------------------------------------

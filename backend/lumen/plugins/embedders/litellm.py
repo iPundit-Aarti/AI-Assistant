@@ -54,12 +54,15 @@ class LiteLLMEmbedder(Embedder):
         search = self.settings.search
         for attempt in range(ATTEMPTS):
             try:
-                response = _embedding(
+                arguments: dict[str, Any] = dict(
                     model=search.embedding_model,
                     input=batch,
                     dimensions=search.embedding_dimensions,
                     drop_params=True,  # providers with a fixed size (Cohere) ignore it
                 )
+                if self.settings._provider_api_key:
+                    arguments["api_key"] = self.settings._provider_api_key
+                response = _embedding(**arguments)
             except _litellm().exceptions.RateLimitError:
                 if attempt == ATTEMPTS - 1:
                     raise

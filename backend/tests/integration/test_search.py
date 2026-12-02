@@ -323,7 +323,7 @@ def cli_setup(
             await conn.close()
 
     asyncio.run(data())
-    return {"config": config}
+    return {"config": config, "db": db}
 
 
 def cli(setup: dict[str, Any], *args: str) -> Result:
@@ -351,6 +351,48 @@ def test_search_command_explains_why_each_result_was_visible(cli_setup: dict[str
     assert "visible because: role:finance" in result.output
     assert "access from: rule /Finance/" in result.output
     assert "keyword #" in result.output and "vector #" in result.output
+
+
+def test_switching_the_reranker_changes_search_explanation_scores(
+    cli_setup: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from lumen.plugins.rerankers import sentence_transformers as reranker_plugin
+
+    class TestModel:
+        def predict(self, pairs: list[tuple[str, str]], **_: Any) -> list[float]:
+            return [2.0] * len(pairs)
+
+    monkeypatch.setattr(reranker_plugin, "load_model", lambda *_: TestModel())
+    before = cli(cli_setup, "XR-9", "--explain")
+    assert before.exit_code == 0, before.output
+    assert "rerank off" in before.output
+
+    async def save_reranker() -> None:
+        conn = await asyncpg.connect(cli_setup["db"])
+        try:
+            await conn.execute(
+                """
+                INSERT INTO settings (key, value) VALUES ($1, $2::jsonb)
+                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+                """,
+                "portal.search_ingest",
+                json.dumps(
+                    {
+                        "search": {
+                            "reranker": "sentence_transformers",
+                            "reranker_model": "test/reranker",
+                        }
+                    }
+                ),
+            )
+        finally:
+            await conn.close()
+
+    asyncio.run(save_reranker())
+    after = cli(cli_setup, "XR-9", "--explain")
+    assert after.exit_code == 0, after.output
+    assert "rerank 0.881" in after.output
+    assert "rerank off" not in after.output
 
 
 def test_search_command_refuses_bad_principals(cli_setup: dict[str, Any]) -> None:
