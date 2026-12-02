@@ -7,7 +7,13 @@ import httpx
 import pytest
 import respx
 
-from lumen.connectors.common import ConnectorHttp, ConnectorHttpError, HttpOptions
+from lumen.connectors.common import (
+    ConnectorHttp,
+    ConnectorHttpError,
+    HttpOptions,
+    PrivateNetworkError,
+    validate_public_url,
+)
 
 BASE = "https://wiki.example.com"
 
@@ -163,6 +169,38 @@ async def test_connection_errors_hide_credentials_too() -> None:
             await http.get("/page")
     assert "hunter2-password" not in str(caught.value)
     assert "ConnectError" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://127.0.0.1/", "http://169.254.169.254/latest/meta-data/"],
+)
+async def test_private_ip_urls_are_refused_unless_explicitly_allowed(url: str) -> None:
+    with pytest.raises(PrivateNetworkError):
+        await validate_public_url(url)
+
+    # This only validates the opt-in; it deliberately makes no network request.
+    await validate_public_url(url, allow_private_network=True)
+
+
+async def test_hostnames_resolving_to_private_ips_are_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def private_addresses(*args: object, **kwargs: object) -> list[tuple[object, ...]]:
+        return [
+            (
+                2,
+                1,
+                6,
+                "",
+                ("10.0.0.5", 80),
+            )
+        ]
+
+    monkeypatch.setattr("lumen.connectors.common.socket.getaddrinfo", private_addresses)
+
+    with pytest.raises(PrivateNetworkError):
+        await validate_public_url("http://intranet.example/")
 
 
 # POST and PATCH may already have done something when a server error comes back, so they

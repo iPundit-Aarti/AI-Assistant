@@ -49,6 +49,7 @@ BUILTIN_MODULES: tuple[str, ...] = (
     "lumen.plugins.rerankers.litellm",
     "lumen.connectors.upload",
     "lumen.connectors.file_server",
+    "lumen.connectors.website",
 )
 
 log = structlog.get_logger(__name__)
