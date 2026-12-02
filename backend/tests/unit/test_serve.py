@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -100,3 +101,35 @@ def test_database_status_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     status = asyncio.run(app_module.database_status(settings))
     assert status.reachable is False
     assert status.error
+
+
+def test_frontend_is_served_with_spa_fallback_and_safe_cache_headers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    (tmp_path / "index.html").write_text("<!doctype html><title>Lumen</title>")
+    (assets / "app-abc123.js").write_text("console.log('portal')")
+    monkeypatch.setattr(app_module, "WEB_ROOT", tmp_path, raising=False)
+
+    with TestClient(create_app(Settings(), start_worker=False)) as client:
+        root = client.get("/")
+        deep_link = client.get("/portal/sources")
+        asset = client.get("/assets/app-abc123.js")
+        missing_asset = client.get("/assets/missing.js")
+        missing_api = client.get("/api/not-a-route")
+
+    assert root.status_code == 200
+    assert deep_link.status_code == 200
+    assert deep_link.text == root.text
+    assert root.headers["cache-control"] == "no-cache"
+    assert asset.status_code == 200
+    assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert asset.text == "console.log('portal')"
+    assert missing_asset.status_code == 404
+    assert missing_api.status_code == 404
+    csp = root.headers["content-security-policy"]
+    assert "default-src 'self'" in csp
+    assert "script-src 'self'" in csp
+    assert "object-src 'none'" in csp
+    assert "frame-ancestors 'none'" in csp
