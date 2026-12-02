@@ -859,7 +859,11 @@ def test_reembedding_keeps_search_available_until_the_new_model_is_ready(
     )
     assert changed.status_code == 200, changed.text
     assert changed.json()["search"]["embedding_model"] != next_model
-    assert changed.json()["pending_embedding"]["embedding_model"] == next_model
+    assert changed.json()["pending_embedding"] == {
+        "embedder": current["search"]["embedder"],
+        "embedding_model": next_model,
+        "query_instruction": current["search"]["query_instruction"],
+    }
 
     queued = admin.post(f"{path}/re-embed")
     assert queued.status_code == 202, queued.text

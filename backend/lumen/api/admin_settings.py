@@ -193,11 +193,11 @@ async def update_settings(
         current = await load_runtime_settings(conn, base)
         active_search = body.search.model_dump(mode="json")
         active_values = current.search.model_dump(mode="json")
-        pending = {
-            key: active_search[key]
-            for key in EMBEDDING_FIELDS
-            if active_search[key] != active_values[key]
-        }
+        pending = (
+            {key: active_search[key] for key in EMBEDDING_FIELDS}
+            if any(active_search[key] != active_values[key] for key in EMBEDDING_FIELDS)
+            else {}
+        )
         for key in EMBEDDING_FIELDS:
             active_search[key] = active_values[key]
 
