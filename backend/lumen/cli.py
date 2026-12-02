@@ -270,7 +270,8 @@ def ingest(
 
     state = "created" if report.source_created else "existing"
     typer.echo(f"Source {source!r} ({state}; access: {', '.join(report.source_access)})")
-    typer.echo(f"Queued {len(report.queued)} files for processing.")
+    count = len(report.queued)
+    typer.echo(f"Queued {count} file{'' if count == 1 else 's'} for processing.")
     if report.queued:
         typer.echo(
             "They are processed in the background by `lumen worker` (or `lumen serve`); "

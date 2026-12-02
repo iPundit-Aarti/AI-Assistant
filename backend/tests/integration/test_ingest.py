@@ -187,5 +187,6 @@ def test_ingest_says_how_files_get_processed_and_prints_no_log_lines(
     setup: dict[str, Any],
 ) -> None:
     result = ingest(setup, str(FIXTURES / "notes.md"))
+    assert "Queued 1 file for processing." in result.output
     assert "processed in the background by `lumen worker`" in result.output
     assert '"event"' not in result.output  # no JSON log lines for a person at a terminal
