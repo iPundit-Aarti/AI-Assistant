@@ -6,3 +6,4 @@ export type { components, operations, paths } from "./schema";
 export type Schema<
   Name extends keyof import("./schema").components["schemas"],
 > = import("./schema").components["schemas"][Name];
+export { ApiError, api, call, onUnauthorized, setCsrfToken } from "./client";
