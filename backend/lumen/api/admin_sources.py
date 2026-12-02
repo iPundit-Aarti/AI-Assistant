@@ -151,7 +151,7 @@ class FolderNode(BaseModel):
 # --- helpers --------------------------------------------------------------------------
 
 
-def _check_type_and_settings(type_: str, config: dict[str, Any], secrets: dict[str, Any]) -> None:
+def check_type_and_settings(type_: str, config: dict[str, Any], secrets: dict[str, Any]) -> None:
     load_plugins()
     cls = CONNECTORS.get(type_, "type")
     try:
@@ -248,7 +248,7 @@ async def list_sources(_: Admin, conn: Conn) -> list[SourceOut]:
 @router.post("", status_code=201)
 async def create_source(body: SourceIn, request: Request, admin: Admin, conn: Conn) -> SourceOut:
     """Add a source. Credentials are stored encrypted (§19.3)."""
-    _check_type_and_settings(body.type, body.config, body.secrets)
+    check_type_and_settings(body.type, body.config, body.secrets)
     access = parse_principals(body.default_access)
     _check_policy(body.pii_policy, body.confirm_no_personal_data)
     _check_schedule(body.schedule, body.type)
@@ -297,7 +297,7 @@ async def update_source(
     documents again (queued at once)."""
     current = await _out(conn, source_id)
     changes = body.model_dump(exclude_unset=True, exclude={"confirm_no_personal_data"})
-    _check_type_and_settings(
+    check_type_and_settings(
         current.type,
         body.config if body.config is not None else current.config,
         body.secrets if body.secrets is not None else {},

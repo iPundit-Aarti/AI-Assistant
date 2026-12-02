@@ -1,20 +1,5 @@
 import { Button, EmptyState, PageHeader } from "@lumen/shared";
-import { Link, useRouteContext } from "@tanstack/react-router";
-
-/** Portal home. The health and activity cards come with task 2.5 (DESIGN §17.3). */
-export function HomePage() {
-  const { me } = useRouteContext({ from: "/portal" });
-  const name = me.user.display_name || me.user.email;
-  return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <PageHeader title="Home" description={`Signed in as ${name}.`} />
-      <EmptyState
-        title="Nothing to show yet"
-        description="Source health, documents waiting for review and jobs will appear here once sources are connected."
-      />
-    </div>
-  );
-}
+import { Link } from "@tanstack/react-router";
 
 /** An address inside the portal that has no page. */
 export function PortalNotFound() {

@@ -38,6 +38,11 @@ export function setCsrfToken(token: string | null): void {
   csrfToken = token;
 }
 
+/** The session's CSRF token, for requests made outside `api` (uploads with progress). */
+export function getCsrfToken(): string | null {
+  return csrfToken;
+}
+
 /** What to do when a request finds the session has ended (send them to sign in). */
 export function onUnauthorized(handler: (() => void) | null): void {
   unauthorizedHandler = handler;

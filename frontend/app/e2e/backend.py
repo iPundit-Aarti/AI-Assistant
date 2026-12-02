@@ -6,15 +6,21 @@ Started by playwright.config.ts (only when LUMEN_TEST_DATABASE_URL is set):
 
 Creates a new database from LUMEN_TEST_DATABASE_URL (a Postgres superuser login, as for
 the backend's integration tests), runs the migrations, adds an admin and a non-admin
-account, and serves the API on 127.0.0.1:8699 without the worker. The database is
+account, and serves the API on 127.0.0.1:8699 with the worker (task 2.5: uploads are
+processed with the real Docling and Presidio; the fake embedder avoids loading the
+embedding model). Files and the master key live in a temporary folder. The database is
 dropped when the server stops; leftovers of killed runs are dropped at the next start.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import os
+import shutil
+import tempfile
 import uuid
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import asyncpg
@@ -74,6 +80,10 @@ async def add_accounts(dsn: str) -> None:
 
 
 def main() -> None:
+    work = Path(tempfile.mkdtemp(prefix="lumen-e2e-"))
+    (work / "secrets").mkdir()
+    master_key = base64.urlsafe_b64encode(os.urandom(32)).decode()
+    (work / "secrets" / "master-key").write_text(master_key, encoding="utf-8")
     asyncio.run(drop(asyncio.run(leftovers())))
     name = f"{PREFIX}{uuid.uuid4().hex[:8]}"
     asyncio.run(setup.create_database_and_roles(ADMIN_URL, name, dict.fromkeys(setup.ROLES)))
@@ -85,11 +95,16 @@ def main() -> None:
             {
                 "database": {"url": dsn, "worker_url": dsn, "admin_url": dsn},
                 "server": {"public_url": f"http://127.0.0.1:{PORT}"},
+                "storage": {"files_path": str(work / "files")},
+                "security": {"key_provider": "file", "secrets_path": str(work / "secrets")},
+                "search": {"embedder": "fake"},
+                "jobs": {"process_document_workers": 1},
             }
         )
-        uvicorn.run(create_app(settings, start_worker=False), host="127.0.0.1", port=PORT)
+        uvicorn.run(create_app(settings), host="127.0.0.1", port=PORT)
     finally:
         asyncio.run(drop([name]))
+        shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == "__main__":

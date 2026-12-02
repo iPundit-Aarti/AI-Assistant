@@ -641,3 +641,46 @@ def test_openapi_describes_the_admin_api(env: dict[str, Any]) -> None:
         "/api/admin/review/bulk",
     ):
         assert path in spec["paths"], path
+
+
+# --- Task 2.5: what the portal's wizard and source page need ---------------------------
+
+
+def test_connector_types_describe_their_forms(admin: TestClient) -> None:
+    types = {t["type"]: t for t in admin.get("/api/admin/connector-types").json()}
+    upload = types["upload"]
+    assert upload["display_name"] == "Upload" and upload["can_sync"] is False
+    # `paths` is for `lumen ingest` only: the portal's form never shows it.
+    assert upload["settings_schema"]["properties"] == {}
+    token = types["token_test"]
+    assert token["can_sync"] is True
+    assert set(token["settings_schema"]["properties"]) == {"url"}
+    assert set(token["secrets_schema"]["properties"]) == {"token"}
+
+
+def test_a_connection_can_be_tested_before_the_source_is_saved(
+    admin: TestClient, env: dict[str, Any]
+) -> None:
+    TokenConnector.seen_tokens.clear()
+    response = admin.post(
+        "/api/admin/connector-types/token_test/test",
+        json={"config": {"url": "https://wiki.example"}, "secrets": {"token": "try-me"}},
+    )
+    assert response.json() == {"ok": True, "message": "connected"}
+    assert TokenConnector.seen_tokens == ["try-me"]
+    assert query(env["dsn"], "SELECT id FROM connectors") == []  # nothing saved
+    bad = admin.post("/api/admin/connector-types/token_test/test", json={"config": {"nope": 1}})
+    assert bad.status_code == 400 and bad.json()["code"] == "invalid_settings"
+
+
+def test_jobs_of_one_source_including_finished_ones(admin: TestClient, env: dict[str, Any]) -> None:
+    wiki = admin.post("/api/admin/sources", json={"type": "token_test", "name": "Wiki"}).json()
+    other = admin.post("/api/admin/sources", json={"type": "token_test", "name": "Other"}).json()
+    admin.post(f"/api/admin/sources/{wiki['id']}/sync")
+    admin.post(f"/api/admin/sources/{other['id']}/sync")
+    work(env)
+    history = admin.get(
+        "/api/admin/jobs", params={"source_id": wiki["id"], "status": "recent"}
+    ).json()
+    assert [(j["kind"], j["status"]) for j in history] == [("sync_connector", "done")]
+    assert history[0]["finished_at"] is not None

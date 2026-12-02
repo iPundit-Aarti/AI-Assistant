@@ -4,6 +4,7 @@ failed (with its error), and Retry for failed jobs."""
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -52,18 +53,26 @@ def _out(row: asyncpg.Record) -> JobOut:
 async def list_jobs(
     _: Admin,
     conn: Conn,
-    status: Literal["waiting", "failed"] = "waiting",
+    status: Literal["waiting", "failed", "recent"] = "waiting",
+    source_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[JobOut]:
-    """Waiting jobs (queued or running, next first) or failed ones (newest first)."""
-    if status == "waiting":
-        sql = (
-            f"SELECT {COLUMNS} FROM jobs WHERE status IN ('queued', 'running') "  # noqa: S608
-            "ORDER BY priority DESC, id LIMIT $1"
-        )
-    else:
-        sql = f"SELECT {COLUMNS} FROM jobs WHERE status = 'failed' ORDER BY id DESC LIMIT $1"  # noqa: S608
-    return [_out(row) for row in await conn.fetch(sql, limit)]
+    """Waiting jobs (queued or running, next first), failed ones, or the most recent of
+    any status (newest first; finished jobs are kept 7 days, failed ones 30). With
+    `source_id`: only that source's jobs (its sync history, task 2.5)."""
+    where = {
+        "waiting": "status IN ('queued', 'running')",
+        "failed": "status = 'failed'",
+        "recent": "true",
+    }[status]
+    order = "priority DESC, id" if status == "waiting" else "id DESC"
+    # Fixed SQL text; the source and the limit are query parameters.
+    sql = (
+        f"SELECT {COLUMNS} FROM jobs WHERE {where} "  # noqa: S608
+        f"AND ($2::text IS NULL OR payload ->> 'source_id' = $2) ORDER BY {order} LIMIT $1"
+    )
+    rows = await conn.fetch(sql, limit, str(source_id) if source_id else None)
+    return [_out(row) for row in rows]
 
 
 @router.post("/{job_id}/retry")
