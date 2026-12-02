@@ -71,6 +71,14 @@ class Findings:
         return bool(self.sensitive_combinations)
 
 
+@dataclass(frozen=True)
+class ReviewPreview:
+    """A capped preview of held document text; encrypted before it is stored."""
+
+    text: str
+    truncated: bool
+
+
 class Plugin:
     """Common constructor: every plugin gets the loaded settings."""
 

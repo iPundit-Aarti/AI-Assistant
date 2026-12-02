@@ -512,6 +512,59 @@ def test_review_queue_lists_finding_types_and_positions(
     assert "Alice" not in json.dumps(item)  # positions, never values
 
 
+def test_held_document_preview_is_encrypted_and_cleared_after_decision(
+    admin: TestClient, env: dict[str, Any], held: Callable[[str], str]
+) -> None:
+    doc_id = held("salaries.csv")
+    detail = admin.get(f"/api/admin/documents/{doc_id}").json()
+    assert detail["review_preview"]["text"].startswith("Name,Salary")
+    assert detail["review_preview"]["truncated"] is False
+    assert "Alice" not in json.dumps(detail["findings"])
+    (row,) = query(env["dsn"], "SELECT review_preview_enc FROM documents WHERE id = $1", doc_id)
+    assert row["review_preview_enc"].startswith(b"LB1")
+    assert b"Alice Smith" not in row["review_preview_enc"]
+
+    decided = decide(admin, doc_id, "restrict", ["role:hr"])
+    assert decided.status_code == 200
+    (row,) = query(env["dsn"], "SELECT review_preview_enc FROM documents WHERE id = $1", doc_id)
+    assert row["review_preview_enc"] is None
+    work(env)
+    detail = admin.get(f"/api/admin/documents/{doc_id}").json()
+    assert detail["review_preview"] is None
+    assert any(event["action"] == "pii.decision" for event in detail["history"])
+
+
+def test_admin_search_includes_restricted_indexed_documents(
+    admin: TestClient, env: dict[str, Any]
+) -> None:
+    source = upload_source(admin, default_access=["role:finance"])
+    upload(
+        admin,
+        source["id"],
+        {"Finance/plan.md": b"# Plan\n\nThe pterodactyl initiative is funded.\n"},
+    )
+    work(env)
+
+    nobody = upload_source(admin, default_access=[])
+    upload(
+        admin,
+        nobody["id"],
+        {"private.md": b"# Private\n\nThe pterodactyl memo is indexed for nobody.\n"},
+    )
+    work(env)
+
+    response = admin.post(
+        "/api/admin/documents/search", json={"question": "pterodactyl initiative"}
+    )
+    assert response.status_code == 200, response.text
+    results = response.json()["results"]
+    assert results
+    assert results[0]["text"] == "The pterodactyl initiative is funded."
+    assert results[0]["access"] == ["role:finance"]
+    assert any("memo is indexed for nobody" in item["text"] for item in results)
+    assert "search" in audit_actions(env["dsn"])
+
+
 def test_check_approve_indexes_as_is(
     admin: TestClient, env: dict[str, Any], held: Callable[[str], str]
 ) -> None:
@@ -635,6 +688,7 @@ def test_openapi_describes_the_admin_api(env: dict[str, Any]) -> None:
     for path in (
         "/api/admin/sources",
         "/api/admin/documents",
+        "/api/admin/documents/search",
         "/api/admin/review",
         "/api/admin/jobs",
         "/api/admin/sources/{source_id}/access-rules",

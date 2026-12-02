@@ -154,6 +154,7 @@ class Document(Base):
     access_override: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     pii_status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
     pii_findings: Mapped[Any | None] = mapped_column(JSONB)  # types, counts, positions; no values
+    review_preview_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="queued")
     error: Mapped[str | None] = mapped_column(Text)
     file_path: Mapped[str | None] = mapped_column(Text)

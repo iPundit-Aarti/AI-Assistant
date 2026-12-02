@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from lumen.cli import app
 from lumen.config import Settings
 from lumen.crypto import box
 from lumen.crypto.box import Box, CryptoError, MasterKeyMissing
+from lumen.ingest.process import seal_review_preview
+from lumen.plugins.types import ReviewPreview
 
 KEYS = {purpose: os.urandom(32) for purpose in box.PURPOSES}
 
@@ -43,6 +46,19 @@ def test_data_for_one_purpose_cannot_be_read_as_another() -> None:
 def test_same_text_encrypts_differently_each_time() -> None:
     first, second = Box(KEYS).encrypt("secrets", b"x"), Box(KEYS).encrypt("secrets", b"x")
     assert first != second  # a fresh random nonce every time
+
+
+def test_held_review_preview_is_encrypted_as_text_and_truncation_metadata() -> None:
+    encryption = Box(KEYS)
+    preview = ReviewPreview("Name,Salary\nAlice,85000", truncated=True)
+    sealed = seal_review_preview(encryption, preview)
+
+    assert sealed is not None
+    assert b"Alice" not in sealed
+    assert json.loads(encryption.decrypt("files", sealed)) == {
+        "text": preview.text,
+        "truncated": True,
+    }
 
 
 def test_unknown_purpose_and_bad_data_are_refused() -> None:

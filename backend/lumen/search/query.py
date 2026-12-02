@@ -28,19 +28,23 @@ class Result:
     access_from: str  # where the document's access comes from (§6.3)
 
 
-async def search(settings: Settings, question: str, principals: list[str]) -> list[Result]:
+async def search(
+    settings: Settings, question: str, principals: list[str], *, admin: bool = False
+) -> list[Result]:
     """The best sources for `question` that someone with `principals` may read."""
-    visible = visible_chunks(principals)
+    visible = visible_chunks(principals, admin=admin)
     embedder = await asyncio.to_thread(start_embedder, settings)
     vector = await asyncio.to_thread(embedder.embed_query, question)
-    # lumen_app: the login for answering people (DESIGN §5.6).
-    conn = await asyncpg.connect(dsn_for(settings.database.url, settings))
+    # Admin search uses the admin role; all other search uses the user-facing app role.
+    database_url = settings.database.admin_url if admin else settings.database.url
+    conn = await asyncpg.connect(dsn_for(database_url, settings))
     try:
-        async with user_session(conn, visible.param):
+        async with user_session(conn, visible.principals):
             hits = await hybrid_search(
                 conn, vector, question, visible, language=settings.search.language
             )
-            check_visible((hit.access for hit in hits), visible.param)
+            if not admin:
+                check_visible((hit.access for hit in hits), visible.principals)
             reasons = {
                 document_id: await explain_access(conn, document_id)
                 for document_id in {hit.document_id for hit in hits}
@@ -50,6 +54,10 @@ async def search(settings: Settings, question: str, principals: list[str]) -> li
     reranker = make_reranker(settings)
     ranked = await asyncio.to_thread(rerank_hits, reranker, question, hits, settings)
     return [
-        Result(item, why_visible(item.hit.access, visible.param), reasons[item.hit.document_id])
+        Result(
+            item,
+            why_visible(item.hit.access, visible.principals),
+            reasons[item.hit.document_id],
+        )
         for item in ranked
     ]

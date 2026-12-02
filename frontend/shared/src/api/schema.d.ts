@@ -365,6 +365,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/documents/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Search Documents
+     * @description Search indexed passages across every document for an administrator.
+     */
+    post: operations["search_documents_api_admin_documents_search_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/admin/documents/{document_id}": {
     parameters: {
       query?: never;
@@ -578,6 +598,44 @@ export interface components {
       /** Access */
       access: string[] | null;
     };
+    /** AdminSearchIn */
+    AdminSearchIn: {
+      /** Question */
+      question: string;
+    };
+    /** AdminSearchOut */
+    AdminSearchOut: {
+      /** Results */
+      results: components["schemas"]["AdminSearchResult"][];
+    };
+    /** AdminSearchResult */
+    AdminSearchResult: {
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /** Source Name */
+      source_name: string;
+      /** Title */
+      title: string;
+      /** External Id */
+      external_id: string;
+      /** Heading */
+      heading: string | null;
+      /** Page */
+      page: number | null;
+      /** Text */
+      text: string;
+      /** Access */
+      access: string[];
+      /** Access From */
+      access_from: string;
+      /** Score */
+      score: number;
+      /** Rerank Score */
+      rerank_score: number | null;
+    };
     /** Body_upload_files_api_admin_sources__source_id__upload_post */
     Body_upload_files_api_admin_sources__source_id__upload_post: {
       /**
@@ -734,6 +792,9 @@ export interface components {
       findings: components["schemas"]["Findings"] | null;
       /** Chunks */
       chunks: components["schemas"]["ChunkOut"][];
+      review_preview: components["schemas"]["ReviewPreviewOut"] | null;
+      /** History */
+      history: components["schemas"]["HistoryEntry"][];
     };
     /** DocumentList */
     DocumentList: {
@@ -823,9 +884,7 @@ export interface components {
        * Positions
        * @default []
        */
-      positions: {
-        [key: string]: unknown;
-      }[];
+      positions: components["schemas"]["Position"][];
       /** Decision */
       decision?: {
         [key: string]: unknown;
@@ -891,6 +950,24 @@ export interface components {
       created_at: string;
       findings: components["schemas"]["Findings"] | null;
     };
+    /** HistoryEntry */
+    HistoryEntry: {
+      /** Id */
+      id: number;
+      /**
+       * At
+       * Format: date-time
+       */
+      at: string;
+      /** Actor Id */
+      actor_id: string | null;
+      /** Action */
+      action: string;
+      /** Details */
+      details: {
+        [key: string]: unknown;
+      };
+    };
     /** JobOut */
     JobOut: {
       /** Id */
@@ -934,6 +1011,15 @@ export interface components {
       /** Password */
       password: string;
     };
+    /** Position */
+    Position: {
+      /** Type */
+      type: string;
+      /** Start */
+      start: number;
+      /** End */
+      end: number;
+    };
     /** ReadyResponse */
     ReadyResponse: {
       /**
@@ -945,6 +1031,13 @@ export interface components {
       checks: {
         [key: string]: string;
       };
+    };
+    /** ReviewPreviewOut */
+    ReviewPreviewOut: {
+      /** Text */
+      text: string;
+      /** Truncated */
+      truncated: boolean;
     };
     /** RuleIn */
     RuleIn: {
@@ -1824,6 +1917,39 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DocumentList"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  search_documents_api_admin_documents_search_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AdminSearchIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminSearchOut"];
         };
       };
       /** @description Validation Error */
