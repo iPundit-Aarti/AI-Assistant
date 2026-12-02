@@ -1,0 +1,81 @@
+"""Request dependencies: a database connection, who is signed in, admin-only routes and
+the CSRF check (DESIGN §19.1). Security critical.
+
+Routes that change something use `require_user` or `require_admin`: both refuse a
+request whose `X-CSRF-Token` header doesn't match the session (GET, HEAD and OPTIONS
+change nothing and need no header).
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import Annotated
+
+import asyncpg
+from fastapi import Depends, Request
+
+from lumen.auth.sessions import COOKIE, CSRF_HEADER, SignedIn, csrf_matches, load_session
+from lumen.config import Settings
+from lumen.errors import LumenError
+
+__all__ = ["SignedIn", "db_connection", "require_admin", "require_user", "settings_of"]
+
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+class NotSignedIn(LumenError):
+    code = "not_signed_in"
+    status = 401
+
+
+class AdminOnly(LumenError):
+    code = "admin_only"
+    status = 403
+
+
+class CsrfFailed(LumenError):
+    code = "csrf_failed"
+    status = 403
+
+
+def settings_of(request: Request) -> Settings:
+    """The app's settings."""
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+async def db_connection(request: Request) -> AsyncIterator[asyncpg.Connection]:
+    """A connection from the app's pool (as `lumen_app`), returned after the request."""
+    pool: asyncpg.Pool = request.app.state.db
+    async with pool.acquire() as conn:
+        yield conn
+
+
+async def current_user(
+    request: Request, conn: Annotated[asyncpg.Connection, Depends(db_connection)]
+) -> SignedIn | None:
+    """The signed-in user, or None (no cookie, or the session ended)."""
+    token = request.cookies.get(COOKIE)
+    if not token:
+        return None
+    return await load_session(conn, token, settings_of(request))
+
+
+async def require_user(
+    request: Request, user: Annotated[SignedIn | None, Depends(current_user)]
+) -> SignedIn:
+    """A signed-in user (401 otherwise); changes also need the CSRF header (403)."""
+    if user is None:
+        raise NotSignedIn("Please sign in.")
+    if request.method not in SAFE_METHODS and not csrf_matches(
+        user, request.headers.get(CSRF_HEADER)
+    ):
+        raise CsrfFailed("The request is missing its security token. Reload the page.")
+    return user
+
+
+async def require_admin(user: Annotated[SignedIn, Depends(require_user)]) -> SignedIn:
+    """A signed-in administrator (403 for everyone else)."""
+    if not user.is_admin:
+        raise AdminOnly("Only administrators can do this.")
+    return user

@@ -1,0 +1,123 @@
+"""Sign-in sessions (DESIGN §5.1, §19.1). Security critical.
+
+The browser holds a random 256-bit token in an `HttpOnly; SameSite=Lax` cookie (also
+`Secure`, except for plain http on this machine). The database holds only its sha256.
+A session ends after `security.session_hours` (8 h) or `security.idle_minutes` (30 min)
+without use, or when its user is no longer active. Each session has its own CSRF token,
+which the web app sends in the `X-CSRF-Token` header with every change.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
+
+import asyncpg
+
+from lumen.config import Settings
+
+COOKIE = "lumen_session"
+CSRF_HEADER = "X-CSRF-Token"
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+TOUCH_EVERY = timedelta(seconds=60)  # how often last_seen_at is written
+
+
+@dataclass(frozen=True)
+class SignedIn:
+    """The person behind a valid session."""
+
+    id: uuid.UUID
+    email: str
+    display_name: str | None
+    is_admin: bool
+    session_id: str  # the token's hash
+    csrf_token: str
+
+
+def new_token() -> str:
+    """A random 256-bit token, URL-safe."""
+    return secrets.token_urlsafe(32)
+
+
+def hash_token(token: str) -> str:
+    """What the database stores instead of the token."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def cookie_is_secure(settings: Settings) -> bool:
+    """`Secure` cookies everywhere except plain http on this machine (§19.1)."""
+    url = urlsplit(settings.server.public_url)
+    return not (url.scheme == "http" and (url.hostname or "") in LOCAL_HOSTS)
+
+
+async def create_session(
+    conn: asyncpg.Connection, user_id: uuid.UUID, settings: Settings, kind: str = "web"
+) -> tuple[str, str]:
+    """Start a session; returns (token for the cookie, CSRF token)."""
+    token, csrf = new_token(), new_token()
+    await conn.execute(
+        "INSERT INTO sessions (id, user_id, kind, expires_at, data) "
+        "VALUES ($1, $2, $3, now() + $4::interval, $5::jsonb)",
+        hash_token(token),
+        user_id,
+        kind,
+        timedelta(hours=settings.security.session_hours),
+        json.dumps({"csrf": csrf}),
+    )
+    return token, csrf
+
+
+async def load_session(conn: asyncpg.Connection, token: str, settings: Settings) -> SignedIn | None:
+    """The signed-in user for a cookie token, or None. Expired, idle and orphaned
+    sessions (user suspended or deleted) are removed."""
+    session_id = hash_token(token)
+    row = await conn.fetchrow(
+        """
+        SELECT s.user_id, s.data, s.last_seen_at, s.expires_at, now() AS now,
+               u.email, u.display_name, u.is_admin, u.status
+        FROM sessions s JOIN users u ON u.id = s.user_id
+        WHERE s.id = $1
+        """,
+        session_id,
+    )
+    if row is None:
+        return None
+    idle_limit = timedelta(minutes=settings.security.idle_minutes)
+    if (
+        row["now"] >= row["expires_at"]
+        or row["now"] - row["last_seen_at"] > idle_limit
+        or row["status"] != "active"
+    ):
+        await delete_session(conn, session_id)
+        return None
+    if row["now"] - row["last_seen_at"] > TOUCH_EVERY:
+        await conn.execute("UPDATE sessions SET last_seen_at = now() WHERE id = $1", session_id)
+    data = json.loads(row["data"]) if isinstance(row["data"], str) else row["data"]
+    return SignedIn(
+        id=row["user_id"],
+        email=row["email"],
+        display_name=row["display_name"],
+        is_admin=row["is_admin"],
+        session_id=session_id,
+        csrf_token=data.get("csrf", ""),
+    )
+
+
+async def delete_session(conn: asyncpg.Connection, session_id: str) -> None:
+    """End a session (by the token's hash)."""
+    await conn.execute("DELETE FROM sessions WHERE id = $1", session_id)
+
+
+def csrf_matches(signed_in: SignedIn, header: str | None) -> bool:
+    """True if the request's CSRF header is this session's token (compared in constant time)."""
+    return bool(header) and secrets.compare_digest(signed_in.csrf_token, header or "")
+
+
+def now_utc() -> datetime:
+    """The current time in UTC."""
+    return datetime.now(UTC)

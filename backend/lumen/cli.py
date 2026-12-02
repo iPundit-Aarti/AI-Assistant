@@ -515,9 +515,54 @@ def restore() -> None:
 
 
 @app.command("create-admin")
-def create_admin() -> None:
-    """Create an administrator account."""
-    _not_built("create-admin")
+def create_admin(
+    ctx: typer.Context,
+    email: Annotated[str, typer.Option(prompt=True, help="The admin's email address.")],
+    name: Annotated[str | None, typer.Option(help="Display name.")] = None,
+    reset: Annotated[
+        bool,
+        typer.Option(help="The account exists: set a new password and make it an admin."),
+    ] = False,
+) -> None:
+    """Create an administrator who signs in with email and password (asked twice, hidden)."""
+    import asyncio  # noqa: PLC0415
+
+    import asyncpg  # noqa: PLC0415
+
+    from lumen.auth.admins import AdminExists  # noqa: PLC0415
+    from lumen.auth.admins import create_admin as create  # noqa: PLC0415
+    from lumen.auth.passwords import check_new_password  # noqa: PLC0415
+    from lumen.db.health import dsn_for  # noqa: PLC0415
+
+    settings: Settings = ctx.obj
+    password = typer.prompt("Password", hide_input=True, confirmation_prompt=True)
+    try:
+        check_new_password(password)
+    except ValueError as error:
+        typer.echo(f"lumen create-admin: {error}", err=True)
+        raise typer.Exit(2) from None
+    _quiet_logging()
+
+    async def run() -> bool:
+        # lumen_admin: writes accounts, outside any person's session (DESIGN §5.6).
+        conn = await asyncpg.connect(dsn_for(settings.database.admin_url, settings))
+        try:
+            _, created = await create(conn, email, password, name, reset=reset)
+            return created
+        finally:
+            await conn.close()
+
+    try:
+        created = asyncio.run(run())
+    except AdminExists as error:
+        typer.echo(f"lumen create-admin: {error}", err=True)
+        raise typer.Exit(1) from None
+    except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as error:
+        _database_error("create-admin", error)
+    if created:
+        typer.echo(f"Admin {email} created. Sign in at {settings.server.public_url}")
+    else:
+        typer.echo(f"Admin {email}: password reset; earlier sessions were signed out.")
 
 
 if __name__ == "__main__":

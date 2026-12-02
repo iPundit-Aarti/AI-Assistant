@@ -18,7 +18,7 @@ from lumen.db.migrate import migrate
 
 CORE_TABLES = {
     "users", "settings", "connectors", "access_rules", "documents", "chunks",
-    "jobs", "schedules", "audit_log",
+    "jobs", "schedules", "audit_log", "sessions",
 }  # fmt: skip
 
 

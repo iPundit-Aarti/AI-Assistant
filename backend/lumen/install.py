@@ -358,4 +358,5 @@ def _next_steps(home: Path, config_file: Path, profile: str, database_ok: bool, 
         )
         step += 1
     echo(f"  {step}. Check the set-up:  lumen doctor")
-    echo(f"  {step + 1}. Start Lumen:        lumen serve   (then open http://127.0.0.1:8600)")
+    echo(f"  {step + 1}. Create the first admin: lumen create-admin --email you@example.com")
+    echo(f"  {step + 2}. Start Lumen:        lumen serve   (then open http://127.0.0.1:8600)")
