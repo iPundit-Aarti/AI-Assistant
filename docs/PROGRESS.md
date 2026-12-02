@@ -6,6 +6,7 @@ Updated by the developer (or agent) at the end of every task. Newest entries at 
 
 | Task | Who | Started | Notes |
 |---|---|---|---|
+| 3.3 SQL database connector (knowledge mode) | Copilot | 2026-12-02 | Implemented the connector, guide, and tests. Product owner approved selecting Apache-2.0 for `oracledb`'s dual license; recorded in the reuse register and package-specific policy. Full backend checks: 435 passed, 114 skipped. The PostgreSQL connector integration test is configured for Ubuntu CI but skipped locally because `LUMEN_TEST_DATABASE_URL` is unset; awaiting CI confirmation. |
 
 ## Done
 

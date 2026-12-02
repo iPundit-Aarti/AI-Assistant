@@ -171,6 +171,15 @@ exceptions:
       holds the whole MIT license text instead of the name, so it is matched here
       word for word. Reviewed by the agent on 2026-11-30 (task 1.6).
     url: https://github.com/openai/tiktoken/blob/main/LICENSE
+  - ecosystem: python
+    package: oracledb
+    license: UPL-1.0 OR Apache-2.0
+    dev_only: false
+    note: >-
+      Oracle Database driver. Product owner approved selecting Apache-2.0 for
+      this dual-licensed package on 2026-12-02; this exception is limited to
+      oracledb with this exact reported license expression.
+    url: https://pypi.org/project/oracledb/26.2.0/
 
 # Copyleft license texts found INSIDE shipped packages (check_licenses.py reads the
 # license files of every shipped package). Texts with the GCC Runtime Library Exception
