@@ -751,7 +751,7 @@ def test_search_ingest_settings_are_saved_and_credentials_stay_encrypted(
     assert settings["search"]["reranker"] == "none"
     assert settings["has_provider_api_key"] is False
 
-    secret = "provider-test-key-must-not-be-returned"
+    secret = "provider-test-key-must-not-be-returned"  # noqa: S105 (test credential)
     saved = admin.put(
         path,
         json={
@@ -794,7 +794,10 @@ def test_search_ingest_settings_are_saved_and_credentials_stay_encrypted(
         path,
         json={
             "search": settings["search"],
-            "ingest": {**settings["ingest"], "pii_custom_patterns": [{"name": "BAD", "regex": "["}]},
+            "ingest": {
+                **settings["ingest"],
+                "pii_custom_patterns": [{"name": "BAD", "regex": "["}],
+            },
         },
     )
     assert invalid.status_code == 422
@@ -880,7 +883,9 @@ def test_reembedding_keeps_search_available_until_the_new_model_is_ready(
     async def scenario() -> None:
         stop = asyncio.Event()
         worker = asyncio.create_task(
-            run_worker(env["settings"], stop, options=FAST, dsn=env["dsn"], worker_id="reembed-test")
+            run_worker(
+                env["settings"], stop, options=FAST, dsn=env["dsn"], worker_id="reembed-test"
+            )
         )
         conn = await asyncpg.connect(env["dsn"])
         try:
@@ -891,7 +896,9 @@ def test_reembedding_keeps_search_available_until_the_new_model_is_ready(
             assert any(item.ranked.hit.title == "Re-embed fixture" for item in results)
             release.set()
             async with asyncio.timeout(30):
-                while await conn.fetchval("SELECT status FROM jobs WHERE id = $1", job_id) != "done":
+                while (
+                    await conn.fetchval("SELECT status FROM jobs WHERE id = $1", job_id) != "done"
+                ):
                     await asyncio.sleep(0.05)
         finally:
             release.set()

@@ -81,9 +81,7 @@ async def _reembed(conn: asyncpg.Connection, payload: dict[str, Any], ctx: JobCo
         await _save_progress(conn, ctx.job.id, payload, processed, total)
 
     async with conn.transaction():
-        await conn.execute(
-            "SELECT pg_advisory_xact_lock(hashtext($1))", PORTAL_SETTINGS_KEY
-        )
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", PORTAL_SETTINGS_KEY)
         saved = await _read_saved_settings(conn)
         pending = saved.get("pending_embedding")
         expected = {

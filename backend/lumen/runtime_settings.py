@@ -47,9 +47,7 @@ async def load_runtime_settings(conn: asyncpg.Connection, base: Settings) -> Set
 
 async def _provider_api_key(conn: asyncpg.Connection, settings: Settings) -> str | None:
     """Decrypt the hosted provider key, if one has been saved."""
-    value = await conn.fetchval(
-        "SELECT value FROM settings WHERE key = $1", PORTAL_CREDENTIALS_KEY
-    )
+    value = await conn.fetchval("SELECT value FROM settings WHERE key = $1", PORTAL_CREDENTIALS_KEY)
     stored = _json_value(value)
     encrypted = stored.get("api_key")
     if not encrypted:

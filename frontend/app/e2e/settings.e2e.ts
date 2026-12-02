@@ -15,17 +15,24 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(ADMIN);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Home", level: 1 }),
+  ).toBeVisible();
 }
 
-test("search and ingestion settings can be tested and saved", async ({ page }) => {
+test("search and ingestion settings can be tested and saved", async ({
+  page,
+}) => {
   await signIn(page);
   await page
     .getByRole("navigation", { name: "Portal" })
     .getByRole("link", { name: "Settings" })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Search and ingestion settings", level: 1 }),
+    page.getByRole("heading", {
+      name: "Search and ingestion settings",
+      level: 1,
+    }),
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Test embedder" }).click();

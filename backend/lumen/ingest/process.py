@@ -91,9 +91,7 @@ async def process_document(payload: dict[str, Any], ctx: JobContext) -> None:
                         return
                 raise LumenError("the file kept changing while it was processed")
             finally:
-                await conn.execute(
-                    "SELECT pg_advisory_unlock(hashtextextended($1, 0))", lock_key
-                )
+                await conn.execute("SELECT pg_advisory_unlock(hashtextextended($1, 0))", lock_key)
         finally:
             await conn.execute("SELECT pg_advisory_unlock_shared(hashtext('lumen:reembed'))")
 

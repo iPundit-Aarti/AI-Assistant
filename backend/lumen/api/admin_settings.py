@@ -131,8 +131,7 @@ async def _active_reembed(conn: asyncpg.Connection) -> bool:
 
 async def _latest_reembed(conn: asyncpg.Connection) -> ReembedStatus | None:
     row = await conn.fetchrow(
-        "SELECT id, status, payload, last_error FROM jobs WHERE kind = $1 "
-        "ORDER BY id DESC LIMIT 1",
+        "SELECT id, status, payload, last_error FROM jobs WHERE kind = $1 ORDER BY id DESC LIMIT 1",
         REEMBED_KIND,
     )
     if row is None:
@@ -190,9 +189,7 @@ async def update_settings(
     check_plugin_settings(candidate)
 
     async with conn.transaction():
-        await conn.execute(
-            "SELECT pg_advisory_xact_lock(hashtext($1))", PORTAL_SETTINGS_KEY
-        )
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", PORTAL_SETTINGS_KEY)
         current = await load_runtime_settings(conn, base)
         active_search = body.search.model_dump(mode="json")
         active_values = current.search.model_dump(mode="json")
@@ -330,9 +327,7 @@ async def test_reranker(
 async def start_reembed(admin: Admin, conn: Conn) -> ReembedQueued:
     """Queue a full re-embedding; the current model remains active until it finishes."""
     async with conn.transaction():
-        await conn.execute(
-            "SELECT pg_advisory_xact_lock(hashtext($1))", PORTAL_SETTINGS_KEY
-        )
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", PORTAL_SETTINGS_KEY)
         saved = await read_portal_settings(conn)
         pending = saved.get("pending_embedding")
         if not pending:
