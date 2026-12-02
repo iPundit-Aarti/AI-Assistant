@@ -93,15 +93,30 @@ async def ingest(
     cursor: dict[str, Any] | None = None,
 ) -> IngestReport:
     """Store and queue every item the connector lists (changed since `cursor`)."""
+    existing = {
+        row["external_id"]: (row["size_bytes"], row["source_updated_at"])
+        for row in await conn.fetch(
+            "SELECT external_id, size_bytes, source_updated_at FROM documents "
+            "WHERE connector_id = $1 AND status <> 'deleted'",
+            source_id,
+        )
+    }
     async for found in connector.list_changes(cursor):
         if isinstance(found, Skipped):
             report.skipped.append(found)
         elif isinstance(found, Deleted):
             await delete_by_external_id(conn, source_id, found.external_id)
+            existing.pop(found.external_id, None)
         elif await _is_excluded(conn, source_id, found.external_id):
             # An admin excluded it: never stored or indexed again until included (2.2).
             report.skipped.append(Skipped(found.external_id, "excluded by an admin"))
         else:
+            if (
+                found.size_bytes is not None
+                and found.updated_at is not None
+                and existing.get(found.external_id) == (found.size_bytes, found.updated_at)
+            ):
+                continue
             try:
                 item = await connector.fetch(found)
                 if item.content is not None:
@@ -110,6 +125,7 @@ async def ingest(
                 report.skipped.append(Skipped(found.external_id, str(error), error=True))
                 continue
             await queue_document(conn, source_id, found, item, store)
+            existing[found.external_id] = (item.size_bytes, item.updated_at)
             report.queued.append(found.external_id)
     log.info(
         "ingest_finished",

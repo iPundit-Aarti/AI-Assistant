@@ -634,7 +634,7 @@ def build_tree(paths: list[str], rules: dict[str, list[str]]) -> FolderNode:
     for path in paths:
         root.documents += 1
         node = root
-        for part in PurePosixPath(path).parts[1:-1]:  # folders only, not the file name
+        for part in PurePosixPath(path).parts[1:-1][:2]:  # first two folder levels only
             child_path = f"{node.path}{part}/"
             child = next((c for c in node.children if c.path == child_path), None)
             if child is None:

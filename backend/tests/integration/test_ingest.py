@@ -15,8 +15,14 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from lumen.config import Settings
+from lumen.connectors.base import ConnectorContext
+from lumen.connectors.file_server import FileServerConnector
 from lumen.crypto import box
 from lumen.db.migrate import migrate
+from lumen.ids import uuid7
+from lumen.ingest.delete import check_deletions
+from lumen.ingest.intake import IngestReport
+from lumen.ingest.intake import ingest as ingest_items
 from lumen.storage import FileStore
 
 from ..conftest import MemoryKeyring
@@ -181,6 +187,84 @@ def test_a_renamed_program_is_rejected_before_it_is_stored(
         "upload/notes.md"
     ]
     assert len([p for p in setup["files"].rglob("*") if p.is_file()]) == 1  # not stored
+
+
+def test_file_server_syncs_changes_and_ignores_office_lock_files(
+    setup: dict[str, Any], tmp_path: Path
+) -> None:
+    root = tmp_path / "share"
+    nested = root / "HR" / "Policies"
+    nested.mkdir(parents=True)
+    policy = nested / "policy.md"
+    policy.write_text("# Policy", encoding="utf-8")
+    obsolete = root / "obsolete.md"
+    obsolete.write_text("# Old", encoding="utf-8")
+    changing = root / "notes.md"
+    changing.write_text("# Notes", encoding="utf-8")
+    (root / "~$report.docx").write_bytes(b"lock")
+
+    async def scenario() -> tuple[list[str], list[str], list[tuple[str, str]]]:
+        conn = await asyncpg.connect(setup["dsn"])
+        source_id = uuid7()
+        try:
+            await conn.execute(
+                "INSERT INTO connectors (id, type, name, config) "
+                "VALUES ($1, 'file_server', 'Shared files', $2::jsonb)",
+                source_id,
+                json.dumps({"root_path": str(root)}),
+            )
+            settings = Settings.model_validate({"storage": {"files_path": str(setup["files"])}})
+            file_server = FileServerConnector(
+                FileServerConnector.Settings(root_path=root),
+                FileServerConnector.Secrets(),
+                ConnectorContext(settings=settings, connector_id=source_id),
+            )
+            store = FileStore(setup["files"], await box.load_box(conn, settings))
+
+            async def sync() -> list[str]:
+                report = await ingest_items(
+                    conn,
+                    file_server,
+                    source_id,
+                    store,
+                    IngestReport(source_id, False, ["everyone"]),
+                )
+                return report.queued
+
+            first = await sync()
+            unchanged = await sync()
+            policy.rename(nested / "handbook.md")
+            obsolete.unlink()
+            changing.write_text("# Notes updated", encoding="utf-8")
+            changed = await sync()
+            deletions = await check_deletions(conn, file_server, source_id)
+            rows = await conn.fetch("SELECT external_id, status FROM documents")
+            return (
+                first + unchanged,
+                changed + deletions.deleted,
+                [(row["external_id"], row["status"]) for row in rows],
+            )
+        finally:
+            await conn.close()
+
+    first_and_unchanged, changed_and_deleted, rows = asyncio.run(scenario())
+    assert first_and_unchanged == [
+        "HR/Policies/policy.md",
+        "notes.md",
+        "obsolete.md",
+    ]
+    assert changed_and_deleted == [
+        "HR/Policies/handbook.md",
+        "notes.md",
+        "HR/Policies/policy.md",
+        "obsolete.md",
+    ]
+    assert sorted(rows) == [
+        ("HR/Policies/handbook.md", "queued"),
+        ("HR/Policies/policy.md", "deleted"),
+        ("notes.md", "queued"),
+        ("obsolete.md", "deleted"),
+    ]
 
 
 def test_ingest_says_how_files_get_processed_and_prints_no_log_lines(
