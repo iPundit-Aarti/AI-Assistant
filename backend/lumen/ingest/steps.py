@@ -18,9 +18,10 @@ from lumen.plugins.registry import (
     make_chunker,
     make_pii_screener,
 )
-from lumen.plugins.types import Block, Chunk, Findings
+from lumen.plugins.types import Block, Chunk, Findings, ReviewPreview
 
 SEPARATOR = "\n\n"  # between blocks in the text that is hashed and screened
+REVIEW_PREVIEW_LIMIT = 12_000
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class Prepared:
     pii_status: str  # clean | redacted | held | approved (allow, or a reviewer approved it)
     findings: Findings | None  # None when not screened
     chunks: list[Chunk]  # empty when held
+    review_preview: ReviewPreview | None = None
 
 
 def extract(path: str, mime: str, settings: Settings) -> list[Block]:
@@ -53,6 +55,14 @@ def content_hash(title: str, blocks: list[Block]) -> str:
     return hashlib.sha256(f"{title}\n{full_text(blocks)}".encode()).hexdigest()
 
 
+def review_preview(text: str) -> ReviewPreview:
+    """Keep only a small, markable excerpt for the admin review queue."""
+    return ReviewPreview(
+        text=text[:REVIEW_PREVIEW_LIMIT],
+        truncated=len(text) > REVIEW_PREVIEW_LIMIT,
+    )
+
+
 def prepare(blocks: list[Block], title: str, pii_policy: str, settings: Settings) -> Prepared:
     """Screen for personal data and apply the policy (§8.4), then chunk. `pii_policy` is
     the source's (`review`, `redact`, `allow`) or, after a reviewer's decision on this
@@ -61,11 +71,12 @@ def prepare(blocks: list[Block], title: str, pii_policy: str, settings: Settings
     if pii_policy == "allow":
         return Prepared("approved", None, make_chunker(settings).split(blocks, title))
     screener = make_pii_screener(settings)
-    findings = screener.screen(full_text(blocks))
+    text = full_text(blocks)
+    findings = screener.screen(text)
     if pii_policy == "reviewed":
         return Prepared("approved", findings, make_chunker(settings).split(blocks, title))
     if pii_policy == "review" and findings.sensitive:
-        return Prepared("held", findings, [])
+        return Prepared("held", findings, [], review_preview(text))
     status = "clean"
     if pii_policy == "redact" and findings.items:
         blocks = redact_blocks(blocks, findings, screener.redact)

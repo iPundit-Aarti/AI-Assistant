@@ -24,7 +24,7 @@ import structlog
 
 from lumen.access.decide import decide_access
 from lumen.config import Settings
-from lumen.crypto.box import CryptoError, load_box
+from lumen.crypto.box import Box, CryptoError, load_box
 from lumen.errors import LumenError
 from lumen.ids import uuid7
 from lumen.ingest import steps
@@ -33,7 +33,7 @@ from lumen.jobs.pool import ProcessingTimeout
 from lumen.jobs.registry import JobContext, job
 from lumen.log import redact_text
 from lumen.plugins.registry import ExtractionError, start_embedder
-from lumen.plugins.types import Chunk, Embedder, Findings, embedding_text
+from lumen.plugins.types import Chunk, Embedder, Findings, ReviewPreview, embedding_text
 from lumen.storage import FileStore, StorageError
 
 log = structlog.get_logger(__name__)
@@ -113,7 +113,8 @@ async def _process_once(conn: asyncpg.Connection, document_id: uuid.UUID, ctx: J
         doc = await _start(conn, document_id)
         if doc is None:
             return "gone"
-        store = FileStore(ctx.settings.storage.files_path, await load_box(conn, ctx.settings))
+        box = await load_box(conn, ctx.settings)
+        store = FileStore(ctx.settings.storage.files_path, box)
         step.name = "Reading the stored file"
         content = await asyncio.to_thread(store.open, doc.file_path)
         step.name = "Extracting text"
@@ -121,7 +122,10 @@ async def _process_once(conn: asyncpg.Connection, document_id: uuid.UUID, ctx: J
         text_hash = steps.content_hash(doc.title, blocks)
         if text_hash == doc.content_hash:
             step.name = "Updating access"
-            return await _save_unchanged(conn, doc)
+            preview = (
+                steps.review_preview(steps.full_text(blocks)) if doc.pii_status == "held" else None
+            )
+            return await _save_unchanged(conn, doc, preview, box)
         step.name = "Checking for personal data"
         decision = applicable_decision(doc.decision, text_hash)
         prepared = await pool.run_in_process(
@@ -135,7 +139,7 @@ async def _process_once(conn: asyncpg.Connection, document_id: uuid.UUID, ctx: J
         step.name = EMBEDDING_STEP
         vectors = await _embed(ctx.settings, doc.title, prepared.chunks)
         step.name = "Saving"
-        return await _save(conn, doc, text_hash, prepared, vectors, decision)
+        return await _save(conn, doc, text_hash, prepared, vectors, box, decision)
     except PERMANENT as error:
         reason = str(error)
         if isinstance(error, MemoryError):
@@ -210,7 +214,7 @@ async def _start(conn: asyncpg.Connection, document_id: uuid.UUID) -> Loaded | N
     """Mark the document `processing` and load it; None if it is deleted or missing."""
     row = await conn.fetchrow(
         """
-        UPDATE documents d SET status = 'processing'
+        UPDATE documents d SET status = 'processing', review_preview_enc = NULL
         FROM connectors c
         WHERE d.id = $1 AND c.id = d.connector_id AND d.status NOT IN ('deleted', 'excluded')
           AND d.file_path IS NOT NULL
@@ -283,7 +287,9 @@ async def _lock_for_save(conn: asyncpg.Connection, doc: Loaded) -> str | None:
     return None
 
 
-async def _save_unchanged(conn: asyncpg.Connection, doc: Loaded) -> str:
+async def _save_unchanged(
+    conn: asyncpg.Connection, doc: Loaded, preview: ReviewPreview | None, box: Box
+) -> str:
     """The text is the same as last time: only the access may have changed (§8.1 step 3)."""
     async with conn.transaction():
         if reason := await _lock_for_save(conn, doc):
@@ -291,10 +297,12 @@ async def _save_unchanged(conn: asyncpg.Connection, doc: Loaded) -> str:
         access = await decide_access(conn, doc.id)
         status = "held" if doc.pii_status == "held" else "indexed"
         await conn.execute(
-            "UPDATE documents SET access = $2, status = $3, error = NULL WHERE id = $1",
+            "UPDATE documents SET access = $2, status = $3, error = NULL, "
+            "review_preview_enc = $4 WHERE id = $1",
             doc.id,
             access,
             status,
+            seal_review_preview(box, preview) if status == "held" else None,
         )
         await conn.execute("UPDATE chunks SET access = $2 WHERE document_id = $1", doc.id, access)
     log.info("document_unchanged", document=str(doc.id), status=status)
@@ -307,6 +315,7 @@ async def _save(
     text_hash: str,
     prepared: steps.Prepared,
     vectors: list[list[float]],
+    box: Box,
     decision: dict[str, Any] | None = None,
 ) -> str:
     """Replace the document's chunks in ONE transaction (§8.7): readers see the old
@@ -344,7 +353,7 @@ async def _save(
             """
             UPDATE documents
             SET status = $2, pii_status = $3, pii_findings = $4::jsonb, content_hash = $5,
-                access = $6, error = NULL,
+                access = $6, error = NULL, review_preview_enc = $7,
                 version = version + (CASE WHEN $2 = 'indexed' THEN 1 ELSE 0 END),
                 indexed_at = CASE WHEN $2 = 'indexed' THEN now() ELSE indexed_at END
             WHERE id = $1
@@ -355,6 +364,7 @@ async def _save(
             findings,
             text_hash,
             access,
+            seal_review_preview(box, prepared.review_preview) if held else None,
         )
     log.info(
         "document_processed",
@@ -367,6 +377,14 @@ async def _save(
 
 def _vector_text(vector: list[float]) -> str:
     return "[" + ",".join(f"{value:.6g}" for value in vector) + "]"
+
+
+def seal_review_preview(box: Box, preview: ReviewPreview | None) -> bytes | None:
+    """Encrypt the capped review excerpt; it is available only while a document is held."""
+    if preview is None:
+        return None
+    content = json.dumps({"text": preview.text, "truncated": preview.truncated}).encode()
+    return box.encrypt("files", content)
 
 
 async def _set_status(

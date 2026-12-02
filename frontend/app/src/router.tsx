@@ -20,6 +20,9 @@ import { NotFoundPage, PortalNotFound } from "./portal/pages";
 import { AddSourcePage } from "./portal/sources/AddSourcePage";
 import { SourcePage } from "./portal/sources/SourcePage";
 import { SourcesPage } from "./portal/sources/SourcesPage";
+import { DocumentsPage } from "./portal/documents/DocumentsPage";
+import { DocumentPage } from "./portal/documents/DocumentPage";
+import { ReviewPage } from "./portal/review/ReviewPage";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   // Each screen places its own <Toaster /> (one per page: the gallery has its own).
@@ -81,6 +84,24 @@ const sourceRoute = createRoute({
   component: SourcePage,
 });
 
+const documentsRoute = createRoute({
+  getParentRoute: () => portalRoute,
+  path: "/documents",
+  component: DocumentsPage,
+});
+
+const documentRoute = createRoute({
+  getParentRoute: () => portalRoute,
+  path: "/documents/$documentId",
+  component: DocumentPage,
+});
+
+const reviewRoute = createRoute({
+  getParentRoute: () => portalRoute,
+  path: "/review",
+  component: ReviewPage,
+});
+
 const portalNotFoundRoute = createRoute({
   getParentRoute: () => portalRoute,
   path: "$",
@@ -105,6 +126,9 @@ const routeTree = rootRoute.addChildren([
     sourcesRoute,
     addSourceRoute,
     sourceRoute,
+    documentsRoute,
+    documentRoute,
+    reviewRoute,
     portalNotFoundRoute,
   ]),
   ...devRoutes,

@@ -60,6 +60,57 @@ export const sourceDocumentsQuery = (sourceId: string) =>
         : false,
   });
 
+export interface DocumentFilters {
+  source_id?: string;
+  status?: Document["status"];
+  pii_status?: Document["pii_status"];
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export const documentsQuery = (filters: DocumentFilters = {}) =>
+  queryOptions({
+    queryKey: ["documents", filters],
+    queryFn: () =>
+      call(
+        api.GET("/api/admin/documents", {
+          params: {
+            query: {
+              ...filters,
+              limit: filters.limit ?? 50,
+            },
+          },
+        }),
+      ),
+    refetchInterval: (query) =>
+      (query.state.data?.items ?? []).some((d) => WAITING.has(d.status))
+        ? REFRESH_MS
+        : false,
+  });
+
+export const documentQuery = (documentId: string) =>
+  queryOptions({
+    queryKey: ["documents", documentId],
+    queryFn: () =>
+      call(
+        api.GET("/api/admin/documents/{document_id}", {
+          params: { path: { document_id: documentId } },
+        }),
+      ),
+    refetchInterval: (query) =>
+      query.state.data && WAITING.has(query.state.data.status)
+        ? REFRESH_MS
+        : false,
+  });
+
+export const reviewQuery = queryOptions({
+  queryKey: ["review"],
+  queryFn: () =>
+    call(api.GET("/api/admin/review", { params: { query: { limit: 200 } } })),
+  refetchInterval: REFRESH_MS,
+});
+
 export const rulesQuery = (sourceId: string) =>
   queryOptions({
     queryKey: ["rules", sourceId],

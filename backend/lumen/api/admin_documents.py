@@ -4,21 +4,31 @@ audited. Runs as `lumen_admin` behind `require_admin`."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
 import asyncpg
-from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, Field, field_validator
 
 from lumen import audit
 from lumen.access.decide import explain_access
 from lumen.access.principals import parse_principals
-from lumen.api.deps import Conflict, NotFound, SignedIn, admin_connection, require_admin
+from lumen.api.deps import (
+    Conflict,
+    NotFound,
+    SignedIn,
+    admin_connection,
+    require_admin,
+    settings_of,
+)
+from lumen.crypto.box import load_box
 from lumen.ingest.reaccess import update_document_access
 from lumen.jobs import queue
+from lumen.search.query import search as run_search
 
 router = APIRouter(prefix="/api/admin/documents", tags=["admin: documents"])
 
@@ -68,26 +78,77 @@ class Findings(BaseModel):
     """Personal-data findings: types, counts and positions in the extracted text, never
     the values (DESIGN §5.2), plus the reviewer's decision if there is one."""
 
+    class Position(BaseModel):
+        type: str
+        start: int
+        end: int
+
     counts: dict[str, int] = {}
     sensitive: list[str] = []
-    positions: list[dict[str, Any]] = []
+    positions: list[Position] = []
     decision: dict[str, Any] | None = None
+
+
+class ReviewPreviewOut(BaseModel):
+    text: str
+    truncated: bool
+
+
+class HistoryEntry(BaseModel):
+    id: int
+    at: datetime
+    actor_id: uuid.UUID | None
+    action: str
+    details: dict[str, Any]
 
 
 class DocumentDetail(DocumentOut):
     access_from: str
     findings: Findings | None
     chunks: list[ChunkOut]
+    review_preview: ReviewPreviewOut | None
+    history: list[HistoryEntry]
 
 
 class AccessOverride(BaseModel):
     access: list[str] | None  # None removes the override
 
 
+class AdminSearchIn(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+
+    @field_validator("question")
+    @classmethod
+    def nonempty_question(cls, value: str) -> str:
+        question = value.strip()
+        if not question:
+            raise ValueError("Enter a question.")
+        return question
+
+
+class AdminSearchResult(BaseModel):
+    document_id: uuid.UUID
+    source_name: str
+    title: str
+    external_id: str
+    heading: str | None
+    page: int | None
+    text: str
+    access: list[str]
+    access_from: str
+    score: float
+    rerank_score: float | None
+
+
+class AdminSearchOut(BaseModel):
+    results: list[AdminSearchResult]
+
+
 SELECT = """
     SELECT d.id, d.connector_id AS source_id, c.name AS source_name, d.external_id, d.title,
            d.path, d.mime_type, d.status, d.pii_status, d.access, d.access_override, d.error,
            d.size_bytes, d.version, d.indexed_at, d.created_at, d.pii_findings,
+           d.review_preview_enc,
            (SELECT count(*) FROM chunks k WHERE k.document_id = d.id) AS chunk_count
     FROM documents d JOIN connectors c ON c.id = d.connector_id
 """
@@ -146,7 +207,8 @@ async def list_documents(
           AND ($2::text IS NULL OR d.status = $2)
           AND ($3::text IS NULL OR d.pii_status = $3)
           AND ($4::text IS NULL OR d.title ILIKE '%' || $4 || '%'
-               OR d.external_id ILIKE '%' || $4 || '%')
+               OR d.external_id ILIKE '%' || $4 || '%'
+               OR d.path ILIKE '%' || $4 || '%')
     """
     args = (source_id, status, pii_status, q)
     # Fixed SQL text; every filter value is a query parameter.
@@ -157,8 +219,58 @@ async def list_documents(
     return DocumentList(items=[to_out(row) for row in rows], total=total)
 
 
+@router.post("/search")
+async def search_documents(
+    body: AdminSearchIn,
+    request: Request,
+    admin: Admin,
+    conn: Conn,
+) -> AdminSearchOut:
+    """Search indexed passages across every document for an administrator."""
+    results = await run_search(settings_of(request), body.question, [], admin=True)
+    document_ids = list(dict.fromkeys(item.ranked.hit.document_id for item in results))
+    sources = {}
+    if document_ids:
+        source_rows = await conn.fetch(
+            "SELECT d.id, c.name FROM documents d JOIN connectors c ON c.id = d.connector_id "
+            "WHERE d.id = ANY($1::uuid[])",
+            document_ids,
+        )
+        sources = {row["id"]: row["name"] for row in source_rows}
+    await audit.write(
+        conn,
+        admin.id,
+        "search",
+        target="admin:documents",
+        details={
+            "query_hash": hashlib.sha256(body.question.encode()).hexdigest(),
+            "results": len(results),
+        },
+    )
+    return AdminSearchOut(
+        results=[
+            AdminSearchResult(
+                document_id=item.ranked.hit.document_id,
+                source_name=sources[item.ranked.hit.document_id],
+                title=item.ranked.hit.title,
+                external_id=item.ranked.hit.external_id,
+                heading=item.ranked.hit.heading,
+                page=item.ranked.hit.page,
+                text=item.ranked.hit.text,
+                access=item.ranked.hit.access,
+                access_from=item.access_from,
+                score=item.ranked.hit.score,
+                rerank_score=item.ranked.rerank_score,
+            )
+            for item in results
+        ]
+    )
+
+
 @router.get("/{document_id}")
-async def get_document(document_id: uuid.UUID, _: Admin, conn: Conn) -> DocumentDetail:
+async def get_document(
+    document_id: uuid.UUID, request: Request, _: Admin, conn: Conn
+) -> DocumentDetail:
     """One document with its chunks, its findings and where its access comes from."""
     row = await load(conn, document_id)
     chunks = await conn.fetch(
@@ -166,11 +278,36 @@ async def get_document(document_id: uuid.UUID, _: Admin, conn: Conn) -> Document
         "WHERE document_id = $1 ORDER BY position",
         document_id,
     )
+    history_rows = await conn.fetch(
+        "SELECT id, at, actor_id, action, details FROM audit_log "
+        "WHERE target = $1 ORDER BY at DESC, id DESC LIMIT 50",
+        f"document:{document_id}",
+    )
+    history = [
+        HistoryEntry(
+            **{
+                **dict(event),
+                "details": (
+                    json.loads(event["details"])
+                    if isinstance(event["details"], str)
+                    else event["details"]
+                ),
+            }
+        )
+        for event in history_rows
+    ]
+    preview = None
+    if row["status"] == "held" and row["review_preview_enc"] is not None:
+        box = await load_box(conn, settings_of(request))
+        content = json.loads(box.decrypt("files", row["review_preview_enc"]))
+        preview = ReviewPreviewOut(**content)
     return DocumentDetail(
         **to_out(row).model_dump(),
         access_from=await explain_access(conn, document_id),
         findings=findings_of(row),
         chunks=[ChunkOut(**dict(chunk)) for chunk in chunks],
+        review_preview=preview,
+        history=history,
     )
 
 
@@ -183,7 +320,8 @@ async def retry(document_id: uuid.UUID, admin: Admin, conn: Conn) -> DocumentOut
     async with conn.transaction():
         # Without the hash, processing does every step again (extract to embed).
         await conn.execute(
-            "UPDATE documents SET status = 'queued', error = NULL, content_hash = NULL "
+            "UPDATE documents SET status = 'queued', error = NULL, content_hash = NULL, "
+            "review_preview_enc = NULL "
             "WHERE id = $1",
             document_id,
         )
@@ -199,7 +337,9 @@ async def exclude_document(
     async with conn.transaction():
         await conn.execute("DELETE FROM chunks WHERE document_id = $1", document_id)
         await conn.execute(
-            "UPDATE documents SET status = 'excluded', error = NULL WHERE id = $1", document_id
+            "UPDATE documents SET status = 'excluded', error = NULL, review_preview_enc = NULL "
+            "WHERE id = $1",
+            document_id,
         )
         if action == "document.exclude":
             await audit.write(conn, admin.id, action, target=f"document:{document_id}")
@@ -225,6 +365,7 @@ async def include(document_id: uuid.UUID, admin: Admin, conn: Conn) -> DocumentO
     async with conn.transaction():
         await conn.execute(
             "UPDATE documents SET status = 'queued', content_hash = NULL, "
+            "review_preview_enc = NULL, "
             "pii_findings = pii_findings - 'decision' WHERE id = $1",
             document_id,
         )

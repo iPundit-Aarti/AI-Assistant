@@ -49,6 +49,12 @@ def test_no_principals_match_nothing() -> None:
     assert visible_chunks([]).param == []  # `access && '{}'` is never true
 
 
+def test_admin_search_can_include_indexed_chunks_without_access_principals() -> None:
+    visible = visible_chunks([], admin=True)
+    assert visible.sql("c.access", 3) == "($3::text[] IS NULL OR c.access && $3::text[])"
+    assert visible.param is None
+
+
 def test_bad_principals_and_column_names_are_refused() -> None:
     with pytest.raises(PrincipalError, match="not a valid principal"):
         visible_chunks(["finance"])

@@ -30,13 +30,13 @@ export const SECTIONS: Section[] = [
     label: "Documents",
     to: "/portal/documents",
     icon: FileText,
-    available: false,
+    available: true,
   }, // task 2.6
   {
     label: "Review",
     to: "/portal/review",
     icon: ShieldCheck,
-    available: false,
+    available: true,
   }, // task 2.6
   {
     label: "People & roles",

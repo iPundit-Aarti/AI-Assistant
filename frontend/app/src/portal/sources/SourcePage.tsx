@@ -164,7 +164,13 @@ function DocumentsTable({ sourceId }: { sourceId: string }) {
               return (
                 <TableRow key={document.id}>
                   <TableCell>
-                    <span className="break-all">{document.external_id}</span>
+                    <Link
+                      to="/portal/documents/$documentId"
+                      params={{ documentId: document.id }}
+                      className="break-all text-accent-text underline-offset-2 hover:underline"
+                    >
+                      {document.external_id}
+                    </Link>
                     {document.error && (
                       <p className="text-small text-danger-text">
                         {document.error}

@@ -33,23 +33,29 @@ class Visible:
     """The access condition for one person's principals."""
 
     principals: tuple[str, ...]
+    admin: bool = False
 
     def sql(self, column: str, param: int) -> str:
-        """`<column> && $<param>::text[]`: the row's access list shares a principal with
-        the person's. Pass `param` as the query parameter at position `param`."""
+        """Return this access condition using the parameter at `param`."""
         if not _COLUMN.match(column):
             raise ValueError(f"not a column name: {column!r}")
+        if self.admin:
+            return f"(${param}::text[] IS NULL OR {column} && ${param}::text[])"
         return f"{column} && ${param}::text[]"
 
     @property
-    def param(self) -> list[str]:
-        """The value for the query parameter. Empty means nobody: `&& '{}'` is never true."""
-        return list(self.principals)
+    def param(self) -> list[str] | None:
+        """The query parameter; None permits all rows only in an admin search."""
+        return None if self.admin else list(self.principals)
 
 
-def visible_chunks(principals: Iterable[str]) -> Visible:
-    """The condition for rows readable by someone with these principals (§6.2)."""
-    return Visible(tuple(parse_principals(principals)))
+def visible_chunks(principals: Iterable[str], *, admin: bool = False) -> Visible:
+    """The condition for rows readable by someone with these principals (§6.2).
+
+    The admin option is for admin-only search routes using the `lumen_admin` database
+    role; all regular searches remain filtered by principals.
+    """
+    return Visible(tuple(parse_principals(principals)), admin)
 
 
 def why_visible(access: Sequence[str], principals: Sequence[str]) -> list[str]:

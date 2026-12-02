@@ -147,7 +147,8 @@ async def apply_decision(
             # Processing runs every step again and applies the decision, which matches
             # the content hash it was made on.
             await conn.execute(
-                "UPDATE documents SET status = 'queued', content_hash = NULL WHERE id = $1",
+                "UPDATE documents SET status = 'queued', content_hash = NULL, "
+                "review_preview_enc = NULL WHERE id = $1",
                 document_id,
             )
             await queue_processing(conn, document_id)

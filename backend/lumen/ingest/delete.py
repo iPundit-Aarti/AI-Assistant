@@ -43,7 +43,7 @@ async def delete_document(conn: asyncpg.Connection, document_id: uuid.UUID) -> b
         # The hash goes too: the same file uploaded again must be processed again.
         await conn.execute(
             "UPDATE documents SET status = 'deleted', content_hash = NULL, file_path = NULL, "
-            "error = NULL WHERE id = $1",
+            "error = NULL, review_preview_enc = NULL WHERE id = $1",
             document_id,
         )
         if row["file_path"]:
