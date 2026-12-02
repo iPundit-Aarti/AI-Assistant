@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { toast } from "../ui";
+import { ApiError, api, call, onUnauthorized, setCsrfToken } from "./client";
+
+vi.mock("../ui", () => ({ toast: { error: vi.fn() } }));
+
+function reply(status: number, body?: unknown) {
+  return new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+let fetchMock: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  setCsrfToken(null);
+  onUnauthorized(null);
+  vi.mocked(toast.error).mockClear();
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+const sentHeaders = () => (fetchMock.mock.calls[0]?.[0] as Request).headers;
+
+describe("the API client", () => {
+  it("sends the CSRF token with changes, not with reads", async () => {
+    setCsrfToken("token-1");
+    fetchMock.mockResolvedValueOnce(reply(200, []));
+    await api.GET("/api/admin/sources");
+    expect(sentHeaders().get("X-CSRF-Token")).toBeNull();
+
+    fetchMock.mockReset().mockResolvedValueOnce(reply(202, { queued: true }));
+    await api.POST("/api/admin/sources/{source_id}/sync", {
+      params: { path: { source_id: "00000000-0000-0000-0000-000000000001" } },
+    });
+    expect(sentHeaders().get("X-CSRF-Token")).toBe("token-1");
+  });
+
+  it("returns the data of a successful call", async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, [{ id: "x", name: "Uploads" }]));
+    const sources = await call(api.GET("/api/admin/sources"));
+    expect(sources[0]?.name).toBe("Uploads");
+  });
+
+  it("shows API errors in plain words and throws them", async () => {
+    fetchMock.mockResolvedValueOnce(
+      reply(409, {
+        code: "conflict",
+        message: "Upload sources have nothing to sync.",
+        details: {},
+      }),
+    );
+    const failed = call(
+      api.POST("/api/admin/sources/{source_id}/sync", {
+        params: { path: { source_id: "00000000-0000-0000-0000-000000000001" } },
+      }),
+    );
+    await expect(failed).rejects.toMatchObject({
+      status: 409,
+      code: "conflict",
+    });
+    await expect(failed).rejects.toBeInstanceOf(ApiError);
+    expect(toast.error).toHaveBeenCalledWith(
+      "Upload sources have nothing to sync.",
+    );
+  });
+
+  it("does not toast sign-in errors: the sign-in page shows them itself", async () => {
+    fetchMock.mockResolvedValueOnce(
+      reply(401, {
+        code: "wrong_credentials",
+        message: "Wrong email or password.",
+        details: {},
+      }),
+    );
+    const failed = call(
+      api.POST("/api/auth/login", { body: { email: "a@b.c", password: "x" } }),
+    );
+    await expect(failed).rejects.toMatchObject({
+      message: "Wrong email or password.",
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("sends people to sign in when their session has ended", async () => {
+    const signedOut = vi.fn();
+    onUnauthorized(signedOut);
+    fetchMock.mockResolvedValueOnce(
+      reply(401, {
+        code: "not_signed_in",
+        message: "Please sign in.",
+        details: {},
+      }),
+    );
+    await expect(call(api.GET("/api/admin/sources"))).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(signedOut).toHaveBeenCalledOnce();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("says when Lumen can't be reached", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(call(api.GET("/api/admin/sources"))).rejects.toMatchObject({
+      code: "unreachable",
+    });
+    expect(toast.error).toHaveBeenCalledWith(
+      "Lumen can't be reached. Check that it is running, then try again.",
+    );
+  });
+});

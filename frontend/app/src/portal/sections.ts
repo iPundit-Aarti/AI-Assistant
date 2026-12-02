@@ -1,0 +1,78 @@
+// The portal's sections (DESIGN §17.3). Navigation shows only sections that exist: each
+// task that builds a section's pages switches `available` on.
+import {
+  Bot,
+  FileText,
+  Gauge,
+  History,
+  House,
+  type LucideIcon,
+  MessageSquareShare,
+  PanelsTopLeft,
+  Plug,
+  Settings,
+  ShieldCheck,
+  Users,
+  Wrench,
+} from "lucide-react";
+
+export interface Section {
+  label: string;
+  to: string;
+  icon: LucideIcon;
+  available: boolean;
+}
+
+export const SECTIONS: Section[] = [
+  { label: "Home", to: "/portal", icon: House, available: true },
+  { label: "Sources", to: "/portal/sources", icon: Plug, available: false }, // task 2.5
+  {
+    label: "Documents",
+    to: "/portal/documents",
+    icon: FileText,
+    available: false,
+  }, // task 2.6
+  {
+    label: "Review",
+    to: "/portal/review",
+    icon: ShieldCheck,
+    available: false,
+  }, // task 2.6
+  {
+    label: "People & roles",
+    to: "/portal/people",
+    icon: Users,
+    available: false,
+  },
+  {
+    label: "Personal data sets",
+    to: "/portal/datasets",
+    icon: PanelsTopLeft,
+    available: false,
+  },
+  { label: "AI models", to: "/portal/models", icon: Bot, available: false },
+  { label: "Tools", to: "/portal/tools", icon: Wrench, available: false },
+  {
+    label: "Widget",
+    to: "/portal/widget",
+    icon: PanelsTopLeft,
+    available: false,
+  },
+  {
+    label: "Handover",
+    to: "/portal/handover",
+    icon: MessageSquareShare,
+    available: false,
+  },
+  { label: "Quality", to: "/portal/quality", icon: Gauge, available: false },
+  { label: "Audit", to: "/portal/audit", icon: History, available: false },
+  {
+    label: "Settings",
+    to: "/portal/settings",
+    icon: Settings,
+    available: false,
+  },
+];
+
+export const availableSections = (): Section[] =>
+  SECTIONS.filter((section) => section.available);
