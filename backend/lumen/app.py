@@ -14,6 +14,7 @@ from lumen.api import (
     admin_documents,
     admin_jobs,
     admin_review,
+    admin_settings,
     admin_sources,
     auth,
     health,
@@ -61,7 +62,14 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     add_error_handlers(app)
     app.include_router(health.router)
     app.include_router(auth.router)
-    for router in (admin_sources, admin_connectors, admin_documents, admin_review, admin_jobs):
+    for router in (
+        admin_sources,
+        admin_connectors,
+        admin_documents,
+        admin_review,
+        admin_jobs,
+        admin_settings,
+    ):
         app.include_router(router.router)
     return app
 

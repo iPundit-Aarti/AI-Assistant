@@ -41,6 +41,7 @@ from lumen.ingest.reaccess import queue_source_access
 from lumen.ingest.sync import connector_for, encrypt_secrets, queue_sync
 from lumen.jobs import queue
 from lumen.plugins.registry import CONNECTORS, load_plugins, make_connector
+from lumen.runtime_settings import load_runtime_settings
 from lumen.storage import FileStore
 
 router = APIRouter(prefix="/api/admin/sources", tags=["admin: sources"])
@@ -431,7 +432,7 @@ async def upload_files(
     source: each is checked, stored encrypted and queued, as with `lumen ingest`."""
     if await _type_of(conn, source_id) != "upload":
         raise Conflict("Files can only be uploaded to an upload source.")
-    settings = settings_of(request)
+    settings = await load_runtime_settings(conn, settings_of(request))
     limit = settings.ingest.max_file_mb * 1024 * 1024
     skipped: list[Skipped] = []
     with tempfile.TemporaryDirectory() as folder:

@@ -10,6 +10,7 @@ import base64
 import json
 import os
 import re
+import threading
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -738,3 +739,181 @@ def test_jobs_of_one_source_including_finished_ones(admin: TestClient, env: dict
     ).json()
     assert [(j["kind"], j["status"]) for j in history] == [("sync_connector", "done")]
     assert history[0]["finished_at"] is not None
+
+
+def test_search_ingest_settings_are_saved_and_credentials_stay_encrypted(
+    admin: TestClient, env: dict[str, Any]
+) -> None:
+    path = "/api/admin/settings/search-ingest"
+    initial = admin.get(path)
+    assert initial.status_code == 200, initial.text
+    settings = initial.json()
+    assert settings["search"]["reranker"] == "none"
+    assert settings["has_provider_api_key"] is False
+
+    secret = "provider-test-key-must-not-be-returned"  # noqa: S105 (test credential)
+    saved = admin.put(
+        path,
+        json={
+            "search": settings["search"],
+            "ingest": {
+                **settings["ingest"],
+                "max_file_mb": 75,
+                "pii_custom_patterns": [
+                    {
+                        "name": "EMPLOYEE_ID",
+                        "regex": r"EMP-\d{6}",
+                        "score": 0.9,
+                        "sensitive_with_person": True,
+                    }
+                ],
+            },
+            "provider_api_key": secret,
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["ingest"]["max_file_mb"] == 75
+    assert body["has_provider_api_key"] is True
+    assert "provider_api_key" not in body
+    assert secret not in saved.text
+
+    stored = query(
+        env["dsn"],
+        "SELECT value::text AS value FROM settings WHERE key = 'portal.provider_credentials'",
+    )[0]["value"]
+    assert secret not in stored
+    audit = query(
+        env["dsn"],
+        "SELECT details::text AS details FROM audit_log WHERE action = 'settings.update'",
+    )[-1]["details"]
+    assert secret not in audit
+    assert "provider_api_key" not in audit
+
+    invalid = admin.put(
+        path,
+        json={
+            "search": settings["search"],
+            "ingest": {
+                **settings["ingest"],
+                "pii_custom_patterns": [{"name": "BAD", "regex": "["}],
+            },
+        },
+    )
+    assert invalid.status_code == 422
+
+
+def test_embedder_and_reranker_tests_return_timing_and_output_size(admin: TestClient) -> None:
+    embedder = admin.post(
+        "/api/admin/settings/search-ingest/test-embedder",
+        json={"embedder": "fake", "embedding_model": "microsoft/harrier-oss-v1-0.6b"},
+    )
+    assert embedder.status_code == 200, embedder.text
+    assert embedder.json()["output_size"] == 1024
+    assert embedder.json()["elapsed_ms"] >= 0
+
+    reranker = admin.post(
+        "/api/admin/settings/search-ingest/test-reranker",
+        json={"reranker": "none", "reranker_model": "Qwen/Qwen3-Reranker-0.6B"},
+    )
+    assert reranker.status_code == 200, reranker.text
+    assert reranker.json()["output_size"] == 2
+    assert reranker.json()["elapsed_ms"] >= 0
+
+
+def test_reembedding_keeps_search_available_until_the_new_model_is_ready(
+    admin: TestClient, env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_id, document_id, chunk_id = uuid7(), uuid7(), uuid7()
+    vector = "[" + ",".join(["0"] * 1024) + "]"
+    query(
+        env["dsn"],
+        "INSERT INTO connectors (id, type, name, config) VALUES ($1, 'upload', 'Re-embed', '{}')",
+        source_id,
+    )
+    query(
+        env["dsn"],
+        "INSERT INTO documents (id, connector_id, external_id, title, access, status) "
+        "VALUES ($1, $2, 'reembed-fixture', 'Re-embed fixture', '{everyone}', 'indexed')",
+        document_id,
+        source_id,
+    )
+    query(
+        env["dsn"],
+        "INSERT INTO chunks (id, document_id, position, text, token_count, access, embedding) "
+        "VALUES ($1, $2, 0, 'alpha sprocket remains searchable', 4, '{everyone}', $3::halfvec)",
+        chunk_id,
+        document_id,
+        vector,
+    )
+
+    path = "/api/admin/settings/search-ingest"
+    current = admin.get(path).json()
+    next_model = "test/new-embedding-model"
+    changed = admin.put(
+        path,
+        json={
+            "search": {**current["search"], "embedding_model": next_model},
+            "ingest": current["ingest"],
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["search"]["embedding_model"] != next_model
+    assert changed.json()["pending_embedding"] == {
+        "embedder": current["search"]["embedder"],
+        "embedding_model": next_model,
+        "query_instruction": current["search"]["query_instruction"],
+    }
+
+    queued = admin.post(f"{path}/re-embed")
+    assert queued.status_code == 202, queued.text
+    job_id = queued.json()["job_id"]
+
+    started, release = threading.Event(), threading.Event()
+
+    class SlowTestEmbedder:
+        dimensions = 1024
+
+        def embed_documents(self, texts: list[str]) -> list[list[float]]:
+            started.set()
+            if not release.wait(10):
+                raise TimeoutError("test embedder was not released")
+            return [[0.01] * self.dimensions for _ in texts]
+
+    from lumen.ingest import reembed
+
+    monkeypatch.setattr(reembed, "start_embedder", lambda _: SlowTestEmbedder())
+
+    async def scenario() -> None:
+        stop = asyncio.Event()
+        worker = asyncio.create_task(
+            run_worker(
+                env["settings"], stop, options=FAST, dsn=env["dsn"], worker_id="reembed-test"
+            )
+        )
+        conn = await asyncpg.connect(env["dsn"])
+        try:
+            assert await asyncio.to_thread(started.wait, 20)
+            from lumen.search.query import search as run_search
+
+            results = await run_search(env["settings"], "alpha sprocket", ["everyone"])
+            assert any(item.ranked.hit.title == "Re-embed fixture" for item in results)
+            release.set()
+            async with asyncio.timeout(30):
+                while (
+                    await conn.fetchval("SELECT status FROM jobs WHERE id = $1", job_id) != "done"
+                ):
+                    await asyncio.sleep(0.05)
+        finally:
+            release.set()
+            stop.set()
+            await worker
+            await conn.close()
+
+    asyncio.run(scenario())
+    final = admin.get(path).json()
+    assert final["search"]["embedding_model"] == next_model
+    assert final["pending_embedding"] is None
+    assert query(
+        env["dsn"], "SELECT embedding_next IS NULL AS clear FROM chunks WHERE id = $1", chunk_id
+    )[0]["clear"]

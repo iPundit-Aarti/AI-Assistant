@@ -25,12 +25,15 @@ class LiteLLMReranker(Reranker):
         os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
         import litellm  # noqa: PLC0415
 
-        response: Any = litellm.rerank(
+        arguments: dict[str, Any] = dict(
             model=self.settings.search.reranker_model,
             query=query,
             documents=passages,
             top_n=len(passages),
         )
+        if self.settings._provider_api_key:
+            arguments["api_key"] = self.settings._provider_api_key
+        response: Any = litellm.rerank(**arguments)
         results = response["results"] if isinstance(response, dict) else response.results
         scores = [0.0] * len(passages)
         for result in results:

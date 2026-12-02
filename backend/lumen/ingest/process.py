@@ -34,6 +34,7 @@ from lumen.jobs.registry import JobContext, job
 from lumen.log import redact_text
 from lumen.plugins.registry import ExtractionError, start_embedder
 from lumen.plugins.types import Chunk, Embedder, Findings, ReviewPreview, embedding_text
+from lumen.runtime_settings import load_runtime_settings
 from lumen.storage import FileStore, StorageError
 
 log = structlog.get_logger(__name__)
@@ -77,16 +78,22 @@ async def process_document(payload: dict[str, Any], ctx: JobContext) -> None:
     document_id = uuid.UUID(payload["document_id"])
     lock_key = f"process_document:{document_id}"
     async with ctx.db.acquire() as conn:
-        # One job per document at a time (a follow-up job waits for the running one), so
-        # the same file is never extracted and embedded twice at once.
-        await conn.execute("SELECT pg_advisory_lock(hashtextextended($1, 0))", lock_key)
+        # Re-embedding holds the exclusive form of this lock while replacing vectors.
+        await conn.execute("SELECT pg_advisory_lock_shared(hashtext('lumen:reembed'))")
         try:
-            for _ in range(MAX_ROUNDS):
-                if await _process_once(conn, document_id, ctx) != "changed":
-                    return
-            raise LumenError("the file kept changing while it was processed")
+            runtime = JobContext(await load_runtime_settings(conn, ctx.settings), ctx.db, ctx.job)
+            # One job per document at a time (a follow-up job waits for the running one), so
+            # the same file is never extracted and embedded twice at once.
+            await conn.execute("SELECT pg_advisory_lock(hashtextextended($1, 0))", lock_key)
+            try:
+                for _ in range(MAX_ROUNDS):
+                    if await _process_once(conn, document_id, runtime) != "changed":
+                        return
+                raise LumenError("the file kept changing while it was processed")
+            finally:
+                await conn.execute("SELECT pg_advisory_unlock(hashtextextended($1, 0))", lock_key)
         finally:
-            await conn.execute("SELECT pg_advisory_unlock(hashtextextended($1, 0))", lock_key)
+            await conn.execute("SELECT pg_advisory_unlock_shared(hashtext('lumen:reembed'))")
 
 
 def on_worker_start(settings: Settings) -> None:
@@ -257,6 +264,8 @@ async def _extract(content: bytes, doc: Loaded, settings: Settings) -> list[Any]
 def _embedder(settings: Settings) -> Embedder:
     """One embedder per worker process (loading a model is slow)."""
     search = settings.search
+    if search.embedder == "litellm":
+        return start_embedder(settings)
     key = (search.embedder, search.embedding_model, search.embedding_dimensions)
     if key not in _embedders:
         _embedders[key] = start_embedder(settings)

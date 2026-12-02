@@ -589,6 +589,90 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/settings/search-ingest": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Settings
+     * @description Current effective settings and the latest re-embedding progress.
+     */
+    get: operations["get_settings_api_admin_settings_search_ingest_get"];
+    /**
+     * Update Settings
+     * @description Save portal settings; embedding changes remain pending until re-embedding completes.
+     */
+    put: operations["update_settings_api_admin_settings_search_ingest_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/settings/search-ingest/test-embedder": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Test Embedder
+     * @description Run one sample through the selected embedder without saving the settings.
+     */
+    post: operations["test_embedder_api_admin_settings_search_ingest_test_embedder_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/settings/search-ingest/test-reranker": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Test Reranker
+     * @description Run two sample passages through the selected reranker without saving settings.
+     */
+    post: operations["test_reranker_api_admin_settings_search_ingest_test_reranker_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/settings/search-ingest/re-embed": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start Reembed
+     * @description Queue a full re-embedding; the current model remains active until it finishes.
+     */
+    post: operations["start_reembed_api_admin_settings_search_ingest_re_embed_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -862,6 +946,13 @@ export interface components {
       /** Chunk Count */
       chunk_count: number;
     };
+    /** EmbedderTestIn */
+    EmbedderTestIn: {
+      /** Embedder */
+      embedder: string;
+      /** Embedding Model */
+      embedding_model: string;
+    };
     /**
      * Findings
      * @description Personal-data findings: types, counts and positions in the extracted text, never
@@ -968,6 +1059,33 @@ export interface components {
         [key: string]: unknown;
       };
     };
+    /** IngestSettings */
+    IngestSettings: {
+      /**
+       * Chunker
+       * @default structured
+       */
+      chunker: string;
+      /**
+       * Pii Screener
+       * @default presidio
+       */
+      pii_screener: string;
+      /**
+       * Max File Mb
+       * @default 100
+       */
+      max_file_mb: number;
+      /**
+       * Pii Names Only Is Sensitive
+       * @default false
+       */
+      pii_names_only_is_sensitive: boolean;
+      /** Pii Id Countries */
+      pii_id_countries?: string[];
+      /** Pii Custom Patterns */
+      pii_custom_patterns?: components["schemas"]["PiiPattern"][];
+    };
     /** JobOut */
     JobOut: {
       /** Id */
@@ -1011,6 +1129,42 @@ export interface components {
       /** Password */
       password: string;
     };
+    /** ModelTestOut */
+    ModelTestOut: {
+      /** Elapsed Ms */
+      elapsed_ms: number;
+      /** Output Size */
+      output_size: number;
+    };
+    /** PendingEmbedding */
+    PendingEmbedding: {
+      /** Embedder */
+      embedder: string;
+      /** Embedding Model */
+      embedding_model: string;
+      /** Query Instruction */
+      query_instruction: string;
+    };
+    /**
+     * PiiPattern
+     * @description A custom personal-data pattern (DESIGN §8.4), like an employee ID `EMP-\d{6}`.
+     */
+    PiiPattern: {
+      /** Name */
+      name: string;
+      /** Regex */
+      regex: string;
+      /**
+       * Score
+       * @default 0.8
+       */
+      score: number;
+      /**
+       * Sensitive With Person
+       * @default true
+       */
+      sensitive_with_person: boolean;
+    };
     /** Position */
     Position: {
       /** Type */
@@ -1031,6 +1185,45 @@ export interface components {
       checks: {
         [key: string]: string;
       };
+    };
+    /** ReembedQueued */
+    ReembedQueued: {
+      /** Job Id */
+      job_id: number;
+      /**
+       * Status
+       * @constant
+       */
+      status: "queued";
+    };
+    /** ReembedStatus */
+    ReembedStatus: {
+      /** Job Id */
+      job_id: number;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "queued" | "running" | "done" | "failed";
+      /**
+       * Processed
+       * @default 0
+       */
+      processed: number;
+      /**
+       * Total
+       * @default 0
+       */
+      total: number;
+      /** Error */
+      error?: string | null;
+    };
+    /** RerankerTestIn */
+    RerankerTestIn: {
+      /** Reranker */
+      reranker: string;
+      /** Reranker Model */
+      reranker_model: string;
     };
     /** ReviewPreviewOut */
     ReviewPreviewOut: {
@@ -1058,6 +1251,60 @@ export interface components {
       /** Access */
       access: string[];
     };
+    /** SearchSettings */
+    SearchSettings: {
+      /**
+       * Language
+       * @default english
+       * @enum {string}
+       */
+      language: "english" | "simple";
+      /**
+       * Embedder
+       * @default sentence_transformers
+       */
+      embedder: string;
+      /**
+       * Embedding Model
+       * @default microsoft/harrier-oss-v1-0.6b
+       */
+      embedding_model: string;
+      /**
+       * Embedding Dimensions
+       * @default 1024
+       */
+      embedding_dimensions: number;
+      /**
+       * Query Instruction
+       * @default Given a question from an employee, retrieve company documents that answer it
+       */
+      query_instruction: string;
+      /**
+       * Reranker
+       * @default none
+       */
+      reranker: string;
+      /**
+       * Reranker Model
+       * @default Qwen/Qwen3-Reranker-0.6B
+       */
+      reranker_model: string;
+      /**
+       * Rerank Top
+       * @default 20
+       */
+      rerank_top: number;
+      /**
+       * Min Rerank Score
+       * @default 0.1
+       */
+      min_rerank_score: number;
+      /**
+       * Max Sources
+       * @default 8
+       */
+      max_sources: number;
+    };
     /**
      * SessionOut
      * @description The signed-in user and the token to send as `X-CSRF-Token` with every change.
@@ -1066,6 +1313,26 @@ export interface components {
       user: components["schemas"]["UserOut"];
       /** Csrf Token */
       csrf_token: string;
+    };
+    /** SettingsIn */
+    SettingsIn: {
+      search: components["schemas"]["SearchSettings"];
+      ingest: components["schemas"]["IngestSettings"];
+      /** Provider Api Key */
+      provider_api_key?: string | null;
+    };
+    /** SettingsOut */
+    SettingsOut: {
+      search: components["schemas"]["SearchSettings"];
+      ingest: components["schemas"]["IngestSettings"];
+      /** Plugins */
+      plugins: {
+        [key: string]: string[];
+      };
+      /** Has Provider Api Key */
+      has_provider_api_key: boolean;
+      pending_embedding: components["schemas"]["PendingEmbedding"] | null;
+      reembed: components["schemas"]["ReembedStatus"] | null;
     };
     /** SkippedOut */
     SkippedOut: {
@@ -2282,6 +2549,145 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_settings_api_admin_settings_search_ingest_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SettingsOut"];
+        };
+      };
+    };
+  };
+  update_settings_api_admin_settings_search_ingest_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SettingsIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SettingsOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  test_embedder_api_admin_settings_search_ingest_test_embedder_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmbedderTestIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModelTestOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  test_reranker_api_admin_settings_search_ingest_test_reranker_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RerankerTestIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModelTestOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  start_reembed_api_admin_settings_search_ingest_re_embed_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReembedQueued"];
         };
       };
     };
