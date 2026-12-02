@@ -1,6 +1,12 @@
 /* Page structure and uploads: PageHeader, Breadcrumbs, FileDrop. */
 import { ChevronRight, Upload } from "lucide-react";
-import { type DragEvent, type ReactNode, useRef, useState } from "react";
+import {
+  type DragEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Button } from "./button";
 import { cn, focusRing } from "./cn";
@@ -98,6 +104,12 @@ export function PageHeader({
 
 // --- FileDrop ---------------------------------------------------------------------------
 
+/** A file with its path inside the dropped or chosen folder ("HR/leave.pdf"). */
+export interface DroppedFile {
+  file: File;
+  path: string;
+}
+
 export interface FileDropProps {
   onFiles: (files: File[]) => void;
   /** File types and size limit in plain words ("PDF, Word or Excel, up to 100 MB"). */
@@ -106,6 +118,11 @@ export interface FileDropProps {
   multiple?: boolean;
   disabled?: boolean;
   className?: string;
+  /**
+   * Also take folders (dropped, or with a "Choose folder" button). Each file then
+   * arrives with its path inside the folder, through `onEntries` instead of `onFiles`.
+   */
+  onEntries?: (entries: DroppedFile[]) => void;
 }
 
 /** Drop files here or choose them with the button (keyboard users use the button). */
@@ -116,14 +133,34 @@ export function FileDrop({
   multiple = true,
   disabled = false,
   className,
+  onEntries,
 }: FileDropProps) {
   const input = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
-  function handleDrop(event: DragEvent<HTMLDivElement>) {
+  useEffect(() => {
+    // Not in React's attribute types: lets the browser pick a whole folder.
+    folderInput.current?.setAttribute("webkitdirectory", "");
+  }, [onEntries]);
+
+  function deliver(entries: DroppedFile[]) {
+    if (onEntries) onEntries(entries);
+    else onFiles(entries.map((entry) => entry.file));
+  }
+
+  async function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragging(false);
-    if (!disabled) onFiles(Array.from(event.dataTransfer.files));
+    if (disabled) return;
+    if (!onEntries) {
+      onFiles(Array.from(event.dataTransfer.files));
+      return;
+    }
+    const roots = Array.from(event.dataTransfer.items)
+      .map((item) => item.webkitGetAsEntry?.())
+      .filter((entry): entry is FileSystemEntry => Boolean(entry));
+    deliver((await Promise.all(roots.map((root) => readEntry(root)))).flat());
   }
 
   return (
@@ -134,7 +171,7 @@ export function FileDrop({
         setDragging(true);
       }}
       onDragLeave={() => setDragging(false)}
-      onDrop={handleDrop}
+      onDrop={(event) => void handleDrop(event)}
       className={cn(
         "flex flex-col items-center gap-2 rounded-card border border-dashed border-border-control px-6 py-8 text-center transition-colors",
         dragging && "border-accent bg-accent-subtle",
@@ -143,15 +180,29 @@ export function FileDrop({
       )}
     >
       <Upload className="size-5 text-muted" aria-hidden="true" />
-      <p className="text-body">Drop files here, or</p>
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={disabled}
-        onClick={() => input.current?.click()}
-      >
-        Choose files
-      </Button>
+      <p className="text-body">
+        {onEntries ? "Drop files or a folder here, or" : "Drop files here, or"}
+      </p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={disabled}
+          onClick={() => input.current?.click()}
+        >
+          Choose files
+        </Button>
+        {onEntries && (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={disabled}
+            onClick={() => folderInput.current?.click()}
+          >
+            Choose folder
+          </Button>
+        )}
+      </div>
       {hint && <p className="text-small text-muted">{hint}</p>}
       <input
         ref={input}
@@ -163,10 +214,54 @@ export function FileDrop({
         multiple={multiple}
         disabled={disabled}
         onChange={(event) => {
-          onFiles(Array.from(event.target.files ?? []));
+          const files = Array.from(event.target.files ?? []);
+          deliver(files.map((file) => ({ file, path: file.name })));
           event.target.value = "";
         }}
       />
+      {onEntries && (
+        <input
+          ref={folderInput}
+          data-testid="choose-folder"
+          type="file"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          disabled={disabled}
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            deliver(
+              files.map((file) => ({
+                file,
+                path: file.webkitRelativePath || file.name,
+              })),
+            );
+            event.target.value = "";
+          }}
+        />
+      )}
     </div>
   );
+}
+
+/** Every file under a dropped file or folder, with its path ("folder/sub/file.pdf"). */
+async function readEntry(entry: FileSystemEntry): Promise<DroppedFile[]> {
+  const path = entry.fullPath.replace(/^\//, "");
+  if (entry.isFile) {
+    const file = await new Promise<File>((resolve, reject) =>
+      (entry as FileSystemFileEntry).file(resolve, reject),
+    );
+    return [{ file, path }];
+  }
+  const reader = (entry as FileSystemDirectoryEntry).createReader();
+  const children: FileSystemEntry[] = [];
+  // readEntries returns the folder's entries in batches; an empty batch means done.
+  for (;;) {
+    const batch = await new Promise<FileSystemEntry[]>((resolve, reject) =>
+      reader.readEntries(resolve, reject),
+    );
+    if (batch.length === 0) break;
+    children.push(...batch);
+  }
+  return (await Promise.all(children.map((child) => readEntry(child)))).flat();
 }

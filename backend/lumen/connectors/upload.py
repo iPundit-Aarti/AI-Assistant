@@ -16,6 +16,8 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from pydantic import Field
+
 from lumen.connectors.base import (
     CannotListAllIds,
     Connector,
@@ -88,8 +90,8 @@ class UploadConnector(Connector):
 
     class Settings(Connector.Settings):
         # Files or folders to take now. Not saved with the source: every upload names
-        # its own files.
-        paths: list[str] = []
+        # its own files (hidden from the portal's form).
+        paths: list[str] = Field(default=[], json_schema_extra={"x-lumen-hidden": True})
 
     settings: UploadConnector.Settings
 

@@ -15,7 +15,11 @@ import {
 import { meQuery } from "./auth";
 import { LoginPage } from "./pages/LoginPage";
 import { PortalLayout } from "./portal/PortalLayout";
-import { HomePage, NotFoundPage, PortalNotFound } from "./portal/pages";
+import { HomePage } from "./portal/HomePage";
+import { NotFoundPage, PortalNotFound } from "./portal/pages";
+import { AddSourcePage } from "./portal/sources/AddSourcePage";
+import { SourcePage } from "./portal/sources/SourcePage";
+import { SourcesPage } from "./portal/sources/SourcesPage";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   // Each screen places its own <Toaster /> (one per page: the gallery has its own).
@@ -59,6 +63,24 @@ const portalHomeRoute = createRoute({
   component: HomePage,
 });
 
+const sourcesRoute = createRoute({
+  getParentRoute: () => portalRoute,
+  path: "/sources",
+  component: SourcesPage,
+});
+
+const addSourceRoute = createRoute({
+  getParentRoute: () => portalRoute,
+  path: "/sources/new",
+  component: AddSourcePage,
+});
+
+const sourceRoute = createRoute({
+  getParentRoute: () => portalRoute,
+  path: "/sources/$sourceId",
+  component: SourcePage,
+});
+
 const portalNotFoundRoute = createRoute({
   getParentRoute: () => portalRoute,
   path: "$",
@@ -78,7 +100,13 @@ const devRoutes = import.meta.env.DEV
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
-  portalRoute.addChildren([portalHomeRoute, portalNotFoundRoute]),
+  portalRoute.addChildren([
+    portalHomeRoute,
+    sourcesRoute,
+    addSourceRoute,
+    sourceRoute,
+    portalNotFoundRoute,
+  ]),
   ...devRoutes,
 ]);
 

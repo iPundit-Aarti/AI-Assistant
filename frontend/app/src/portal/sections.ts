@@ -25,7 +25,7 @@ export interface Section {
 
 export const SECTIONS: Section[] = [
   { label: "Home", to: "/portal", icon: House, available: true },
-  { label: "Sources", to: "/portal/sources", icon: Plug, available: false }, // task 2.5
+  { label: "Sources", to: "/portal/sources", icon: Plug, available: true }, // task 2.5
   {
     label: "Documents",
     to: "/portal/documents",

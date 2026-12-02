@@ -17,6 +17,7 @@ export { Input, Label, Textarea } from "./fields";
 export {
   Breadcrumbs,
   type Crumb,
+  type DroppedFile,
   FileDrop,
   type FileDropProps,
   PageHeader,

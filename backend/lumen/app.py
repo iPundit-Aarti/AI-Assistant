@@ -9,7 +9,15 @@ from contextlib import asynccontextmanager
 import asyncpg
 from fastapi import FastAPI
 
-from lumen.api import admin_documents, admin_jobs, admin_review, admin_sources, auth, health
+from lumen.api import (
+    admin_connectors,
+    admin_documents,
+    admin_jobs,
+    admin_review,
+    admin_sources,
+    auth,
+    health,
+)
 from lumen.api.errors import add_error_handlers
 from lumen.auth.limits import LoginLimiter
 from lumen.config import Settings, load_settings
@@ -53,7 +61,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     add_error_handlers(app)
     app.include_router(health.router)
     app.include_router(auth.router)
-    for router in (admin_sources, admin_documents, admin_review, admin_jobs):
+    for router in (admin_sources, admin_connectors, admin_documents, admin_review, admin_jobs):
         app.include_router(router.router)
     return app
 

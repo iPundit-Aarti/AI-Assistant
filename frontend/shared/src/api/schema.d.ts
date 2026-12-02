@@ -305,6 +305,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/connector-types": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Types
+     * @description Every connector type that can be added, with the forms it needs.
+     */
+    get: operations["list_types_api_admin_connector_types_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/connector-types/{type_}/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Test Before Saving
+     * @description Try the connection with these settings; nothing is saved.
+     */
+    post: operations["test_before_saving_api_admin_connector_types__type___test_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/admin/documents": {
     parameters: {
       query?: never;
@@ -496,7 +536,9 @@ export interface paths {
     };
     /**
      * List Jobs
-     * @description Waiting jobs (queued or running, next first) or failed ones (newest first).
+     * @description Waiting jobs (queued or running, next first), failed ones, or the most recent of
+     *     any status (newest first; finished jobs are kept 7 days, failed ones 30). With
+     *     `source_id`: only that source's jobs (its sync history, task 2.5).
      */
     get: operations["list_jobs_api_admin_jobs_get"];
     put?: never;
@@ -592,6 +634,25 @@ export interface components {
       token_count: number;
       /** Access */
       access: string[];
+    };
+    /** ConnectorTypeOut */
+    ConnectorTypeOut: {
+      /** Type */
+      type: string;
+      /** Display Name */
+      display_name: string;
+      /** Can Sync */
+      can_sync: boolean;
+      /** Supports Source Permissions */
+      supports_source_permissions: boolean;
+      /** Settings Schema */
+      settings_schema: {
+        [key: string]: unknown;
+      };
+      /** Secrets Schema */
+      secrets_schema: {
+        [key: string]: unknown;
+      };
     };
     /** Decision */
     Decision: {
@@ -1053,6 +1114,23 @@ export interface components {
       ok: boolean;
       /** Message */
       message: string;
+    };
+    /** TrialIn */
+    TrialIn: {
+      /**
+       * Config
+       * @default {}
+       */
+      config: {
+        [key: string]: unknown;
+      };
+      /**
+       * Secrets
+       * @default {}
+       */
+      secrets: {
+        [key: string]: unknown;
+      };
     };
     /** UploadOut */
     UploadOut: {
@@ -1656,6 +1734,61 @@ export interface operations {
       };
     };
   };
+  list_types_api_admin_connector_types_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConnectorTypeOut"][];
+        };
+      };
+    };
+  };
+  test_before_saving_api_admin_connector_types__type___test_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        type_: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TrialIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TestOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   list_documents_api_admin_documents_get: {
     parameters: {
       query?: {
@@ -1966,7 +2099,8 @@ export interface operations {
   list_jobs_api_admin_jobs_get: {
     parameters: {
       query?: {
-        status?: "waiting" | "failed";
+        status?: "waiting" | "failed" | "recent";
+        source_id?: string | null;
         limit?: number;
       };
       header?: never;

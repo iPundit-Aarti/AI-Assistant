@@ -41,8 +41,8 @@ test("check: sign in -> portal home", async ({ page }) => {
     "aria-current",
     "page",
   );
-  // Only sections that exist are shown (DESIGN §17.3): the others arrive with later tasks.
-  await expect(nav.getByRole("link")).toHaveCount(1);
+  // Only sections that exist are shown (DESIGN §17.3): Home and Sources (2.5) so far.
+  await expect(nav.getByRole("link")).toHaveCount(2);
   await expect(page.getByRole("banner").getByText(ADMIN)).toBeVisible();
 });
 
