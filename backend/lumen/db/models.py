@@ -242,6 +242,26 @@ class Schedule(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
 
 
+# --- §5.1 Sessions (task 2.1) -------------------------------------------------------------
+
+
+class Session(Base):
+    """A signed-in browser. `id` is the sha256 of the cookie's token, never the token."""
+
+    __tablename__ = "sessions"
+    __table_args__ = (Index("sessions_user", "user_id"),)
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)  # web | widget
+    created_at: Mapped[datetime] = _now()
+    last_seen_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    data: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))
+
+
 # --- §5.5 Audit log ---------------------------------------------------------------------------
 
 
