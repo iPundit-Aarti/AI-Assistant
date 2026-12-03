@@ -98,7 +98,7 @@ LGPL is excluded even though using an unmodified LGPL library is often acceptabl
 | msal | Microsoft sign-in for Graph | MIT |
 | aiomysql / PyMySQL | MySQL | MIT |
 | pyodbc | SQL Server (customer installs Microsoft ODBC Driver 18 separately; we don't ship it) | MIT |
-| oracledb | Oracle | Apache-2.0 / UPL-1.0 |
+| oracledb | Oracle | Dual-licensed: Apache-2.0 or UPL-1.0; Lumen selects Apache-2.0 (product-owner approved 2026-12-02) |
 | aiosmtplib | Email for out-of-hours handover | MIT |
 | **Dev only**: pytest, pytest-asyncio, respx, ruff, mypy, pip-licenses, ragas | Testing, linting, license check, quality tests | MIT / Apache-2.0 |
 
