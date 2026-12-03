@@ -13,7 +13,11 @@ import type { paths } from "./schema";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 // Errors these pages show themselves (a 401 from /api/me just means "not signed in").
-const QUIET_PATHS = new Set(["/api/auth/login", "/api/me"]);
+const QUIET_PATHS = new Set([
+  "/api/auth/login",
+  "/api/auth/options",
+  "/api/me",
+]);
 const UNREACHABLE =
   "Lumen can't be reached. Check that it is running, then try again.";
 

@@ -6,6 +6,7 @@ Updated by the developer (or agent) at the end of every task. Newest entries at 
 
 | Task | Who | Started | Notes |
 |---|---|---|---|
+| 4.1 OIDC sign-in with groups 🔒 | Copilot, Claude | 2026-12-03 | Built, not yet checked (the developer runs the checks). Migration 0006 adds `groups`, `group_members`, `role_grants`, `source_identities` (grants to the runtime roles as in §5.6). `lumen/auth/oidc.py`: Authorization Code with PKCE (S256), state and nonce in a short-lived HttpOnly cookie, ID token checked against the provider's keys (asymmetric algorithms only), issuer, audience, expiry, nonce. `lumen/auth/idp_users.py`: matched by subject, then email (linked on first use; email linked to another login refused; suspended refused); unknown people get a non-admin account; login-provider groups (`kind='group'`, `managed_by='idp'`) synced to exactly the claim at each sign-in. Routes: `/api/auth/options`, `/api/auth/oidc/start`, `/api/auth/oidc/callback`, `GET`/`PUT /api/admin/settings/oidc` (client secret encrypted, audited). Portal: OIDC section on the Settings page; sign-in page shows "Sign in with your company account" when on and plain messages for `?error=` codes. API types regenerated. New dependency authlib (BSD-3, allowed by 02 §1). To check: `tests/integration/test_oidc.py` (mock OIDC server, groups `[eng, all-staff]`, removal on next login), `tests/unit/test_oidc_units.py`, ruff, mypy, license check, `pnpm -r lint/test/build`. Needs Manoj's review (🔒). |
 
 ## Done
 
@@ -56,6 +57,41 @@ Updated by the developer (or agent) at the end of every task. Newest entries at 
 | 2.10 Offline bundle | Blocked by task 2.9; its offline install check also requires a fresh Ubuntu 24.04 target with outbound networking restricted. | Resume after task 2.9's target and installation permission are available. | Product owner / 2026-12-02 |
 
 **Deferral note (2026-12-02):** Tasks 2.9 and 2.10 are deferred, not skipped or done. Later feature work may proceed when its explicit task dependencies are satisfied and can be tested locally; this does not complete the phase 2 / M2 deployment checks.
+
+## Planned order: pilot on the company portal
+
+**Status (2026-12-03): planned only, not started.** Goal: test the floating chat bubble on the real company portal, with chat, files and images in chat, and handover to a person, working end to end. The tasks below come first, in this order. Each task still follows `docs/03-IMPLEMENTATION-PLAN.md` exactly. This changes only the order, not the design. Needs confirmation from the senior engineer (several tasks are 🔒); record it in a short ADR when work starts.
+
+| Step | Task | Notes |
+|---|---|---|
+| P1 | 4.1 OIDC sign-in with groups 🔒 | Already in progress. |
+| P1 | 4.2 Principals 🔒 | |
+| P1 | 4.3 Row-level security 🔒 | |
+| P1 | 4.4 Access rules, explainer and View as 🔒 | Lets admins check access before go-live. |
+| P2 | 5.1 LLM gateway: chat | Choose the model provider first (hosted or local Ollama). |
+| P2 | 5.2 Answering a message | |
+| P2 | 5.3 Conversations API and streaming | |
+| P2 | 5.4 Files and images in chat | |
+| P2 | 5.6 Access leak test suite 🔒, reduced | Without the personal-dataset cases (5.5 is deferred); complete it when 5.5 is done. |
+| P2b | 10.1 Live updates (WebSocket) | Can run in parallel with P3 once 5.3 is done. |
+| P3 | 6.2 Portal: AI models, settings and audit | AI models first; SMTP needed only for the out-of-hours email in 10.4. |
+| P3 | 6.1 Chat screen | |
+| P3 | 7.1 The `<lumen-chat>` element | Floating bubble. |
+| P3 | 7.2 Widget sign-in 🔒 | The company portal's server must sign a short-lived user token. |
+| P3 | 7.3 Widget settings in the portal | |
+| P3b | 10.2 Handover states and triggers | |
+| P3b | 10.3 Agent console | |
+| P3b | 10.4 User side of handover and out-of-hours | If time is short: always-open business hours or a fixed support message; add the form and email later. |
+| P4 | 2.9 First VM install (online) | Still blocked (see **Blocked**); needed to host the pilot with HTTPS. |
+| P4 | 11.2 Security hardening 🔒, partial | Security headers, CSP, CORS and rate limits (including live updates) before real users; the rest later. |
+| P4 | 11.5 Backups and restore | Before real data and users. |
+
+**Deferred until after the pilot:** 4.5, 4.6, 4.7, 4.8, 4.9, 4.10, 5.5, 5.7, phase 8, phase 9, 2.10, 11.1, 11.3, 11.4, 11.6, phase 12, and the rest of 5.6 and 11.2.
+
+**Pilot rules:**
+- Don't connect Confluence, Jira or SharePoint with real data until 4.6, 4.7 and 4.8 are done. Until then they use only portal roles. Use uploads, the file server and the website connector with folder roles, or limit any Confluence, Jira or SharePoint source to a small pilot role.
+- Decide before go-live: who the support agents are and their hours; whether users are told a person can read the chat; whether agents may see sources they can't open themselves.
+- Later features ship switched off and are turned on in the portal after testing on a test server. How updates are deployed (for example with GitHub Actions) is not decided yet and needs its own ADR.
 
 ## Measurements
 

@@ -1,18 +1,52 @@
-import { ApiError, Button, Input, Label, Toaster } from "@lumen/shared";
-import { useQueryClient } from "@tanstack/react-query";
+import {
+  ApiError,
+  Button,
+  Input,
+  Label,
+  Toaster,
+  api,
+  call,
+} from "@lumen/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 
 import { safeRedirect, signIn } from "../auth";
 
-/** Sign in with a local account (task 2.4). Errors are shown here, in plain words. */
+// Why signing in with the company account failed (codes from the OIDC callback, task 4.1).
+const OIDC_ERRORS: Record<string, string> = {
+  oidc_denied: "Signing in was cancelled at your company's login page.",
+  oidc_disabled: "Signing in with a company account is switched off.",
+  oidc_unavailable:
+    "Your company's login service can't be reached. Try again later.",
+  oidc_email_missing:
+    "Your company account has no verified email address, so Lumen can't find your account. Ask your administrator.",
+  oidc_account_conflict:
+    "Your email address is already linked to another company login. Ask your administrator.",
+  oidc_account_inactive:
+    "Your Lumen account is suspended. Ask your administrator.",
+};
+const OIDC_FAILED = "Signing in with your company account failed. Try again.";
+
+/** Sign in with a local account (task 2.4) or the company account (task 4.1). Errors
+ * are shown here, in plain words. */
 export function LoginPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { redirect } = useSearch({ from: "/login" });
+  const { redirect, error: oidcError } = useSearch({ from: "/login" });
+  const options = useQuery({
+    queryKey: ["auth-options"],
+    queryFn: () => call(api.GET("/api/auth/options")),
+    retry: false,
+  });
+  const oidcStart = `/api/auth/oidc/start?${new URLSearchParams({
+    next: safeRedirect(redirect),
+  }).toString()}`;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    oidcError ? (OIDC_ERRORS[oidcError] ?? OIDC_FAILED) : null,
+  );
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent) {
@@ -74,6 +108,18 @@ export function LoginPage() {
         <Button type="submit" loading={busy}>
           {busy ? "Signing in…" : "Sign in"}
         </Button>
+        {options.data?.oidc_enabled && (
+          <>
+            <div className="flex items-center gap-3 text-small text-muted">
+              <span className="h-px flex-1 bg-border" />
+              or
+              <span className="h-px flex-1 bg-border" />
+            </div>
+            <Button asChild variant="secondary">
+              <a href={oidcStart}>Sign in with your company account</a>
+            </Button>
+          </>
+        )}
       </form>
       <Toaster />
     </main>

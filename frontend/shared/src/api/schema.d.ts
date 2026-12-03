@@ -101,6 +101,90 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/auth/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Options
+     * @description What the sign-in page offers besides email and password.
+     */
+    get: operations["options_api_auth_options_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/auth/oidc/start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Start
+     * @description Send the browser to the login provider.
+     */
+    get: operations["start_api_auth_oidc_start_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/auth/oidc/callback": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Callback
+     * @description Finish signing in: check everything, then start a session.
+     */
+    get: operations["callback_api_auth_oidc_callback_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/settings/oidc": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Oidc Settings
+     * @description The saved OIDC settings (the client secret is never shown).
+     */
+    get: operations["get_oidc_settings_api_admin_settings_oidc_get"];
+    /**
+     * Update Oidc Settings
+     * @description Save the OIDC settings; leave `client_secret` out to keep the saved one.
+     */
+    put: operations["update_oidc_settings_api_admin_settings_oidc_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/admin/sources": {
     parameters: {
       query?: never;
@@ -720,6 +804,11 @@ export interface components {
       /** Rerank Score */
       rerank_score: number | null;
     };
+    /** AuthOptions */
+    AuthOptions: {
+      /** Oidc Enabled */
+      oidc_enabled: boolean;
+    };
     /** Body_upload_files_api_admin_sources__source_id__upload_post */
     Body_upload_files_api_admin_sources__source_id__upload_post: {
       /**
@@ -1135,6 +1224,49 @@ export interface components {
       elapsed_ms: number;
       /** Output Size */
       output_size: number;
+    };
+    /**
+     * OidcSettingsIn
+     * @description What an admin saves. `client_secret`: a new secret, or None to keep the saved one.
+     */
+    OidcSettingsIn: {
+      /**
+       * Enabled
+       * @default false
+       */
+      enabled: boolean;
+      /**
+       * Issuer
+       * @default
+       */
+      issuer: string;
+      /**
+       * Client Id
+       * @default
+       */
+      client_id: string;
+      /** Client Secret */
+      client_secret?: string | null;
+      /**
+       * Group Claim
+       * @default groups
+       */
+      group_claim: string;
+    };
+    /** OidcSettingsOut */
+    OidcSettingsOut: {
+      /** Enabled */
+      enabled: boolean;
+      /** Issuer */
+      issuer: string;
+      /** Client Id */
+      client_id: string;
+      /** Group Claim */
+      group_claim: string;
+      /** Has Client Secret */
+      has_client_secret: boolean;
+      /** Redirect Uri */
+      redirect_uri: string;
     };
     /** PendingEmbedding */
     PendingEmbedding: {
@@ -1648,6 +1780,139 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SessionOut"];
+        };
+      };
+    };
+  };
+  options_api_auth_options_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthOptions"];
+        };
+      };
+    };
+  };
+  start_api_auth_oidc_start_get: {
+    parameters: {
+      query?: {
+        next?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      302: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  callback_api_auth_oidc_callback_get: {
+    parameters: {
+      query?: {
+        code?: string | null;
+        state?: string | null;
+        error?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      302: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_oidc_settings_api_admin_settings_oidc_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OidcSettingsOut"];
+        };
+      };
+    };
+  };
+  update_oidc_settings_api_admin_settings_oidc_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OidcSettingsIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OidcSettingsOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

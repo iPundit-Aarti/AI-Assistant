@@ -9,6 +9,7 @@ dependencies = [
     "alembic>=1.14",
     "argon2-cffi>=23.1",
     "asyncpg>=0.30",
+    "authlib>=1.6",
     "croniter>=5.0",
     "cryptography>=44",
     "docling[rapidocr]>=2.150",
