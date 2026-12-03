@@ -46,13 +46,14 @@ def choose_access(
     if access_mode == "source_permissions":
         # Missing or unreadable source permissions mean nobody, never everyone (§6.3).
         return sorted(set(source_access or ()))
-    rule = _best_rule(rules, path)
+    rule = best_rule(rules, path)
     if rule is not None:
         return sorted(set(rule.access))
     return sorted(set(default_access))
 
 
-def _best_rule(rules: Sequence[Rule], path: str | None) -> Rule | None:
+def best_rule(rules: Sequence[Rule], path: str | None) -> Rule | None:
+    """The rule with the longest `path_prefix` that the path starts with, if any."""
     matching = [rule for rule in rules if (path or "").startswith(rule.path_prefix)]
     return max(matching, key=lambda rule: len(rule.path_prefix)) if matching else None
 
@@ -71,7 +72,7 @@ def access_reason(
         return "set on this document"
     if access_mode == "source_permissions":
         return "source permissions"
-    rule = _best_rule(rules, path)
+    rule = best_rule(rules, path)
     if rule is not None:
         return f"rule {rule.path_prefix or '(whole source)'}"
     return "the source's default access"
@@ -79,22 +80,52 @@ def access_reason(
 
 async def explain_access(conn: asyncpg.Connection, document_id: uuid.UUID) -> str:
     """`access_reason` for a stored document."""
+    inputs = await load_decision_inputs(conn, document_id)
+    if inputs is None:
+        return "unknown"
+    return access_reason(
+        override=inputs.override,
+        access_mode=inputs.access_mode,
+        rules=inputs.rules,
+        default_access=inputs.default_access,
+        path=inputs.path,
+    )
+
+
+@dataclass(frozen=True)
+class DecisionInputs:
+    """What a stored document's access is decided from (the arguments of
+    `choose_access`, apart from source permissions), plus its stored access."""
+
+    override: list[str] | None
+    access_mode: str
+    rules: list[Rule]
+    default_access: list[str]
+    path: str | None
+    stored_access: list[str]
+
+
+async def load_decision_inputs(
+    conn: asyncpg.Connection, document_id: uuid.UUID
+) -> DecisionInputs | None:
+    """The inputs of the access decision for a stored document (None if it is missing)."""
     row = await conn.fetchrow(
         """
-        SELECT d.path, d.access_override, c.id AS connector_id, c.access_mode, c.default_access
+        SELECT d.path, d.access, d.access_override, c.id AS connector_id, c.access_mode,
+               c.default_access
         FROM documents d JOIN connectors c ON c.id = d.connector_id WHERE d.id = $1
         """,
         document_id,
     )
     if row is None:
-        return "unknown"
-    rules = await _rules(conn, row["connector_id"])
-    return access_reason(
-        override=row["access_override"],
+        return None
+    return DecisionInputs(
+        override=None if row["access_override"] is None else list(row["access_override"]),
         access_mode=row["access_mode"],
-        rules=rules,
-        default_access=row["default_access"],
+        rules=await _rules(conn, row["connector_id"]),
+        default_access=list(row["default_access"]),
         path=row["path"],
+        stored_access=list(row["access"]),
     )
 
 
@@ -109,26 +140,18 @@ async def _rules(conn: asyncpg.Connection, connector_id: uuid.UUID) -> list[Rule
 
 async def decide_access(conn: asyncpg.Connection, document_id: uuid.UUID) -> list[str]:
     """`choose_access` for a stored document, reading its connector and rules."""
-    row = await conn.fetchrow(
-        """
-        SELECT d.path, d.access_override, c.id AS connector_id, c.access_mode, c.default_access
-        FROM documents d JOIN connectors c ON c.id = d.connector_id
-        WHERE d.id = $1
-        """,
-        document_id,
-    )
-    if row is None:
+    inputs = await load_decision_inputs(conn, document_id)
+    if inputs is None:
         return []
-    rules = await _rules(conn, row["connector_id"])
-    if row["access_mode"] == "source_permissions" and row["access_override"] is None:
+    if inputs.access_mode == "source_permissions" and inputs.override is None:
         # Reading source permissions arrives with the permission sync (phase 7); until
         # then such documents are visible to nobody.
         log.warning("source_permissions_unavailable", document=str(document_id))
     return choose_access(
-        override=row["access_override"],
-        access_mode=row["access_mode"],
+        override=inputs.override,
+        access_mode=inputs.access_mode,
         source_access=None,
-        rules=rules,
-        default_access=row["default_access"],
-        path=row["path"],
+        rules=inputs.rules,
+        default_access=inputs.default_access,
+        path=inputs.path,
     )

@@ -18,7 +18,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { DOCUMENT_STATUS, documentQuery, principalLabel } from "../queries";
+import {
+  type AccessExplanation,
+  DOCUMENT_STATUS,
+  accessExplanationQuery,
+  documentQuery,
+  principalLabel,
+} from "../queries";
 
 interface Position {
   type: string;
@@ -318,6 +324,7 @@ export function DocumentPage() {
             Save access
           </Button>
         </form>
+        <WhyCanTheySeeIt documentId={documentId} />
       </section>
 
       <section
@@ -404,6 +411,105 @@ export function DocumentPage() {
           <p className="text-muted">No history recorded.</p>
         )}
       </section>
+    </div>
+  );
+}
+
+const STEP_NAMES: Record<AccessExplanation["steps"][number]["name"], string> = {
+  override: "Set on this document",
+  source_permissions: "The source's own permissions",
+  rule: "Folder rule",
+  default: "The source's default access",
+};
+
+function stepState(step: AccessExplanation["steps"][number]): string {
+  const who = (access: string[] | null) =>
+    access?.length ? access.map(principalLabel).join(", ") : "nobody";
+  if (step.used) return `Decides: ${who(step.access)}.`;
+  if (step.applies)
+    return `Would give ${who(step.access)}, but an earlier step decides.`;
+  if (step.name === "override") return "Not set.";
+  if (step.name === "source_permissions")
+    return "Not used: this source uses portal rules.";
+  if (step.name === "rule") return "No folder rule matches this document.";
+  return "Not used.";
+}
+
+/** "Why can these people see it?" (DESIGN §6.3, §17.3): the steps of the access
+ * decision in order, which one decided, and who each entry covers today. */
+function WhyCanTheySeeIt({ documentId }: { documentId: string }) {
+  const why = useQuery(accessExplanationQuery(documentId));
+  if (why.isPending) return <Skeleton className="h-24" />;
+  if (why.isError) {
+    return (
+      <p role="alert" className="text-danger-text">
+        The access explanation could not be loaded: {why.error.message}
+      </p>
+    );
+  }
+  const data = why.data;
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="font-semibold">Why can these people see it?</h3>
+      {data.update_pending && (
+        <StatusChip tone="working" className="self-start">
+          A rule changed: access is being updated
+        </StatusChip>
+      )}
+      {data.warning && (
+        <p role="status" className="text-warning-text">
+          {data.warning}
+        </p>
+      )}
+      <ol className="flex list-decimal flex-col gap-1 pl-5">
+        {data.steps.map((step) => (
+          <li
+            key={step.name}
+            className={step.used ? "font-medium" : "text-muted"}
+          >
+            {STEP_NAMES[step.name]}
+            {step.rule_prefix !== null && step.rule_prefix !== undefined
+              ? ` ${step.rule_prefix || "(whole source)"}`
+              : ""}
+            : {stepState(step)}
+          </li>
+        ))}
+      </ol>
+      <p className="text-small text-muted">
+        The first step that is set decides. People see the document if they have
+        any one of the entries below.
+      </p>
+      {data.principals.length > 0 && (
+        <Table aria-label="Who the access covers">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Access entry</TableHead>
+              <TableHead>Who that is</TableHead>
+              <TableHead>People now</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.principals.map((item) => (
+              <TableRow key={item.principal}>
+                <TableCell>{principalLabel(item.principal)}</TableCell>
+                <TableCell>
+                  {item.known ? item.name : `No such ${item.kind} in Lumen yet`}
+                  {item.through.length > 0 && (
+                    <div className="text-small text-muted">
+                      Also everyone in: {item.through.join(", ")}
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell>
+                  {item.kind === "public"
+                    ? `${item.people} and anonymous visitors`
+                    : item.people}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
     </div>
   );
 }

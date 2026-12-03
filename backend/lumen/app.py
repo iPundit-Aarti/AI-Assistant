@@ -12,10 +12,13 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 from lumen.api import (
+    admin_access,
     admin_connectors,
     admin_documents,
     admin_jobs,
+    admin_people,
     admin_review,
+    admin_roles,
     admin_settings,
     admin_sources,
     auth,
@@ -79,6 +82,9 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         admin_review,
         admin_jobs,
         admin_settings,
+        admin_people,
+        admin_roles,
+        admin_access,
     ):
         app.include_router(router.router)
 

@@ -1,6 +1,7 @@
 """Admin documents API (DESIGN §18 `/api/admin/documents…`, task 2.2): list with
-filters, detail with chunks, retry, exclude / include, access override. Every change is
-audited. Runs as `lumen_admin` behind `require_admin`."""
+filters, detail with chunks, retry, exclude / include, access override, and the
+**Why can these people see it?** explanation (task 4.4). Every change is audited. Runs as
+`lumen_admin` behind `require_admin`."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from lumen import audit
 from lumen.access.decide import explain_access
+from lumen.access.explain import explain_document
 from lumen.access.principals import parse_principals
 from lumen.api.deps import (
     Conflict,
@@ -112,6 +114,38 @@ class DocumentDetail(DocumentOut):
 
 class AccessOverride(BaseModel):
     access: list[str] | None  # None removes the override
+
+
+class AccessStepOut(BaseModel):
+    """One step of the access decision (DESIGN §6.3), in order."""
+
+    name: Literal["override", "source_permissions", "rule", "default"]
+    applies: bool
+    used: bool
+    access: list[str] | None
+    rule_prefix: str | None
+
+
+class CoveredPrincipalOut(BaseModel):
+    """Who one principal of the document's access covers today."""
+
+    principal: str
+    kind: Literal["everyone", "public", "role", "group", "source", "user", "unknown"]
+    name: str
+    known: bool
+    people: int  # active people
+    through: list[str]  # for a role: the groups it is granted to
+
+
+class AccessExplanationOut(BaseModel):
+    """Why these people can see the document."""
+
+    access: list[str]
+    decided_by: Literal["override", "source_permissions", "rule", "default"]
+    steps: list[AccessStepOut]
+    principals: list[CoveredPrincipalOut]
+    update_pending: bool
+    warning: str | None
 
 
 class AdminSearchIn(BaseModel):
@@ -308,6 +342,44 @@ async def get_document(
         chunks=[ChunkOut(**dict(chunk)) for chunk in chunks],
         review_preview=preview,
         history=history,
+    )
+
+
+@router.get("/{document_id}/access")
+async def explain_document_access(
+    document_id: uuid.UUID, _: Admin, conn: Conn
+) -> AccessExplanationOut:
+    """Why can these people see it? The decision's steps, which one decided, and who each
+    principal covers. `update_pending`: a rule changed and the worker is still applying it."""
+    explanation = await explain_document(conn, document_id)
+    if explanation is None:
+        raise NotFound("Document not found.")
+    return AccessExplanationOut(
+        access=list(explanation.access),
+        decided_by=explanation.decided_by,
+        steps=[
+            AccessStepOut(
+                name=step.name,
+                applies=step.applies,
+                used=step.used,
+                access=None if step.access is None else list(step.access),
+                rule_prefix=step.rule_prefix,
+            )
+            for step in explanation.steps
+        ],
+        principals=[
+            CoveredPrincipalOut(
+                principal=item.principal,
+                kind=item.kind,
+                name=item.name,
+                known=item.known,
+                people=item.people,
+                through=list(item.through),
+            )
+            for item in explanation.principals
+        ],
+        update_pending=explanation.update_pending,
+        warning=explanation.warning,
     )
 
 

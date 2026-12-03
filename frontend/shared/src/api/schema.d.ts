@@ -489,6 +489,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/documents/{document_id}/access": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Explain Document Access
+     * @description Why can these people see it? The decision's steps, which one decided, and who each
+     *     principal covers. `update_pending`: a rule changed and the worker is still applying it.
+     */
+    get: operations["explain_document_access_api_admin_documents__document_id__access_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/admin/documents/{document_id}/retry": {
     parameters: {
       query?: never;
@@ -757,14 +778,258 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/people/groups": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Groups
+     * @description Groups from the login provider and from sources, with member counts and the roles
+     *     granted to each (roles are listed under `/api/admin/roles`).
+     */
+    get: operations["list_groups_api_admin_people_groups_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/people/groups/{group_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Group
+     * @description One group with its members.
+     */
+    get: operations["get_group_api_admin_people_groups__group_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/people": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List People
+     * @description People, by name, with their direct roles and their login provider's groups.
+     */
+    get: operations["list_people_api_admin_people_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/people/{user_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Person
+     * @description One person: memberships, roles held through groups, and their principals now.
+     */
+    get: operations["get_person_api_admin_people__user_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/roles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Roles
+     * @description Every role, by name.
+     */
+    get: operations["list_roles_api_admin_roles_get"];
+    put?: never;
+    /**
+     * Create Role
+     * @description Add a role. Its key can't be changed later (documents' access names it).
+     */
+    post: operations["create_role_api_admin_roles_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/roles/{role_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Role
+     * @description One role with its direct members and the groups it is granted to.
+     */
+    get: operations["get_role_api_admin_roles__role_id__get"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete Role
+     * @description Remove a role with its memberships and grants. Documents whose access names the
+     *     role keep the principal; nobody holds it any more, unless a role with the same key
+     *     is created again.
+     */
+    delete: operations["delete_role_api_admin_roles__role_id__delete"];
+    options?: never;
+    head?: never;
+    /**
+     * Update Role
+     * @description Rename a role (its key stays).
+     */
+    patch: operations["update_role_api_admin_roles__role_id__patch"];
+    trace?: never;
+  };
+  "/api/admin/roles/{role_id}/members/{user_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Add Member
+     * @description Give a person the role directly.
+     */
+    put: operations["add_member_api_admin_roles__role_id__members__user_id__put"];
+    post?: never;
+    /**
+     * Remove Member
+     * @description Take the role away from a person (a role through one of their groups stays).
+     */
+    delete: operations["remove_member_api_admin_roles__role_id__members__user_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/roles/{role_id}/grants/{group_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Add Grant
+     * @description Everyone in the group gets the role.
+     */
+    put: operations["add_grant_api_admin_roles__role_id__grants__group_id__put"];
+    post?: never;
+    /**
+     * Remove Grant
+     * @description The group's members no longer get the role through it.
+     */
+    delete: operations["remove_grant_api_admin_roles__role_id__grants__group_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/access/view-as": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * View As
+     * @description What `user_id` would find for `question`, and which of their principals let them
+     *     see each result. Their principals are read now (not from the 60 s cache).
+     */
+    post: operations["view_as_api_admin_access_view_as_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /**
+     * AccessExplanationOut
+     * @description Why these people can see the document.
+     */
+    AccessExplanationOut: {
+      /** Access */
+      access: string[];
+      /**
+       * Decided By
+       * @enum {string}
+       */
+      decided_by: "override" | "source_permissions" | "rule" | "default";
+      /** Steps */
+      steps: components["schemas"]["AccessStepOut"][];
+      /** Principals */
+      principals: components["schemas"]["CoveredPrincipalOut"][];
+      /** Update Pending */
+      update_pending: boolean;
+      /** Warning */
+      warning: string | null;
+    };
     /** AccessOverride */
     AccessOverride: {
       /** Access */
       access: string[] | null;
+    };
+    /**
+     * AccessStepOut
+     * @description One step of the access decision (DESIGN §6.3), in order.
+     */
+    AccessStepOut: {
+      /**
+       * Name
+       * @enum {string}
+       */
+      name: "override" | "source_permissions" | "rule" | "default";
+      /** Applies */
+      applies: boolean;
+      /** Used */
+      used: boolean;
+      /** Access */
+      access: string[] | null;
+      /** Rule Prefix */
+      rule_prefix: string | null;
     };
     /** AdminSearchIn */
     AdminSearchIn: {
@@ -884,6 +1149,34 @@ export interface components {
       secrets_schema: {
         [key: string]: unknown;
       };
+    };
+    /**
+     * CoveredPrincipalOut
+     * @description Who one principal of the document's access covers today.
+     */
+    CoveredPrincipalOut: {
+      /** Principal */
+      principal: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind:
+        | "everyone"
+        | "public"
+        | "role"
+        | "group"
+        | "source"
+        | "user"
+        | "unknown";
+      /** Name */
+      name: string;
+      /** Known */
+      known: boolean;
+      /** People */
+      people: number;
+      /** Through */
+      through: string[];
     };
     /** Decision */
     Decision: {
@@ -1083,6 +1376,54 @@ export interface components {
       /** Children */
       children: components["schemas"]["FolderNode"][];
     };
+    /** GroupDetail */
+    GroupDetail: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "group" | "source";
+      /** Key */
+      key: string;
+      /** Display Name */
+      display_name: string;
+      /** Managed By */
+      managed_by: string;
+      /** Members */
+      members: number;
+      /** Roles */
+      roles: string[];
+      /** Member List */
+      member_list: components["schemas"]["PersonRef"][];
+    };
+    /** GroupOut */
+    GroupOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "group" | "source";
+      /** Key */
+      key: string;
+      /** Display Name */
+      display_name: string;
+      /** Managed By */
+      managed_by: string;
+      /** Members */
+      members: number;
+      /** Roles */
+      roles: string[];
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -1218,6 +1559,25 @@ export interface components {
       /** Password */
       password: string;
     };
+    /** MembershipOut */
+    MembershipOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "role" | "group" | "source";
+      /** Key */
+      key: string;
+      /** Display Name */
+      display_name: string;
+      /** Managed By */
+      managed_by: string;
+    };
     /** ModelTestOut */
     ModelTestOut: {
       /** Elapsed Ms */
@@ -1276,6 +1636,89 @@ export interface components {
       embedding_model: string;
       /** Query Instruction */
       query_instruction: string;
+    };
+    /** PersonDetail */
+    PersonDetail: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Email */
+      email: string;
+      /** Display Name */
+      display_name: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "suspended" | "deleted";
+      /** Is Admin */
+      is_admin: boolean;
+      /** Last Login At */
+      last_login_at: string | null;
+      /** Roles */
+      roles: string[];
+      /** Groups */
+      groups: string[];
+      /** Memberships */
+      memberships: components["schemas"]["MembershipOut"][];
+      /** Roles Through Groups */
+      roles_through_groups: components["schemas"]["RoleThroughGroup"][];
+      /** Principals */
+      principals: string[];
+    };
+    /** PersonList */
+    PersonList: {
+      /** Items */
+      items: components["schemas"]["PersonOut"][];
+      /** Total */
+      total: number;
+    };
+    /** PersonOut */
+    PersonOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Email */
+      email: string;
+      /** Display Name */
+      display_name: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "suspended" | "deleted";
+      /** Is Admin */
+      is_admin: boolean;
+      /** Last Login At */
+      last_login_at: string | null;
+      /** Roles */
+      roles: string[];
+      /** Groups */
+      groups: string[];
+    };
+    /**
+     * PersonRef
+     * @description A person, briefly.
+     */
+    PersonRef: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Email */
+      email: string;
+      /** Display Name */
+      display_name: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "suspended" | "deleted";
     };
     /**
      * PiiPattern
@@ -1363,6 +1806,91 @@ export interface components {
       text: string;
       /** Truncated */
       truncated: boolean;
+    };
+    /** RoleDetail */
+    RoleDetail: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Key */
+      key: string;
+      /** Display Name */
+      display_name: string;
+      /** Managed By */
+      managed_by: string;
+      /** Members */
+      members: number;
+      /** People */
+      people: number;
+      /** Granted To */
+      granted_to: components["schemas"]["RoleGroupRef"][];
+      /** Member List */
+      member_list: components["schemas"]["PersonRef"][];
+    };
+    /**
+     * RoleGroupRef
+     * @description A group a role is granted to.
+     */
+    RoleGroupRef: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Kind */
+      kind: string;
+      /** Key */
+      key: string;
+      /** Display Name */
+      display_name: string;
+    };
+    /** RoleIn */
+    RoleIn: {
+      /** Key */
+      key: string;
+      /** Display Name */
+      display_name: string;
+    };
+    /** RoleOut */
+    RoleOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Key */
+      key: string;
+      /** Display Name */
+      display_name: string;
+      /** Managed By */
+      managed_by: string;
+      /** Members */
+      members: number;
+      /** People */
+      people: number;
+      /** Granted To */
+      granted_to: components["schemas"]["RoleGroupRef"][];
+    };
+    /**
+     * RoleThroughGroup
+     * @description A role the person holds because one of their groups was granted it.
+     */
+    RoleThroughGroup: {
+      /** Role Key */
+      role_key: string;
+      /** Role Name */
+      role_name: string;
+      /** Group Key */
+      group_key: string;
+      /** Group Name */
+      group_name: string;
+    };
+    /** RoleUpdate */
+    RoleUpdate: {
+      /** Display Name */
+      display_name: string;
     };
     /** RuleIn */
     RuleIn: {
@@ -1654,6 +2182,57 @@ export interface components {
       input?: unknown;
       /** Context */
       ctx?: Record<string, never>;
+    };
+    /** ViewAsIn */
+    ViewAsIn: {
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string;
+      /** Question */
+      question: string;
+    };
+    /** ViewAsOut */
+    ViewAsOut: {
+      user: components["schemas"]["PersonRef"];
+      /** Principals */
+      principals: string[];
+      /** Results */
+      results: components["schemas"]["ViewAsResult"][];
+    };
+    /** ViewAsResult */
+    ViewAsResult: {
+      /**
+       * Chunk Id
+       * Format: uuid
+       */
+      chunk_id: string;
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /** Title */
+      title: string;
+      /** External Id */
+      external_id: string;
+      /** Heading */
+      heading: string | null;
+      /** Page */
+      page: number | null;
+      /** Text */
+      text: string;
+      /** Access */
+      access: string[];
+      /** Granted By */
+      granted_by: string[];
+      /** Access From */
+      access_from: string;
+      /** Score */
+      score: number;
+      /** Rerank Score */
+      rerank_score: number | null;
     };
   };
   responses: never;
@@ -2526,6 +3105,37 @@ export interface operations {
       };
     };
   };
+  explain_document_access_api_admin_documents__document_id__access_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccessExplanationOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   retry_api_admin_documents__document_id__retry_post: {
     parameters: {
       query?: never;
@@ -2953,6 +3563,438 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ReembedQueued"];
+        };
+      };
+    };
+  };
+  list_groups_api_admin_people_groups_get: {
+    parameters: {
+      query?: {
+        kind?: ("group" | "source") | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GroupOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_group_api_admin_people_groups__group_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        group_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GroupDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_people_api_admin_people_get: {
+    parameters: {
+      query?: {
+        /** @description Part of a name or email. */
+        q?: string | null;
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonList"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_person_api_admin_people__user_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_roles_api_admin_roles_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoleOut"][];
+        };
+      };
+    };
+  };
+  create_role_api_admin_roles_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RoleIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoleDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_role_api_admin_roles__role_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        role_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoleDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_role_api_admin_roles__role_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        role_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_role_api_admin_roles__role_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        role_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RoleUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoleDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_member_api_admin_roles__role_id__members__user_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        role_id: string;
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoleDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_member_api_admin_roles__role_id__members__user_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        role_id: string;
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_grant_api_admin_roles__role_id__grants__group_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        role_id: string;
+        group_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RoleDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_grant_api_admin_roles__role_id__grants__group_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        role_id: string;
+        group_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  view_as_api_admin_access_view_as_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ViewAsIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ViewAsOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };
