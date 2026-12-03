@@ -14,7 +14,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote_plus, urlsplit
 
 import asyncpg
 import httpx
@@ -89,8 +89,7 @@ class FakeIdp:
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier).digest()).rstrip(b"=")
         if challenge.decode() != entry["challenge"]:
             return httpx.Response(400, json={"error": "invalid_grant"})
-        basic = base64.b64encode(f"{CLIENT_ID}:{CLIENT_SECRET}".encode()).decode()
-        if request.headers.get("authorization") != f"Basic {basic}":
+        if self.client_credentials(request) != (CLIENT_ID, CLIENT_SECRET):
             return httpx.Response(401, json={"error": "invalid_client"})
         return httpx.Response(
             200,
@@ -101,6 +100,15 @@ class FakeIdp:
                 "id_token": self.id_token(entry["claims"]),
             },
         )
+
+    @staticmethod
+    def client_credentials(request: httpx.Request) -> tuple[str, str] | None:
+        """client_secret_basic as RFC 6749 §2.3.1: both parts are form-encoded, then Basic."""
+        header = request.headers.get("authorization", "")
+        if not header.startswith("Basic "):
+            return None
+        client_id, _, secret = base64.b64decode(header[6:]).decode().partition(":")
+        return unquote_plus(client_id), unquote_plus(secret)
 
     def routes(self, router: respx.MockRouter) -> None:
         router.get(f"{ISSUER}/.well-known/openid-configuration").respond(
@@ -344,8 +352,8 @@ def test_a_wrong_state_or_a_replayed_code_is_refused(oidc: dict[str, Any], idp: 
     assert idp.token_requests == []  # refused before the code was used
     assert client.get("/api/me").status_code == 401
     # Without the browser's flow cookie (another browser), the callback is refused too.
-    fresh = TestClient(client.app, base_url="http://127.0.0.1:8600")
-    response = fresh.get(
+    client.cookies.clear()
+    response = client.get(
         "/api/auth/oidc/callback", params={"code": code, "state": "x"}, follow_redirects=False
     )
     assert response.headers["location"] == "/login?error=oidc_failed"
