@@ -18,6 +18,7 @@ dependencies = [
     "huggingface-hub>=0.26",
     "keyring>=25.5",
     "litellm>=1.60",
+    "msal>=1.39.0",
     "openpyxl>=3.1",
     "oracledb>=26.2.0",
     "pgvector>=0.3.6",
@@ -104,6 +105,15 @@ strict = true
 packages = ["lumen"]
 
 [[tool.mypy.overrides]]
-# pypdfium2, asyncpg and croniter ship no type information.
-module = ["pypdfium2", "pypdfium2.*", "asyncpg", "asyncpg.*", "croniter", "croniter.*"]
+# pypdfium2, asyncpg, croniter and msal ship no type information.
+module = [
+    "pypdfium2",
+    "pypdfium2.*",
+    "asyncpg",
+    "asyncpg.*",
+    "croniter",
+    "croniter.*",
+    "msal",
+    "msal.*",
+]
 ignore_missing_imports = true
