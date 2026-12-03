@@ -106,7 +106,7 @@ strict = true
 packages = ["lumen"]
 
 [[tool.mypy.overrides]]
-# pypdfium2, asyncpg, croniter and msal ship no type information.
+# pypdfium2, asyncpg, croniter, msal and authlib ship no type information.
 module = [
     "pypdfium2",
     "pypdfium2.*",
@@ -116,5 +116,7 @@ module = [
     "croniter.*",
     "msal",
     "msal.*",
+    "authlib",
+    "authlib.*",
 ]
 ignore_missing_imports = true

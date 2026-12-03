@@ -350,7 +350,7 @@ async def finish(
             response = await client.post(
                 metadata["token_endpoint"],
                 data=form,
-                auth=auth,
+                auth=auth if auth is not None else httpx.USE_CLIENT_DEFAULT,
                 headers={"Accept": "application/json"},
             )
             response.raise_for_status()

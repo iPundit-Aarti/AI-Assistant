@@ -314,7 +314,7 @@ class GroupMember(Base):
 
 
 class RoleGrant(Base):
-    """"Everyone in group X has role Y"."""
+    """ "Everyone in group X has role Y"."""
 
     __tablename__ = "role_grants"
 
