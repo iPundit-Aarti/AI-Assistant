@@ -52,6 +52,7 @@ BUILTIN_MODULES: tuple[str, ...] = (
     "lumen.connectors.website",
     "lumen.connectors.sql_database",
     "lumen.connectors.confluence",
+    "lumen.connectors.jira",
 )
 
 log = structlog.get_logger(__name__)
