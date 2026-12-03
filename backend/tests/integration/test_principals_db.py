@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
-from typing import TypeVar
 
 import asyncpg
 import pytest
@@ -19,10 +18,9 @@ from lumen.db.migrate import migrate
 from lumen.ids import uuid7
 
 CONNECTOR = "0190a000-0000-7000-8000-0000000000c1"
-T = TypeVar("T")
 
 
-def run(dsn: str, work: Callable[[asyncpg.Connection], Awaitable[T]]) -> T:
+def run[T](dsn: str, work: Callable[[asyncpg.Connection], Awaitable[T]]) -> T:
     async def go() -> T:
         conn = await asyncpg.connect(dsn)
         try:
@@ -61,9 +59,7 @@ async def add_group(conn: asyncpg.Connection, kind: str, key: str) -> uuid.UUID:
 def test_principals_come_from_memberships_and_grants(dsn: str) -> None:
     async def work(conn: asyncpg.Connection) -> tuple[uuid.UUID, frozenset[str]]:
         user_id = uuid7()
-        await conn.execute(
-            "INSERT INTO users (id, email) VALUES ($1, 'ana@example.com')", user_id
-        )
+        await conn.execute("INSERT INTO users (id, email) VALUES ($1, 'ana@example.com')", user_id)
         finance = await add_group(conn, "role", "finance")
         eng = await add_group(conn, "group", "eng")
         hr = await add_group(conn, "source", f"{CONNECTOR}:hr-team")

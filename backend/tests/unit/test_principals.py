@@ -47,9 +47,7 @@ def test_a_grant_to_a_group_the_user_is_not_in_gives_nothing() -> None:
 
 def test_check_source_group() -> None:
     memberships = [Membership(HR_TEAM, "source", f"{CONNECTOR}:hr-team")]
-    assert principals_of(USER, "active", memberships, []) == BASE | {
-        f"src:{CONNECTOR}:hr-team"
-    }
+    assert principals_of(USER, "active", memberships, []) == BASE | {f"src:{CONNECTOR}:hr-team"}
 
 
 @pytest.mark.parametrize("status", ["suspended", "deleted", None])

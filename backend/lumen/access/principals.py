@@ -81,7 +81,7 @@ class Membership:
 
 @dataclass(frozen=True)
 class Grant:
-    """"Everyone in group `group_id` has role `role_key`"."""
+    """ "Everyone in group `group_id` has role `role_key`"."""
 
     group_id: uuid.UUID
     role_key: str
