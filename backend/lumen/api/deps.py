@@ -1,5 +1,6 @@
-"""Request dependencies: a database connection, who is signed in, admin-only routes and
-the CSRF check (DESIGN §19.1). Security critical.
+"""Request dependencies: a database connection, who is signed in, their principals
+(`current_context`, DESIGN §6.2), admin-only routes and the CSRF check (DESIGN §19.1).
+Security critical.
 
 Routes that change something use `require_user` or `require_admin`: both refuse a
 request whose `X-CSRF-Token` header doesn't match the session (GET, HEAD and OPTIONS
@@ -8,21 +9,26 @@ change nothing and need no header).
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Annotated
 
 import asyncpg
 from fastapi import Depends, Request
 
+from lumen.access.principals import ANONYMOUS, principals_for
 from lumen.auth.sessions import COOKIE, CSRF_HEADER, SignedIn, csrf_matches, load_session
 from lumen.config import Settings
 from lumen.errors import LumenError
 
 __all__ = [
+    "AccessContext",
     "Conflict",
     "NotFound",
     "SignedIn",
     "admin_connection",
+    "current_context",
     "db_connection",
     "require_admin",
     "require_user",
@@ -106,3 +112,23 @@ async def require_admin(user: Annotated[SignedIn, Depends(require_user)]) -> Sig
     if not user.is_admin:
         raise AdminOnly("Only administrators can do this.")
     return user
+
+
+@dataclass(frozen=True)
+class AccessContext:
+    """Who is asking, for reading documents and chunks: pass `principals` and `user_id`
+    to `user_session(...)`. Anonymous: no user id, principals `{public}`."""
+
+    user_id: uuid.UUID | None
+    principals: frozenset[str]
+
+
+async def current_context(
+    conn: Annotated[asyncpg.Connection, Depends(db_connection)],
+    user: Annotated[SignedIn | None, Depends(current_user)],
+) -> AccessContext:
+    """The person's principals for this request (cached 60 s; empty if suspended or
+    deleted, `{public}` if nobody is signed in)."""
+    if user is None:
+        return AccessContext(user_id=None, principals=ANONYMOUS)
+    return AccessContext(user_id=user.id, principals=await principals_for(conn, user.id))
