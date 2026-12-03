@@ -24,10 +24,10 @@ from urllib.parse import urlsplit, urlunsplit
 import asyncpg
 
 from lumen.access.filters import visible_chunks
-from lumen.access.session import user_session
 from lumen.config import Settings
 from lumen.db import setup
 from lumen.db.migrate import migrate
+from lumen.db.session import user_session
 from lumen.ids import uuid7
 from lumen.plugins.extractors.plain import PlainExtractor
 from lumen.plugins.registry import load_plugins, make_chunker, make_reranker, start_embedder
