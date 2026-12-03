@@ -42,8 +42,12 @@ const indexRoute = createRoute({
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login",
-  validateSearch: (search: Record<string, unknown>): { redirect?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { redirect?: string; error?: string } => ({
     redirect: typeof search.redirect === "string" ? search.redirect : undefined,
+    // Set by the OIDC callback when signing in with the company account failed.
+    error: typeof search.error === "string" ? search.error : undefined,
   }),
   component: LoginPage,
 });

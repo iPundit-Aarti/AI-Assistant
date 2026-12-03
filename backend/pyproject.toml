@@ -9,6 +9,7 @@ dependencies = [
     "alembic>=1.14",
     "argon2-cffi>=23.1",
     "asyncpg>=0.30",
+    "authlib>=1.6",
     "croniter>=5.0",
     "cryptography>=44",
     "docling[rapidocr]>=2.150",
@@ -105,7 +106,7 @@ strict = true
 packages = ["lumen"]
 
 [[tool.mypy.overrides]]
-# pypdfium2, asyncpg, croniter and msal ship no type information.
+# pypdfium2, asyncpg, croniter, msal and authlib ship no type information.
 module = [
     "pypdfium2",
     "pypdfium2.*",
@@ -115,5 +116,7 @@ module = [
     "croniter.*",
     "msal",
     "msal.*",
+    "authlib",
+    "authlib.*",
 ]
 ignore_missing_imports = true

@@ -1,6 +1,7 @@
 """SQLAlchemy models for the core schema (task 1.1).
 
-Tables from DESIGN §5.1 (users, settings), §5.2 (connectors, access_rules, documents,
+Tables from DESIGN §5.1 (users, settings, sessions, groups, group_members, role_grants,
+source_identities), §5.2 (connectors, access_rules, documents,
 chunks), §7 (jobs, schedules) and §5.5 (audit_log). Other tables come with the phases
 that need them. The migration in `backend/migrations/` creates exactly this schema.
 IDs are UUIDv7 made by the application (AGENTS.md); times are UTC with time zone.
@@ -279,3 +280,60 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(Text, nullable=False)
     target: Mapped[str | None] = mapped_column(Text)
     details: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))
+
+
+# --- §5.1 Groups, roles and source identities (task 4.1) ----------------------------------
+
+
+class Group(Base):
+    """A role (set in the portal), a group (from the login provider) or a source group."""
+
+    __tablename__ = "groups"
+    __table_args__ = (
+        CheckConstraint("kind IN ('role','group','source')", name="groups_kind_check"),
+        UniqueConstraint("kind", "key"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    key: Mapped[str] = mapped_column(Text, nullable=False)  # 'finance', 'eng', 'confluence:...'
+    display_name: Mapped[str] = mapped_column(Text, nullable=False)
+    managed_by: Mapped[str] = mapped_column(Text, nullable=False)  # portal | idp | connector:<id>
+
+
+class GroupMember(Base):
+    __tablename__ = "group_members"
+    __table_args__ = (Index("group_members_user", "user_id"),)
+
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class RoleGrant(Base):
+    """ "Everyone in group X has role Y"."""
+
+    __tablename__ = "role_grants"
+
+    role_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True
+    )
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class SourceIdentity(Base):
+    """A person's account in a source system, matched to a Lumen user by email."""
+
+    __tablename__ = "source_identities"
+
+    connector_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    external_user_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    email: Mapped[str | None] = mapped_column(CITEXT)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )  # NULL = not matched yet

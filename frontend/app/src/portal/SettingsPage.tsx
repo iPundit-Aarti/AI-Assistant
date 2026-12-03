@@ -11,6 +11,7 @@ import type { Schema } from "@lumen/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { OidcSettingsSection } from "./OidcSettings";
 import { searchIngestSettingsQuery } from "./queries";
 
 type Settings = Schema<"SettingsOut">;
@@ -177,7 +178,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <PageHeader
         title="Search and ingestion settings"
-        description="Choose the models and document-processing rules used by Lumen."
+        description="Choose the models, document-processing rules and sign-in options used by Lumen."
       />
       <form className="flex flex-col gap-8" onSubmit={saveSettings}>
         <section className="flex flex-col gap-5 rounded-card border border-border bg-surface-raised p-6">
@@ -414,6 +415,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
           </Button>
         </div>
       </form>
+      <OidcSettingsSection />
     </div>
   );
 }

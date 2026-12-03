@@ -196,3 +196,10 @@ export function principalLabel(principal: string): string {
   };
   return kind && words[kind] ? `${words[kind]} ${rest.join(":")}` : principal;
 }
+
+export type OidcSettings = Schema<"OidcSettingsOut">;
+
+export const oidcSettingsQuery = queryOptions({
+  queryKey: ["settings", "oidc"],
+  queryFn: () => call(api.GET("/api/admin/settings/oidc")),
+});
