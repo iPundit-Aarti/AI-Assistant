@@ -188,14 +188,114 @@ export const DOCUMENT_STATUS: Record<
 /** Principals in plain words ("role:finance" -> "Role finance"); unknown kinds as they are. */
 export function principalLabel(principal: string): string {
   if (principal === "everyone") return "Everyone";
+  if (principal === "public") return "Everyone, also anonymous visitors";
   const [kind, ...rest] = principal.split(":");
   const words: Record<string, string> = {
     role: "Role",
     group: "Group",
+    src: "Source group",
     user: "Person",
   };
   return kind && words[kind] ? `${words[kind]} ${rest.join(":")}` : principal;
 }
+
+// --- People & roles (task 4.4) ------------------------------------------------------
+
+export type Person = Schema<"PersonOut">;
+export type PersonDetail = Schema<"PersonDetail">;
+export type Group = Schema<"GroupOut">;
+export type Role = Schema<"RoleOut">;
+export type RoleDetail = Schema<"RoleDetail">;
+export type ViewAs = Schema<"ViewAsOut">;
+export type AccessExplanation = Schema<"AccessExplanationOut">;
+
+export const peopleQuery = (q: string) =>
+  queryOptions({
+    queryKey: ["people", { q }],
+    queryFn: () =>
+      call(
+        api.GET("/api/admin/people", {
+          params: { query: { q: q.trim() || undefined, limit: 500 } },
+        }),
+      ),
+  });
+
+export const personQuery = (userId: string) =>
+  queryOptions({
+    queryKey: ["people", userId],
+    queryFn: () =>
+      call(
+        api.GET("/api/admin/people/{user_id}", {
+          params: { path: { user_id: userId } },
+        }),
+      ),
+  });
+
+export const groupsQuery = queryOptions({
+  queryKey: ["groups"],
+  queryFn: () => call(api.GET("/api/admin/people/groups")),
+});
+
+export const groupQuery = (groupId: string) =>
+  queryOptions({
+    queryKey: ["groups", groupId],
+    queryFn: () =>
+      call(
+        api.GET("/api/admin/people/groups/{group_id}", {
+          params: { path: { group_id: groupId } },
+        }),
+      ),
+  });
+
+export const rolesQuery = queryOptions({
+  queryKey: ["roles"],
+  queryFn: () => call(api.GET("/api/admin/roles")),
+});
+
+export const roleQuery = (roleId: string) =>
+  queryOptions({
+    queryKey: ["roles", roleId],
+    queryFn: () =>
+      call(
+        api.GET("/api/admin/roles/{role_id}", {
+          params: { path: { role_id: roleId } },
+        }),
+      ),
+  });
+
+export const accessExplanationQuery = (documentId: string) =>
+  queryOptions({
+    queryKey: ["documents", documentId, "access"],
+    queryFn: () =>
+      call(
+        api.GET("/api/admin/documents/{document_id}/access", {
+          params: { path: { document_id: documentId } },
+        }),
+      ),
+    // While the worker applies a rule change, check again until it is done.
+    refetchInterval: (query) =>
+      query.state.data?.update_pending ? REFRESH_MS : false,
+  });
+
+/** A person's name for lists: "Asha Rao (asha@example.com)", or the email alone. */
+export function personLabel(person: {
+  email: string;
+  display_name?: string | null;
+}): string {
+  return person.display_name
+    ? `${person.display_name} (${person.email})`
+    : person.email;
+}
+
+/** Account status words and tones (DESIGN §17.1: words, never colour alone). */
+export const PERSON_STATUS: Record<
+  string,
+  { label: string; tone: "neutral" | "success" | "warning" }
+> = {
+  active: { label: "Active", tone: "success" },
+  suspended: { label: "Suspended", tone: "warning" },
+  deleted: { label: "Deleted", tone: "neutral" },
+};
 
 export type OidcSettings = Schema<"OidcSettingsOut">;
 

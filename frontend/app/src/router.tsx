@@ -23,6 +23,7 @@ import { SourcesPage } from "./portal/sources/SourcesPage";
 import { DocumentsPage } from "./portal/documents/DocumentsPage";
 import { DocumentPage } from "./portal/documents/DocumentPage";
 import { ReviewPage } from "./portal/review/ReviewPage";
+import { PeoplePage, validatePeopleSearch } from "./portal/people/PeoplePage";
 import { SettingsPage } from "./portal/SettingsPage";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -107,6 +108,13 @@ const reviewRoute = createRoute({
   component: ReviewPage,
 });
 
+const peopleRoute = createRoute({
+  getParentRoute: () => portalRoute,
+  path: "/people",
+  validateSearch: validatePeopleSearch,
+  component: PeoplePage,
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => portalRoute,
   path: "/settings",
@@ -140,6 +148,7 @@ const routeTree = rootRoute.addChildren([
     documentsRoute,
     documentRoute,
     reviewRoute,
+    peopleRoute,
     settingsRoute,
     portalNotFoundRoute,
   ]),

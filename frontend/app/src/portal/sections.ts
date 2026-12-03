@@ -42,8 +42,8 @@ export const SECTIONS: Section[] = [
     label: "People & roles",
     to: "/portal/people",
     icon: Users,
-    available: false,
-  },
+    available: true,
+  }, // task 4.4
   {
     label: "Personal data sets",
     to: "/portal/datasets",
