@@ -19,6 +19,7 @@ CHECK_NAMES = [
     "Config file",
     "Postgres",
     "pgvector",
+    "Row-level security",
     "Key store",
     "Disk space",
     "Embedding model",
@@ -92,3 +93,23 @@ def test_after_init_the_local_checks_pass(lumen_home: Path, no_database: None) -
     assert checks["Python"].status == "ok"
     assert checks["Ollama"].status == "skip"  # optional
     assert checks["Embedding model"].status == "warn"  # --skip-models
+
+
+def test_rls_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Task 4.3: the worker and admin logins must bypass row-level security."""
+    up = DatabaseStatus(True, "16.4", "0.8.0", None)
+    down = DatabaseStatus(False, None, None, "refused")
+    answers: dict[str, list[str] | None] = {"now": []}
+
+    async def fake(settings: Settings) -> list[str] | None:
+        return answers["now"]
+
+    monkeypatch.setattr(doctor, "logins_without_rls_bypass", fake)
+    assert doctor.rls_check(Settings(), down).status == "skip"
+    assert doctor.rls_check(Settings(), up).status == "ok"
+    answers["now"] = ["worker_url"]
+    check = doctor.rls_check(Settings(), up)
+    assert check.status == "fail" and "worker_url" in check.detail
+    assert "--admin-url" in check.fix and "BYPASSRLS" in check.fix
+    answers["now"] = None
+    assert doctor.rls_check(Settings(), up).status == "warn"

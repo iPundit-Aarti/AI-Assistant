@@ -207,6 +207,24 @@ def migrate(
         typer.echo(f"lumen migrate: {redact_text(f'{type(error).__name__}: {error}')}", err=True)
         raise typer.Exit(1) from None
     typer.echo(f"Database is at {'revision ' + target if down else 'the newest revision'}.")
+    if down is None:
+        _warn_about_rls_bypass(ctx.obj)
+
+
+def _warn_about_rls_bypass(settings: Settings) -> None:
+    """Row-level security (task 4.3) needs worker and admin logins that bypass it."""
+    import asyncio  # noqa: PLC0415
+
+    from lumen.db.health import logins_without_rls_bypass  # noqa: PLC0415
+    from lumen.doctor import RLS_FIX  # noqa: PLC0415
+
+    problems = asyncio.run(logins_without_rls_bypass(settings))
+    if problems:
+        typer.echo(
+            f"Warning: {' and '.join(problems)} can't bypass row-level security, so "
+            f"background jobs or admin screens will see no documents. {RLS_FIX}",
+            err=True,
+        )
 
 
 @app.command()

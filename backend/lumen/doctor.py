@@ -1,8 +1,9 @@
 """`lumen doctor`: check the installation and say how to fix each problem (DESIGN §21.1).
 
-Checks: Python, the config file, Postgres and pgvector (ADR 0001: 0.8 or later), the
-key store, disk space, the downloaded models, the spaCy model, the plugins chosen in
-the settings, Ollama (optional) and the AI model providers.
+Checks: Python, the config file, Postgres and pgvector (ADR 0001: 0.8 or later), that
+the worker and admin logins can bypass row-level security (task 4.3), the key store,
+disk space, the downloaded models, the spaCy model, the plugins chosen in the settings,
+Ollama (optional) and the AI model providers.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from typing import Literal
 
 from lumen.config import Settings
 from lumen.crypto.secrets import MASTER_KEY, read_secret
-from lumen.db.health import DatabaseStatus, database_status
+from lumen.db.health import DatabaseStatus, database_status, logins_without_rls_bypass
 from lumen.plugins.registry import (
     PluginError,
     describe_plugins,
@@ -81,6 +82,33 @@ def database_checks(status: DatabaseStatus) -> list[Check]:
             "package), then run `CREATE EXTENSION vector;`."
         )
     return [postgres, Check("pgvector", "fail", detail, fix)]
+
+
+RLS_FIX = (
+    "Give each job its own role: `lumen init --force --admin-url postgresql://...` creates "
+    "lumen_app, lumen_worker (BYPASSRLS) and lumen_admin (BYPASSRLS). Or give the login "
+    "named above BYPASSRLS."
+)
+
+
+def rls_check(settings: Settings, status: DatabaseStatus) -> Check:
+    """Row-level security (DESIGN §6.4): lumen_app is filtered, so the worker and admin
+    logins must bypass it, or ingestion fails and admin screens show nothing."""
+    name = "Row-level security"
+    if not status.reachable:
+        return Check(name, "skip", "Postgres is not reachable")
+    problems = asyncio.run(logins_without_rls_bypass(settings))
+    if problems is None:
+        return Check(
+            name,
+            "warn",
+            "could not sign in as the worker or admin login to check",
+            "Check `database.worker_url` and `database.admin_url` in the config.",
+        )
+    if problems:
+        detail = f"{' and '.join(problems)} can't bypass row-level security"
+        return Check(name, "fail", detail, RLS_FIX)
+    return Check(name, "ok", "worker and admin logins bypass it; the app login is filtered")
 
 
 def key_store_check(settings: Settings) -> Check:
@@ -201,6 +229,7 @@ def run_checks(settings: Settings, config_file: Path | None) -> list[Check]:
         python_check(),
         config_check(config_file),
         *database_checks(status),
+        rls_check(settings, status),
         key_store_check(settings),
         disk_check(settings),
         *model_checks(settings),
