@@ -94,3 +94,26 @@ async def database_status(settings: Settings) -> DatabaseStatus:
         return await check_database(connection_dsn(settings))
     except Exception as error:  # a bad URL, for example
         return DatabaseStatus(False, None, None, redact_text(f"{type(error).__name__}: {error}"))
+
+
+async def logins_without_rls_bypass(settings: Settings) -> list[str] | None:
+    """The config keys (`worker_url`, `admin_url`) whose login can't bypass row-level
+    security, so background jobs or admin screens would see no documents (task 4.3).
+    None if they couldn't be checked (for example, the database is down)."""
+    from lumen.db.session import bypasses_rls  # noqa: PLC0415 (keeps this module light)
+
+    problems = []
+    for key, url in (
+        ("worker_url", settings.database.worker_url),
+        ("admin_url", settings.database.admin_url),
+    ):
+        try:
+            conn = await asyncpg.connect(dsn_for(url, settings), timeout=5.0)
+        except Exception:  # noqa: BLE001 (an unreachable login is "unknown", not a crash)
+            return None
+        try:
+            if not await bypasses_rls(conn):
+                problems.append(key)
+        finally:
+            await conn.close()
+    return problems

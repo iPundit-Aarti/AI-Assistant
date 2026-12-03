@@ -19,9 +19,9 @@ from hypothesis import strategies as st
 from typer.testing import CliRunner, Result
 
 from lumen.access.filters import visible_chunks
-from lumen.access.session import user_session
 from lumen.config import Settings
 from lumen.db.migrate import migrate
+from lumen.db.session import user_session
 from lumen.ids import uuid7
 from lumen.plugins.embedders.fake import FakeEmbedder
 from lumen.plugins.types import Chunk, embedding_text

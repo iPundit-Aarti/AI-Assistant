@@ -11,9 +11,9 @@ import asyncpg
 
 from lumen.access.decide import explain_access
 from lumen.access.filters import check_visible, visible_chunks, why_visible
-from lumen.access.session import user_session
 from lumen.config import Settings
 from lumen.db.health import dsn_for
+from lumen.db.session import admin_session, user_session
 from lumen.plugins.registry import make_reranker, start_embedder
 from lumen.runtime_settings import load_runtime_settings
 from lumen.search.hybrid import hybrid_search
@@ -41,7 +41,10 @@ async def search(
         settings = await load_runtime_settings(conn, settings)
         embedder = await asyncio.to_thread(start_embedder, settings)
         vector = await asyncio.to_thread(embedder.embed_query, question)
-        async with user_session(conn, visible.principals):
+        # Lock 2: a person's search runs in their user session (row-level security on
+        # lumen_app); an admin search runs as lumen_admin, which sees every row.
+        session = admin_session(conn) if admin else user_session(conn, visible.principals)
+        async with session:
             hits = await hybrid_search(
                 conn, vector, question, visible, language=settings.search.language
             )

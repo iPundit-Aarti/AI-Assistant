@@ -2,7 +2,7 @@
 the chunks the person may read, combined with Reciprocal Rank Fusion (each result
 scores 1 / (60 + rank) in each list, and the scores are added).
 
-Run it inside `user_session(...)`: it sets `hnsw.*` with SET LOCAL, which needs a
+Run it inside `lumen.db.session.user_session(...)`: it sets `hnsw.*` with SET LOCAL, which needs a
 transaction, and the session tells Postgres who is asking.
 """
 
