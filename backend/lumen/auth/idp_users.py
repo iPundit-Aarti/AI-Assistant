@@ -8,7 +8,8 @@ non-admin account without a password. Suspended and deleted accounts are refused
 
 Groups in the token are synced at every sign-in: the person ends up a member of exactly
 the claimed groups among those the login provider manages (`kind = 'group'`,
-`managed_by = 'idp'`). Portal roles and source groups are never touched here.
+`managed_by = 'idp'`). Portal roles and source groups are never touched here. The
+person's cached principals are cleared once the change is committed.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from dataclasses import dataclass
 
 import asyncpg
 
+from lumen.access.principals import forget
 from lumen.auth.oidc import Identity, OidcFailed
 from lumen.ids import uuid7
 
@@ -76,6 +78,7 @@ async def sign_in_person(conn: asyncpg.Connection, identity: Identity) -> Signed
             )
         await conn.execute("UPDATE users SET last_login_at = now() WHERE id = $1", user_id)
         added, removed = await sync_groups(conn, user_id, identity.groups)
+    forget(user_id)  # after the commit: the next request sees the new groups (task 4.2)
     return SignedInPerson(user_id=user_id, groups_added=added, groups_removed=removed)
 
 
