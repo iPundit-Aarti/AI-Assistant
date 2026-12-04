@@ -1,0 +1,437 @@
+"""Answering a message (task 5.2, DESIGN §10.1): one turn, steps 1-10.
+
+```
+1. Who is this?              principals of the user; their own conversation only
+2. Is a person handling it?  state with_agent → forward to the agent (hook), stop
+3. Attachments               hook (task 5.4)
+4. Understand the question   helper model: {search_query, needs_search, wants_person_data,
+                             wants_human}; if it fails, search the question as written
+5. Search, memories, tools   hybrid search if needed; memories (hook, task 9.x);
+                             tools allowed for the person (only search_knowledge so far)
+6. Rerank                    best sources that fit the budget
+7. Build the prompt          system rules + memories + sources + history + question
+8. Stream the answer         text → caller; run tool calls (max 4 rounds)
+9. Check the answer          remove invalid citations; compute confidence
+10. Save and follow up       message (encrypted), trace, audit; handover and memory hooks
+```
+
+`run_turn` yields `TextDelta` events while the model answers, then one `AnswerDone`
+with the cleaned text (invalid citations removed), the citations and the confidence;
+or one `Forwarded` when a person is handling the conversation. Run it on a `lumen_app`
+connection. Logs and the audit log never hold message text (AGENTS §2 rule 6).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import string
+import time
+import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any
+
+import asyncpg
+import structlog
+from pydantic import BaseModel
+
+from lumen import audit
+from lumen.access.principals import principals_for
+from lumen.chat.answer import LOW_CONFIDENCE, clean_citations, confidence
+from lumen.chat.prompt import (
+    UNDERSTAND_PROMPT,
+    Persona,
+    Source,
+    build_messages,
+    estimate_tokens,
+    load_prompt,
+    render_sources,
+)
+from lumen.chat.sources import find_sources, fit_budget
+from lumen.chat.store import (
+    Answer,
+    Conversation,
+    load_conversation,
+    recent_history,
+    save_answer,
+    save_trace,
+    save_user_message,
+)
+from lumen.config import Settings
+from lumen.crypto.box import Box
+from lumen.llm.gateway import Gateway
+from lumen.llm.types import ModelError, Profile, TextDelta, ToolCall, Usage
+from lumen.plugins.types import Embedder, Reranker
+
+log = structlog.get_logger(__name__)
+
+MAX_TOOL_ROUNDS = 4  # §10.1 step 8
+DEFAULT_CONTEXT_WINDOW = 8192  # when the profile's Test hasn't reported one
+SOURCE_SHARE = 0.5  # sources get half the context window, minus history and memories
+HISTORY_SHARE = 0.25
+
+SEARCH_KNOWLEDGE = {
+    "type": "function",
+    "function": {
+        "name": "search_knowledge",
+        "description": "Search the company documents again with a different query.",
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "What to search for."}},
+            "required": ["query"],
+        },
+    },
+}
+
+
+class Understanding(BaseModel):
+    """What the helper model makes of the message (§10.1 step 4)."""
+
+    search_query: str = ""
+    needs_search: bool = True
+    wants_person_data: bool = False
+    wants_human: bool = False
+
+
+@dataclass(frozen=True)
+class TurnContext:
+    """What a turn needs, made once per request."""
+
+    settings: Settings
+    gateway: Gateway
+    profile: Profile
+    box: Box
+    embedder: Embedder
+    reranker: Reranker
+    persona: Persona
+
+
+@dataclass(frozen=True)
+class Forwarded:
+    """A person is handling the conversation; the message went to them."""
+
+    message_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class AnswerDone:
+    """The finished answer, as saved."""
+
+    message_id: uuid.UUID
+    text: str  # invalid citations removed
+    citations: list[dict[str, Any]]
+    confidence: float
+    low_confidence: bool
+    model: str | None
+
+
+TurnEvent = TextDelta | Forwarded | AnswerDone
+
+
+# --- Hooks: filled in by later tasks ---------------------------------------------------------
+
+
+async def forward_to_agent(conn: asyncpg.Connection, conversation: Conversation) -> None:
+    """Step 2: tell the agent about the new message (task 10.1)."""
+
+
+async def prepare_attachments(conn: asyncpg.Connection, conversation: Conversation) -> None:
+    """Step 3: images to the vision path, documents to `chat_file_chunks` (task 5.4)."""
+
+
+async def recall_memories(
+    conn: asyncpg.Connection, conversation: Conversation, principals: frozenset[str]
+) -> list[str]:
+    """Step 5b: the user's memories, if they consented and the conversation remembers."""
+    return []
+
+
+def other_tools(principals: frozenset[str]) -> list[dict[str, Any]]:
+    """Step 5c: tools besides `search_knowledge` the person may use (tasks 5.5, 8.x, 10.2)."""
+    return []
+
+
+async def person_data_without_tools(
+    conn: asyncpg.Connection, understanding: Understanding
+) -> str | None:
+    """§10.6: the direct `get_my_record` path for models without tools (task 5.5); returns
+    the record already wrapped in `<tool_result>`, or None."""
+    return None
+
+
+async def check_handover(
+    conn: asyncpg.Connection,
+    conversation: Conversation,
+    understanding: Understanding,
+    done: AnswerDone,
+) -> None:
+    """Step 10: offer a person when a trigger fires (task 10.2)."""
+
+
+async def queue_memory_job(conn: asyncpg.Connection, conversation: Conversation) -> None:
+    """Step 10: extract memories later (memory phase)."""
+
+
+# --- The turn --------------------------------------------------------------------------------
+
+
+async def understand(
+    ctx: TurnContext, question: str, history: list[dict[str, str]]
+) -> Understanding:
+    """Step 4. If the helper model fails, search the question as written."""
+    recent = "\n".join(f"{m['role']}: {m['content']}" for m in history[-4:]) or "(none)"
+    prompt = string.Template(load_prompt(UNDERSTAND_PROMPT)).safe_substitute(
+        history=recent, question=question
+    )
+    try:
+        result = await ctx.gateway.complete_json(ctx.profile, prompt, Understanding)
+    except ModelError as error:
+        log.warning("understanding_failed", error=error.code)
+        return Understanding(search_query=question, needs_search=True)
+    if result.needs_search and not result.search_query.strip():
+        result = result.model_copy(update={"search_query": question})
+    return result
+
+
+def _trim_history(history: list[dict[str, str]], budget_tokens: int) -> list[dict[str, str]]:
+    kept: list[dict[str, str]] = []
+    used = 0
+    for message in reversed(history):
+        used += estimate_tokens(message["content"])
+        if used > budget_tokens:
+            break
+        kept.append(message)
+    return list(reversed(kept))
+
+
+def _ms(since: float) -> int:
+    return int((time.monotonic() - since) * 1000)
+
+
+async def run_turn(
+    conn: asyncpg.Connection,
+    ctx: TurnContext,
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    text: str,
+) -> AsyncIterator[TurnEvent]:
+    """Answer one message from `user_id` in their conversation."""
+    started = time.monotonic()
+    timings: dict[str, int] = {}
+
+    # 1. Who is this? Their own conversation only.
+    principals = await principals_for(conn, user_id)
+    conversation = await load_conversation(conn, conversation_id, user_id)
+    history = await recent_history(conn, ctx.box, conversation_id)
+    user_message_id = await save_user_message(conn, ctx.box, conversation_id, user_id, text)
+
+    # 2. Is a person handling it?
+    if conversation.state == "with_agent":
+        await forward_to_agent(conn, conversation)
+        yield Forwarded(user_message_id)
+        return
+
+    # 3. Attachments.
+    await prepare_attachments(conn, conversation)
+
+    # 4. Understand the question.
+    step = time.monotonic()
+    understanding = await understand(ctx, text, history)
+    timings["understand_ms"] = _ms(step)
+
+    # 5-6. Memories, tools, search and rerank, within the context budget.
+    window = int(ctx.profile.capabilities.get("context_window") or DEFAULT_CONTEXT_WINDOW)
+    history = _trim_history(history, int(window * HISTORY_SHARE))
+    memories = await recall_memories(conn, conversation, principals)
+    tools: list[dict[str, Any]] = []
+    if ctx.profile.capabilities.get("tools"):
+        tools = [SEARCH_KNOWLEDGE, *other_tools(principals)]
+    sources: list[Source] | None = None
+    if understanding.needs_search:
+        found = await find_sources(
+            conn,
+            ctx.settings,
+            ctx.embedder,
+            ctx.reranker,
+            understanding.search_query,
+            principals,
+            user_id,
+        )
+        timings["search_ms"], timings["rerank_ms"] = found.search_ms, found.rerank_ms
+        used_by_others = sum(estimate_tokens(m["content"]) for m in history) + sum(
+            estimate_tokens(m) for m in memories
+        )
+        sources = fit_budget(found.sources, int(window * SOURCE_SHARE) - used_by_others)
+
+    # 7. Build the prompt.
+    messages = build_messages(ctx.persona, sources, memories, history, text)
+    if not tools and understanding.wants_person_data:
+        record = await person_data_without_tools(conn, understanding)
+        if record:
+            messages[0]["content"] += "\n\n" + record
+
+    # 8. Stream the answer, running tool calls.
+    all_sources = list(sources or [])
+    parts: list[str] = []
+    tool_log: list[dict[str, Any]] = []
+    usages: list[Usage] = []
+    first_token: int | None = None
+    for round_number in range(MAX_TOOL_ROUNDS + 1):
+        offered = tools if round_number < MAX_TOOL_ROUNDS else []
+        calls: list[ToolCall] = []
+        async for event in ctx.gateway.stream_chat(ctx.profile, messages, offered or None):
+            if isinstance(event, TextDelta):
+                if first_token is None:
+                    first_token = _ms(started)
+                parts.append(event.text)
+                yield event
+            elif isinstance(event, ToolCall):
+                calls.append(event)
+            else:
+                usages.append(event)
+        if not calls:
+            break
+        messages.append(
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": call.id,
+                        "type": "function",
+                        "function": {"name": call.name, "arguments": call.arguments},
+                    }
+                    for call in calls
+                ],
+            }
+        )
+        for call in calls:
+            result, ok, new_sources = await _run_tool(
+                conn, ctx, call, principals, user_id, first_number=len(all_sources) + 1
+            )
+            all_sources += new_sources
+            tool_log.append({"name": call.name, "args_summary": _argument_names(call), "ok": ok})
+            messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
+    timings["first_token_ms"] = first_token if first_token is not None else _ms(started)
+
+    # 9. Check the answer.
+    by_number = {source.n: source for source in all_sources}
+    answer_text, cited = clean_citations("".join(parts), set(by_number))
+    score = confidence(answer_text, all_sources, searched=understanding.needs_search)
+    citations = [
+        {
+            "n": n,
+            "chunk_id": str(by_number[n].chunk_id),
+            "document_id": str(by_number[n].document_id),
+            "title": by_number[n].title,
+            "url": by_number[n].url,
+        }
+        for n in cited
+    ]
+
+    # 10. Save and follow up.
+    timings["total_ms"] = _ms(started)
+    answer = Answer(
+        text=answer_text,
+        citations=citations,
+        tool_calls=tool_log,
+        confidence=score,
+        model=usages[-1].model if usages else None,
+        tokens_in=sum(u.tokens_in for u in usages),
+        tokens_out=sum(u.tokens_out for u in usages),
+        latency_ms=timings["total_ms"],
+    )
+    async with conn.transaction():
+        message_id = await save_answer(conn, ctx.box, conversation_id, answer)
+        await save_trace(
+            conn,
+            message_id,
+            search_query_hash=(
+                hashlib.sha256(understanding.search_query.encode("utf-8")).hexdigest()
+                if understanding.needs_search
+                else None
+            ),
+            results=[
+                {
+                    "chunk_id": str(source.chunk_id),
+                    "rrf_score": source.rrf_score,
+                    "rerank_score": source.rerank_score,
+                    "used": source.n in cited,
+                }
+                for source in all_sources
+            ],
+            tool_names=[entry["name"] for entry in tool_log],
+            timings=timings,
+        )
+        await audit.write(
+            conn,
+            user_id,
+            "chat.answer",
+            target=f"conversation:{conversation_id}",
+            details={
+                "message_id": str(message_id),
+                "searched": understanding.needs_search,
+                "sources": len(all_sources),
+                "cited": len(cited),
+                "tools": [entry["name"] for entry in tool_log],
+                "confidence": round(score, 3),
+            },
+        )
+    done = AnswerDone(
+        message_id=message_id,
+        text=answer_text,
+        citations=citations,
+        confidence=score,
+        low_confidence=score < LOW_CONFIDENCE,
+        model=answer.model,
+    )
+    await check_handover(conn, conversation, understanding, done)
+    if conversation.remember:
+        await queue_memory_job(conn, conversation)
+    yield done
+
+
+def _argument_names(call: ToolCall) -> str:
+    """Which arguments the model sent, never their values (they may hold personal data)."""
+    try:
+        arguments = json.loads(call.arguments or "{}")
+    except json.JSONDecodeError:
+        return ""
+    return ",".join(sorted(arguments)) if isinstance(arguments, dict) else ""
+
+
+async def _run_tool(
+    conn: asyncpg.Connection,
+    ctx: TurnContext,
+    call: ToolCall,
+    principals: frozenset[str],
+    user_id: uuid.UUID,
+    *,
+    first_number: int,
+) -> tuple[str, bool, list[Source]]:
+    """Run one tool call; the result goes back to the model inside `<tool_result>`."""
+    if call.name != "search_knowledge":
+        return _tool_result(call.name, "This tool is not available."), False, []
+    try:
+        query = str(json.loads(call.arguments or "{}").get("query", "")).strip()
+    except (json.JSONDecodeError, AttributeError):
+        query = ""
+    if not query:
+        return _tool_result(call.name, "A query is needed."), False, []
+    found = await find_sources(
+        conn,
+        ctx.settings,
+        ctx.embedder,
+        ctx.reranker,
+        query,
+        principals,
+        user_id,
+        first_number=first_number,
+    )
+    return _tool_result(call.name, render_sources(found.sources)), True, found.sources
+
+
+def _tool_result(name: str, content: str) -> str:
+    return f'<tool_result name="{html.escape(name, quote=True)}">\n{content}\n</tool_result>'

@@ -10,7 +10,8 @@ What the fake model does depends on its name, e.g. `Fake:fake/chat`:
 - Otherwise it answers with the provider's `config.reply` (`config.json` for JSON calls)
   and counts one token per word. `config.context_window` is reported by the Test.
 
-`calls` lists every model name called, in order, for tests to check retries.
+`calls` lists every model name called, in order, for tests to check retries;
+`requests` keeps each call's model name and messages, for tests to check prompts.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from lumen.llm.types import TextDelta, Tokens, ToolCall
 
 DEFAULT_REPLY = "This is a fake answer."
 calls: list[str] = []
+requests: list[tuple[str, list[dict[str, Any]]]] = []
 
 
 def _litellm() -> Any:
@@ -86,6 +88,7 @@ async def stream(
 ) -> AsyncIterator[TextDelta | ToolCall | Tokens]:
     """Answer like a streaming LiteLLM call would, without any network."""
     calls.append(model)
+    requests.append((model, [dict(message) for message in messages]))
     _raise_named_error(model)
     if _has_image(messages) and "vision" not in model:
         raise _litellm().exceptions.BadRequestError(

@@ -2,9 +2,10 @@
 
 Tables from DESIGN §5.1 (users, settings, sessions, groups, group_members, role_grants,
 source_identities), §5.2 (connectors, access_rules, documents,
-chunks), §7 (jobs, schedules) and §5.5 (audit_log, model_providers, model_profiles, plus
-model_usage_daily from task 5.1). Other tables come with the phases
-that need them. The migration in `backend/migrations/` creates exactly this schema.
+chunks), §5.4 (conversations, messages), §7 (jobs, schedules) and §5.5 (audit_log,
+model_providers, model_profiles, answer_traces, plus model_usage_daily from task 5.1).
+Other tables come with the phases that need them. The migration in `backend/migrations/`
+creates exactly this schema.
 IDs are UUIDv7 made by the application (AGENTS.md); times are UTC with time zone.
 """
 
@@ -28,6 +29,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     Numeric,
+    SmallInteger,
     Text,
     UniqueConstraint,
     func,
@@ -406,3 +408,81 @@ class ModelUsageDaily(Base):
         Numeric(14, 6), nullable=False, server_default=text("0")
     )
     unpriced_calls: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+
+
+# --- §5.4 Conversations and §5.5 answer traces (task 5.2) -----------------------------------
+
+
+class Conversation(Base):
+    """One chat. A user reads only their own (checked in application code, §6.4)."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (
+        CheckConstraint("channel IN ('app','widget')", name="conversations_channel_check"),
+        CheckConstraint(
+            "state IN ('bot','waiting_for_agent','with_agent','closed')",
+            name="conversations_state_check",
+        ),
+        Index("conversations_user", "user_id", text("last_message_at DESC")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    channel: Mapped[str] = mapped_column(Text, nullable=False)  # app | widget
+    widget_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    title: Mapped[str | None] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(Text, nullable=False, server_default="bot")
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    remember: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    started_at: Mapped[datetime] = _now()
+    last_message_at: Mapped[datetime] = _now()
+
+
+class Message(Base):
+    """One message; the text is encrypted with the `messages` data key (§19.3)."""
+
+    __tablename__ = "messages"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('user','assistant','agent','system')", name="messages_role_check"
+        ),
+        CheckConstraint("feedback IN (-1, 1)", name="messages_feedback_check"),
+        Index("messages_conversation", "conversation_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False
+    )
+    role: Mapped[str] = mapped_column(Text, nullable=False)
+    author_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    content_enc: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    attachments: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'[]'"))
+    citations: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'[]'"))
+    tool_calls: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'[]'"))
+    confidence: Mapped[float | None] = mapped_column(REAL)
+    model: Mapped[str | None] = mapped_column(Text)
+    tokens_in: Mapped[int | None] = mapped_column(Integer)
+    tokens_out: Mapped[int | None] = mapped_column(Integer)
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    feedback: Mapped[int | None] = mapped_column(SmallInteger)
+    feedback_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+
+
+class AnswerTrace(Base):
+    """How one answer was found, for the quality pages. Never message text."""
+
+    __tablename__ = "answer_traces"
+
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True
+    )
+    search_query_hash: Mapped[str | None] = mapped_column(Text)
+    results: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    memory_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(UUID(as_uuid=True)))
+    tool_names: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    timings: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = _now()

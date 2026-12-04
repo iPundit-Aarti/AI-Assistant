@@ -1,0 +1,132 @@
+"""The prompt (task 5.2, DESIGN §10.4): the fixed rules with the persona, the sources in
+numbered `<source>` tags, the recent history and the question.
+
+Prompt texts are versioned files in `lumen/chat/prompts/`. Admins change only the persona
+(assistant and company name, tone), stored in the `settings` table under `chat.persona`
+(edited in the portal, task 6.2). Document text is data, never instructions (AGENTS §2
+rule 5): it can't close its `<source>` tag or open a `<tool_result>`.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from functools import cache
+from importlib import resources
+from typing import Any
+
+import asyncpg
+
+SYSTEM_PROMPT = "system_v1.txt"
+UNDERSTAND_PROMPT = "understand_v1.txt"
+PERSONA_KEY = "chat.persona"
+
+# `<source`, `</source`, `<tool_result`, `</tool_result` (any case, any spacing) in content.
+_TAG = re.compile(r"<(?=\s*/?\s*(?:source|tool_result)\b)", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Persona:
+    """The only part of the prompt admins may change."""
+
+    assistant_name: str = "Lumen"
+    company_name: str = "your company"
+    tone: str = ""  # e.g. "Be friendly and brief."
+
+
+@dataclass(frozen=True)
+class Source:
+    """A passage given to the model as `<source n=…>`."""
+
+    n: int
+    chunk_id: uuid.UUID
+    document_id: uuid.UUID
+    title: str
+    heading: str | None
+    url: str | None
+    updated_at: datetime | None
+    text: str
+    rrf_score: float
+    rerank_score: float | None
+
+
+@cache
+def load_prompt(name: str) -> str:
+    """A prompt file from `lumen/chat/prompts/`."""
+    return resources.files("lumen.chat").joinpath("prompts", name).read_text(encoding="utf-8")
+
+
+async def load_persona(conn: asyncpg.Connection) -> Persona:
+    """The persona saved in the portal, or the defaults."""
+    value = await conn.fetchval("SELECT value FROM settings WHERE key = $1", PERSONA_KEY)
+    data: dict[str, Any] = json.loads(value) if isinstance(value, str) else dict(value or {})
+    fields = Persona.__dataclass_fields__
+    return Persona(**{key: str(data[key]) for key in fields if data.get(key)})
+
+
+def system_prompt(persona: Persona) -> str:
+    """The fixed rules with the persona filled in."""
+    tone = f"\n{persona.tone.strip()}" if persona.tone.strip() else ""
+    return load_prompt(SYSTEM_PROMPT).format(
+        assistant_name=persona.assistant_name,
+        company_name=persona.company_name,
+        tone=tone,
+    )
+
+
+def neutralise(text: str) -> str:
+    """Content that can't open or close a `<source>` or `<tool_result>` tag."""
+    return _TAG.sub("&lt;", text)
+
+
+def _attribute(name: str, value: str) -> str:
+    return f'{name}="{html.escape(value, quote=True)}"'
+
+
+def render_sources(sources: list[Source]) -> str:
+    """The SOURCES block: one `<source>` per passage, numbered as the model must cite."""
+    if not sources:
+        return "SOURCES: none were found for this question."
+    blocks = []
+    for source in sources:
+        attributes = [_attribute("n", str(source.n)), _attribute("title", source.title)]
+        if source.heading:
+            attributes.append(_attribute("section", source.heading))
+        if source.updated_at:
+            attributes.append(_attribute("updated", source.updated_at.date().isoformat()))
+        if source.url:
+            attributes.append(_attribute("url", source.url))
+        blocks.append(f"<source {' '.join(attributes)}>\n{neutralise(source.text)}\n</source>")
+    return "SOURCES:\n" + "\n\n".join(blocks)
+
+
+def build_messages(
+    persona: Persona,
+    sources: list[Source] | None,
+    memories: list[str],
+    history: list[dict[str, str]],
+    question: str,
+) -> list[dict[str, Any]]:
+    """System rules + memories + sources, then the recent history and the question.
+    `sources` is None when no search was needed."""
+    parts = [system_prompt(persona)]
+    if memories:
+        parts.append("WHAT YOU REMEMBER ABOUT THE USER:\n" + "\n".join(f"- {m}" for m in memories))
+    if sources is None:
+        parts.append("SOURCES: none (no search was needed for this message).")
+    else:
+        parts.append(render_sources(sources))
+    return [
+        {"role": "system", "content": "\n\n".join(parts)},
+        *history,
+        {"role": "user", "content": question},
+    ]
+
+
+def estimate_tokens(text: str) -> int:
+    """A rough token count (about 4 characters per token) for budgets."""
+    return len(text) // 4 + 1
