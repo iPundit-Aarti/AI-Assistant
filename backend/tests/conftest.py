@@ -13,6 +13,18 @@ import structlog
 from keyring.backend import KeyringBackend
 from keyring.errors import NoKeyringError
 
+# Hugging Face reads its cache folder from the home folder once, when first imported. If
+# that happens inside a test using `lumen_home`, the cache moves into that test's temp
+# folder for the rest of the run, and on Windows the model paths there pass 260 characters
+# (WinError 206). Pin it to the real location before any test changes the home folder.
+os.environ.setdefault(
+    "HF_HOME",
+    str(
+        Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache").expanduser()
+        / "huggingface"
+    ),
+)
+
 
 @pytest.fixture(autouse=True)
 def reset_logging() -> Iterator[None]:
