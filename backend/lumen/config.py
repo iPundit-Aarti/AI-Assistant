@@ -116,6 +116,8 @@ class IngestSettings(Section):
 class ModelsSettings(Section):
     cache_path: HomePath = Field(default_factory=lambda: _lumen_home("models"))
     cpu_threads: int = 6
+    # Hosted chat models (§12): one request, or the wait between two streamed parts.
+    chat_timeout_seconds: float = Field(default=60.0, gt=0)
 
 
 class JobsSettings(Section):
