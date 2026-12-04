@@ -8,7 +8,9 @@
 4. Understand the question   helper model: {search_query, needs_search, wants_person_data,
                              wants_human}; if it fails, search the question as written
 5. Search, memories, tools   hybrid search if needed; memories (hook, task 9.x);
-                             tools allowed for the person (only search_knowledge so far)
+                             tools allowed for the person: search_knowledge and the
+                             personal-data tools (task 5.5); a model without tools gets
+                             the person's own records directly when they ask for them
 6. Rerank                    best sources that fit the budget
 7. Build the prompt          system rules + memories + sources + history + question
 8. Stream the answer         text → caller; run tool calls (max 4 rounds)
@@ -74,6 +76,7 @@ from lumen.ids import uuid7
 from lumen.llm.gateway import Gateway
 from lumen.llm.types import ChatEvent, ModelError, Profile, TextDelta, ToolCall, Usage
 from lumen.plugins.types import Embedder, Reranker
+from lumen.tools import personal
 
 log = structlog.get_logger(__name__)
 
@@ -116,6 +119,7 @@ class TurnContext:
     embedder: Embedder
     reranker: Reranker
     persona: Persona
+    admin_db: asyncpg.Pool | None = None  # `lumen_admin` logins, for lookup_person_record
 
 
 @dataclass(frozen=True)
@@ -180,17 +184,25 @@ async def recall_memories(
     return []
 
 
-def other_tools(principals: frozenset[str]) -> list[dict[str, Any]]:
-    """Step 5c: tools besides `search_knowledge` the person may use (tasks 5.5, 8.x, 10.2)."""
-    return []
+async def other_tools(
+    conn: asyncpg.Connection, ctx: TurnContext, principals: frozenset[str]
+) -> list[dict[str, Any]]:
+    """Step 5c: tools besides `search_knowledge` the person may use: the personal-data
+    tools (task 5.5, §10.6); later tasks add theirs (8.x, 10.2)."""
+    datasets = await personal.list_datasets(conn)
+    return personal.tool_definitions(datasets, principals, can_look_up=ctx.admin_db is not None)
 
 
 async def person_data_without_tools(
-    conn: asyncpg.Connection, understanding: Understanding
+    conn: asyncpg.Connection,
+    ctx: TurnContext,
+    principals: frozenset[str],
+    user_id: uuid.UUID,
 ) -> str | None:
-    """§10.6: the direct `get_my_record` path for models without tools (task 5.5); returns
-    the record already wrapped in `<tool_result>`, or None."""
-    return None
+    """§10.6: the direct `get_my_record` path for models without tools: the person's own
+    records, each wrapped in `<tool_result>`, or None if there are no datasets."""
+    texts = await personal.all_my_records(conn, ctx.box, principals, user_id)
+    return "\n".join(_tool_result(personal.GET_MY_RECORD, text) for text in texts) or None
 
 
 async def check_handover(
@@ -338,7 +350,8 @@ async def run_turn(
     memories = await recall_memories(conn, conversation, principals)
     tools: list[dict[str, Any]] = []
     if ctx.profile.capabilities.get("tools"):
-        tools = [SEARCH_KNOWLEDGE, *other_tools(principals)]
+        tools = [SEARCH_KNOWLEDGE, *await other_tools(conn, ctx, principals)]
+    offered_names = {str(tool["function"]["name"]) for tool in tools}
     sources: list[Source] | None = image_sources or None
     if understanding.needs_search:
         found = await find_sources(
@@ -373,7 +386,7 @@ async def run_turn(
         images=[_data_url(a) for a in images] if sees_images else None,
     )
     if not tools and understanding.wants_person_data:
-        record = await person_data_without_tools(conn, understanding)
+        record = await person_data_without_tools(conn, ctx, principals, user_id)
         if record:
             messages[0]["content"] += "\n\n" + record
 
@@ -423,6 +436,7 @@ async def run_turn(
                 call,
                 principals,
                 user_id,
+                offered=offered_names,
                 first_number=len(all_sources) + 1,
                 call_conversation=conversation_id,
             )
@@ -570,16 +584,21 @@ async def _run_tool(
     principals: frozenset[str],
     user_id: uuid.UUID,
     *,
+    offered: set[str],
     first_number: int,
     call_conversation: uuid.UUID,
 ) -> tuple[str, bool, list[Source]]:
-    """Run one tool call; the result goes back to the model inside `<tool_result>`."""
+    """Run one tool call; the result goes back to the model inside `<tool_result>`. Only
+    tools offered to this person in this turn run."""
+    if call.name not in offered:
+        return _tool_result(call.name, "This tool is not available."), False, []
+    arguments = _arguments(call)
+    if call.name in (personal.GET_MY_RECORD, personal.LOOKUP_PERSON_RECORD):
+        output = await _run_personal_tool(conn, ctx, call.name, arguments, principals, user_id)
+        return _tool_result(call.name, output.text), output.ok, []
     if call.name != "search_knowledge":
         return _tool_result(call.name, "This tool is not available."), False, []
-    try:
-        query = str(json.loads(call.arguments or "{}").get("query", "")).strip()
-    except (json.JSONDecodeError, AttributeError):
-        query = ""
+    query = str(arguments.get("query", "")).strip()
     if not query:
         return _tool_result(call.name, "A query is needed."), False, []
     found = await find_sources(
@@ -595,6 +614,44 @@ async def _run_tool(
         box=ctx.box,
     )
     return _tool_result(call.name, render_sources(found.sources)), True, found.sources
+
+
+def _arguments(call: ToolCall) -> dict[str, Any]:
+    """The call's arguments as a dict (empty if the model sent something else)."""
+    try:
+        arguments = json.loads(call.arguments or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return arguments if isinstance(arguments, dict) else {}
+
+
+async def _run_personal_tool(
+    conn: asyncpg.Connection,
+    ctx: TurnContext,
+    name: str,
+    arguments: dict[str, Any],
+    principals: frozenset[str],
+    user_id: uuid.UUID,
+) -> personal.ToolOutput:
+    """`get_my_record` on the person's own connection; `lookup_person_record` on a
+    `lumen_admin` connection, which checks roles and the reason itself (§6.4)."""
+    dataset = str(arguments.get("dataset") or "")
+    if name == personal.GET_MY_RECORD:
+        fields = arguments.get("fields")
+        wanted = [str(f) for f in fields] if isinstance(fields, list) else None
+        return await personal.get_my_record(conn, ctx.box, principals, user_id, dataset, wanted)
+    if ctx.admin_db is None:  # never offered then; refuse if called anyway (fail closed)
+        return personal.ToolOutput("This tool is not available.", ok=False)
+    async with ctx.admin_db.acquire() as admin_conn:
+        return await personal.lookup_person_record(
+            admin_conn,
+            ctx.box,
+            principals,
+            user_id,
+            dataset,
+            str(arguments.get("person_email") or ""),
+            str(arguments.get("reason") or ""),
+        )
 
 
 def _tool_result(name: str, content: str) -> str:

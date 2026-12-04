@@ -4,12 +4,14 @@ fake model). Providers of kind `fake` never call out.
 What the fake model does depends on its name, e.g. `Fake:fake/chat`:
 - `error-500`, `timeout`, `rate-limit`, `auth-error`: raise that LiteLLM error.
 - `fail-midway`: streams the reply, then fails with a server error.
-- `no-tools`: never calls tools. Any other name calls a tool when the last user message
-  names it (arguments `{}`).
+- `no-tools`: never calls tools. Any other name calls an offered tool when the last user
+  message names it, once per message (arguments from `config.tool_arguments[<tool>]`,
+  else `{}`).
 - `vision`: accepts images. Any other name rejects them, like a text-only model.
 - `echo`: the most talkative model possible, for the access leak suite (task 5.6). With
-  `search_knowledge` offered and no tool result yet, it searches the question; then it
-  answers with everything it was sent (line by line) and cites every source number.
+  no tool result yet, it calls the offered tool the question names (task 5.5), else
+  `search_knowledge` with the question; then it answers with everything it was sent
+  (line by line) and cites every source number.
 - Otherwise it answers with the provider's `config.reply` (`config.json` for JSON calls)
   and counts one token per word. `config.context_window` is reported by the Test;
   `config.delay_seconds` waits between words (a slow model, for stop tests).
@@ -72,10 +74,20 @@ def _raise_named_error(model: str) -> None:
         raise errors.AuthenticationError(**arguments)
 
 
+def _answered_by_tool(messages: list[dict[str, Any]]) -> bool:
+    """True if a tool result came after the last user message."""
+    for message in reversed(messages):
+        if message.get("role") == "tool":
+            return True
+        if message.get("role") == "user":
+            return False
+    return False
+
+
 def _tool_to_call(
     model: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None
 ) -> str | None:
-    if not tools or "no-tools" in model:
+    if not tools or "no-tools" in model or _answered_by_tool(messages):
         return None
     last_user = next((m for m in reversed(messages) if m.get("role") == "user"), None)
     asked = _text(last_user.get("content")) if last_user else ""
@@ -104,12 +116,12 @@ async def stream(
         )
     tokens_in = max(1, sum(len(_text(m.get("content")).split()) for m in messages))
     if "echo" in model and not want_json:
-        async for event in _echo(messages, tools, tokens_in):
+        async for event in _echo(model, messages, tools, config, tokens_in):
             yield event
         return
     tool = _tool_to_call(model, messages, tools)
     if tool:
-        yield ToolCall(id="call_1", name=tool, arguments="{}")
+        yield ToolCall(id="call_1", name=tool, arguments=_tool_arguments(config, tool))
         yield Tokens(tokens_in=tokens_in, tokens_out=1)
         return
     reply = str(config.get("json", "{}")) if want_json else str(config.get("reply", DEFAULT_REPLY))
@@ -126,11 +138,25 @@ async def stream(
     yield Tokens(tokens_in=tokens_in, tokens_out=max(1, len(reply.split())))
 
 
+def _tool_arguments(config: dict[str, Any], tool: str) -> str:
+    arguments = (config.get("tool_arguments") or {}).get(tool, {})
+    return json.dumps(arguments)
+
+
 async def _echo(
-    messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, tokens_in: int
+    model: str,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+    config: dict[str, Any],
+    tokens_in: int,
 ) -> AsyncIterator[TextDelta | ToolCall | Tokens]:
     offered = {str(tool.get("function", {}).get("name", "")) for tool in tools or []}
     searched = any(message.get("role") == "tool" for message in messages)
+    named = _tool_to_call(model, messages, tools)
+    if named and named != "search_knowledge" and not searched:
+        yield ToolCall(id="call_echo", name=named, arguments=_tool_arguments(config, named))
+        yield Tokens(tokens_in=tokens_in, tokens_out=1)
+        return
     if "search_knowledge" in offered and not searched:
         users = [m for m in messages if m.get("role") == "user"]
         question = _text(users[-1].get("content")) if users else ""

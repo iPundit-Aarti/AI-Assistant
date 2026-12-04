@@ -227,7 +227,9 @@ documents_strategy = st.lists(
 @settings(
     max_examples=40,
     deadline=None,
-    suppress_health_check=[HealthCheck.function_scoped_fixture],
+    # too_slow: a busy machine (a full local run with Docling loaded) can make input
+    # generation look slow; it says nothing about the access rule under test.
+    suppress_health_check=[HealthCheck.function_scoped_fixture, HealthCheck.too_slow],
 )
 @given(
     documents=documents_strategy,
