@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 
 import asyncpg
 
@@ -36,6 +37,8 @@ class Hit:
     score: float  # RRF score
     vector_rank: int | None  # 1 = closest; None = not in the vector list
     keyword_rank: int | None  # 1 = best keyword match; None = no keyword match
+    url: str | None = None  # the document's link, for citations
+    updated_at: datetime | None = None  # when the source last changed it
 
 
 def _vector_text(vector: list[float]) -> str:
@@ -88,7 +91,7 @@ async def hybrid_search(
         )
         SELECT f.score, f.vector_rank, f.keyword_rank,
                c.id AS chunk_id, c.document_id, c.heading, c.page, c.position, c.text,
-               c.access, d.title, d.external_id
+               c.access, d.title, d.external_id, d.url, d.source_updated_at
         FROM fused f
         JOIN chunks c ON c.id = f.id
         JOIN documents d ON d.id = c.document_id
@@ -115,6 +118,8 @@ async def hybrid_search(
             score=float(row["score"]),
             vector_rank=row["vector_rank"],
             keyword_rank=row["keyword_rank"],
+            url=row["url"],
+            updated_at=row["source_updated_at"],
         )
         for row in rows
     ]
