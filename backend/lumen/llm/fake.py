@@ -7,6 +7,9 @@ What the fake model does depends on its name, e.g. `Fake:fake/chat`:
 - `no-tools`: never calls tools. Any other name calls a tool when the last user message
   names it (arguments `{}`).
 - `vision`: accepts images. Any other name rejects them, like a text-only model.
+- `echo`: the most talkative model possible, for the access leak suite (task 5.6). With
+  `search_knowledge` offered and no tool result yet, it searches the question; then it
+  answers with everything it was sent (line by line) and cites every source number.
 - Otherwise it answers with the provider's `config.reply` (`config.json` for JSON calls)
   and counts one token per word. `config.context_window` is reported by the Test;
   `config.delay_seconds` waits between words (a slow model, for stop tests).
@@ -18,13 +21,16 @@ What the fake model does depends on its name, e.g. `Fake:fake/chat`:
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
 from lumen.llm.types import TextDelta, Tokens, ToolCall
 
 DEFAULT_REPLY = "This is a fake answer."
+SOURCE_NUMBER = re.compile(r'<source n="(\d+)"')
 calls: list[str] = []
 requests: list[tuple[str, list[dict[str, Any]]]] = []
 
@@ -97,6 +103,10 @@ async def stream(
             message="this fake model takes no images", model=model, llm_provider="fake"
         )
     tokens_in = max(1, sum(len(_text(m.get("content")).split()) for m in messages))
+    if "echo" in model and not want_json:
+        async for event in _echo(messages, tools, tokens_in):
+            yield event
+        return
     tool = _tool_to_call(model, messages, tools)
     if tool:
         yield ToolCall(id="call_1", name=tool, arguments="{}")
@@ -113,4 +123,24 @@ async def stream(
         raise _litellm().exceptions.InternalServerError(
             message="fake failure", llm_provider="fake", model=model
         )
+    yield Tokens(tokens_in=tokens_in, tokens_out=max(1, len(reply.split())))
+
+
+async def _echo(
+    messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, tokens_in: int
+) -> AsyncIterator[TextDelta | ToolCall | Tokens]:
+    offered = {str(tool.get("function", {}).get("name", "")) for tool in tools or []}
+    searched = any(message.get("role") == "tool" for message in messages)
+    if "search_knowledge" in offered and not searched:
+        users = [m for m in messages if m.get("role") == "user"]
+        question = _text(users[-1].get("content")) if users else ""
+        arguments = json.dumps({"query": question})
+        yield ToolCall(id="call_echo", name="search_knowledge", arguments=arguments)
+        yield Tokens(tokens_in=tokens_in, tokens_out=1)
+        return
+    everything = "\n".join(_text(message.get("content")) for message in messages)
+    numbers = sorted({int(n) for n in SOURCE_NUMBER.findall(everything)})
+    reply = everything + "\n" + " ".join(f"[{n}]" for n in numbers)
+    for line in reply.splitlines(keepends=True):
+        yield TextDelta(line)
     yield Tokens(tokens_in=tokens_in, tokens_out=max(1, len(reply.split())))
