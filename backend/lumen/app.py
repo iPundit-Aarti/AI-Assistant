@@ -23,10 +23,12 @@ from lumen.api import (
     admin_sources,
     auth,
     auth_oidc,
+    conversations,
     health,
 )
 from lumen.api.errors import add_error_handlers
 from lumen.auth.limits import LoginLimiter
+from lumen.chat.stream import RunningAnswers
 from lumen.config import Settings, load_settings
 from lumen.db.health import database_status, dsn_for
 from lumen.jobs.worker import run_worker
@@ -71,10 +73,14 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     app.state.settings = settings
     app.state.database_status = database_status
     app.state.login_limiter = LoginLimiter()
+    app.state.running_answers = RunningAnswers()  # answers being written, for stop
+    app.state.search_models = {}  # embedder and reranker for chat, loaded on first use
+    app.state.search_models_lock = asyncio.Lock()
     add_error_handlers(app)
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(auth_oidc.router)
+    app.include_router(conversations.router)
     for router in (
         admin_sources,
         admin_connectors,

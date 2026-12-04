@@ -15,14 +15,19 @@
 10. Save and follow up       message (encrypted), trace, audit; handover and memory hooks
 ```
 
-`run_turn` yields `TextDelta` events while the model answers, then one `AnswerDone`
-with the cleaned text (invalid citations removed), the citations and the confidence;
-or one `Forwarded` when a person is handling the conversation. Run it on a `lumen_app`
+`run_turn` yields `Started` (the new answer's ID and model), `Status`, `TextDelta` events
+while the model answers (`ToolState` around tool calls), then one `AnswerDone` with the
+cleaned text (invalid citations removed), the citations and the confidence; or one
+`Forwarded` when a person is handling the conversation. Setting `stop` ends the model call
+at once (task 5.3); what was streamed so far is saved. With `regenerate`, the last answer
+is replaced by a new answer to the same question. Run it on a `lumen_app`
 connection. Logs and the audit log never hold message text (AGENTS §2 rule 6).
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hashlib
 import html
 import json
@@ -54,6 +59,7 @@ from lumen.chat.store import (
     Answer,
     Conversation,
     load_conversation,
+    prepare_regenerate,
     recent_history,
     save_answer,
     save_trace,
@@ -61,8 +67,9 @@ from lumen.chat.store import (
 )
 from lumen.config import Settings
 from lumen.crypto.box import Box
+from lumen.ids import uuid7
 from lumen.llm.gateway import Gateway
-from lumen.llm.types import ModelError, Profile, TextDelta, ToolCall, Usage
+from lumen.llm.types import ChatEvent, ModelError, Profile, TextDelta, ToolCall, Usage
 from lumen.plugins.types import Embedder, Reranker
 
 log = structlog.get_logger(__name__)
@@ -109,6 +116,30 @@ class TurnContext:
 
 
 @dataclass(frozen=True)
+class Started:
+    """The answer has started: the ID its message will have, and the main model."""
+
+    message_id: uuid.UUID
+    model: str
+
+
+@dataclass(frozen=True)
+class Status:
+    """What is happening now, for the person waiting (e.g. "Reading 3 sources")."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class ToolState:
+    """A tool call starts (`running`) or ends (`done`, `failed`)."""
+
+    call_id: str
+    name: str
+    state: str
+
+
+@dataclass(frozen=True)
 class Forwarded:
     """A person is handling the conversation; the message went to them."""
 
@@ -121,13 +152,15 @@ class AnswerDone:
 
     message_id: uuid.UUID
     text: str  # invalid citations removed
-    citations: list[dict[str, Any]]
+    citations: list[dict[str, Any]]  # as saved, plus a `snippet` of each source
     confidence: float
     low_confidence: bool
     model: str | None
+    stopped: bool = False  # the person pressed stop
 
 
-TurnEvent = TextDelta | Forwarded | AnswerDone
+TurnEvent = Started | Status | TextDelta | ToolState | Forwarded | AnswerDone
+SNIPPET_CHARACTERS = 200
 
 
 # --- Hooks: filled in by later tasks ---------------------------------------------------------
@@ -210,28 +243,70 @@ def _ms(since: float) -> int:
     return int((time.monotonic() - since) * 1000)
 
 
+async def until_stopped(
+    events: AsyncIterator[Any], stop: asyncio.Event | None
+) -> AsyncIterator[Any]:
+    """Pass `events` on until `stop` is set; then end the stream at once, cancelling the
+    model call that is waiting for its next part (task 5.3: within 1 s)."""
+    if stop is None:
+        async for event in events:
+            yield event
+        return
+    stopper = asyncio.ensure_future(stop.wait())
+    try:
+        while not stop.is_set():
+            following = asyncio.ensure_future(anext(events))
+            await asyncio.wait({following, stopper}, return_when=asyncio.FIRST_COMPLETED)
+            if not following.done():
+                following.cancel()
+                with contextlib.suppress(asyncio.CancelledError, StopAsyncIteration):
+                    await following
+                return
+            try:
+                event = following.result()
+            except StopAsyncIteration:
+                return
+            yield event
+    finally:
+        stopper.cancel()
+        aclose = getattr(events, "aclose", None)
+        if aclose is not None:
+            with contextlib.suppress(Exception):
+                await aclose()
+
+
 async def run_turn(
     conn: asyncpg.Connection,
     ctx: TurnContext,
     conversation_id: uuid.UUID,
     user_id: uuid.UUID,
     text: str,
+    *,
+    stop: asyncio.Event | None = None,
+    regenerate: bool = False,
 ) -> AsyncIterator[TurnEvent]:
-    """Answer one message from `user_id` in their conversation."""
+    """Answer one message from `user_id` in their conversation (with `regenerate`, answer
+    their last message again; `text` is then ignored)."""
     started = time.monotonic()
     timings: dict[str, int] = {}
 
     # 1. Who is this? Their own conversation only.
     principals = await principals_for(conn, user_id)
     conversation = await load_conversation(conn, conversation_id, user_id)
-    history = await recent_history(conn, ctx.box, conversation_id)
-    user_message_id = await save_user_message(conn, ctx.box, conversation_id, user_id, text)
+    if regenerate:
+        text = await prepare_regenerate(conn, ctx.box, conversation_id)
+        history = (await recent_history(conn, ctx.box, conversation_id))[:-1]
+    else:
+        history = await recent_history(conn, ctx.box, conversation_id)
+        user_message_id = await save_user_message(conn, ctx.box, conversation_id, user_id, text)
 
-    # 2. Is a person handling it?
-    if conversation.state == "with_agent":
-        await forward_to_agent(conn, conversation)
-        yield Forwarded(user_message_id)
-        return
+        # 2. Is a person handling it?
+        if conversation.state == "with_agent":
+            await forward_to_agent(conn, conversation)
+            yield Forwarded(user_message_id)
+            return
+    message_id = uuid7()
+    yield Started(message_id, ctx.profile.chat_model)
 
     # 3. Attachments.
     await prepare_attachments(conn, conversation)
@@ -264,6 +339,9 @@ async def run_turn(
             estimate_tokens(m) for m in memories
         )
         sources = fit_budget(found.sources, int(window * SOURCE_SHARE) - used_by_others)
+        yield Status(f"Reading {len(sources)} sources" if sources else "No matching sources")
+    else:
+        yield Status("Answering")
 
     # 7. Build the prompt.
     messages = build_messages(ctx.persona, sources, memories, history, text)
@@ -281,7 +359,10 @@ async def run_turn(
     for round_number in range(MAX_TOOL_ROUNDS + 1):
         offered = tools if round_number < MAX_TOOL_ROUNDS else []
         calls: list[ToolCall] = []
-        async for event in ctx.gateway.stream_chat(ctx.profile, messages, offered or None):
+        model_events: AsyncIterator[ChatEvent] = ctx.gateway.stream_chat(
+            ctx.profile, messages, offered or None
+        )
+        async for event in until_stopped(model_events, stop):
             if isinstance(event, TextDelta):
                 if first_token is None:
                     first_token = _ms(started)
@@ -291,7 +372,7 @@ async def run_turn(
                 calls.append(event)
             else:
                 usages.append(event)
-        if not calls:
+        if not calls or (stop is not None and stop.is_set()):
             break
         messages.append(
             {
@@ -308,9 +389,11 @@ async def run_turn(
             }
         )
         for call in calls:
+            yield ToolState(call.id, call.name, "running")
             result, ok, new_sources = await _run_tool(
                 conn, ctx, call, principals, user_id, first_number=len(all_sources) + 1
             )
+            yield ToolState(call.id, call.name, "done" if ok else "failed")
             all_sources += new_sources
             tool_log.append({"name": call.name, "args_summary": _argument_names(call), "ok": ok})
             messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
@@ -318,7 +401,8 @@ async def run_turn(
 
     # 9. Check the answer.
     by_number = {source.n: source for source in all_sources}
-    answer_text, cited = clean_citations("".join(parts), set(by_number))
+    stopped = stop is not None and stop.is_set()
+    answer_text, cited = clean_citations("".join(parts).strip(), set(by_number))
     score = confidence(answer_text, all_sources, searched=understanding.needs_search)
     citations = [
         {
@@ -344,7 +428,7 @@ async def run_turn(
         latency_ms=timings["total_ms"],
     )
     async with conn.transaction():
-        message_id = await save_answer(conn, ctx.box, conversation_id, answer)
+        await save_answer(conn, ctx.box, conversation_id, answer, message_id=message_id)
         await save_trace(
             conn,
             message_id,
@@ -377,15 +461,21 @@ async def run_turn(
                 "cited": len(cited),
                 "tools": [entry["name"] for entry in tool_log],
                 "confidence": round(score, 3),
+                "stopped": stopped,
+                "regenerated": regenerate,
             },
         )
     done = AnswerDone(
         message_id=message_id,
         text=answer_text,
-        citations=citations,
+        citations=[
+            {**citation, "snippet": by_number[n].text[:SNIPPET_CHARACTERS]}
+            for n, citation in zip(cited, citations, strict=True)
+        ],
         confidence=score,
         low_confidence=score < LOW_CONFIDENCE,
         model=answer.model,
+        stopped=stopped,
     )
     await check_handover(conn, conversation, understanding, done)
     if conversation.remember:

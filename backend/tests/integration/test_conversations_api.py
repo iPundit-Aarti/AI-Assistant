@@ -1,0 +1,268 @@
+"""Conversations API and streaming (task 5.3 Check, DESIGN §18, §18.1): the stream reads
+start → status → token… → citations → done, and users can't read each other's
+conversations. Real Postgres and the real app with the fake model (fixtures from
+test_admin_api)."""
+
+# The `env` fixture is imported from test_admin_api and used as an argument.
+# ruff: noqa: F811
+
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+from typing import Any
+
+import asyncpg
+import pytest
+from fastapi.testclient import TestClient
+
+from lumen.access.principals import forget
+from lumen.auth.passwords import hash_password
+from lumen.ids import uuid7
+
+from .test_admin_api import PASSWORD, env, query, sign_in  # noqa: F401 (fixture)
+from .test_search import add_document
+
+UNDERSTANDING = {
+    "search_query": "annual leave days",
+    "needs_search": True,
+    "wants_person_data": False,
+    "wants_human": False,
+    "title": "Annual leave",  # the same fake answer serves the title request
+}
+
+
+def add_model(dsn: str, reply: str = "You get 20 days of leave [1].", **config: Any) -> None:
+    """A fake provider and the default profile (what the portal will set up, task 6.2)."""
+    query(
+        dsn,
+        "INSERT INTO model_providers (id, kind, name, config) VALUES ($1, 'fake', 'Fake', $2)",
+        uuid7(),
+        json.dumps({"reply": reply, "json": json.dumps(UNDERSTANDING), **config}),
+    )
+    query(
+        dsn,
+        "INSERT INTO model_profiles (id, name, chat_model, helper_model, capabilities, "
+        "is_default) VALUES ($1, 'Default', 'Fake:fake/chat', 'Fake:fake/helper', $2, true)",
+        uuid7(),
+        json.dumps({"chat": True, "tools": False, "context_window": 32768}),
+    )
+
+
+def add_document_sync(dsn: str, title: str, text: str, access: list[str]) -> None:
+    async def go() -> None:
+        conn = await asyncpg.connect(dsn)
+        try:
+            await add_document(conn, title, [text], access)
+        finally:
+            await conn.close()
+
+    asyncio.run(go())
+
+
+def add_person(dsn: str, email: str) -> None:
+    query(
+        dsn,
+        "INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)",
+        uuid7(),
+        email,
+        hash_password(PASSWORD),
+    )
+
+
+def events(body: str) -> list[tuple[str, Any]]:
+    """Server-Sent Events as (event, data) pairs."""
+    found = []
+    for block in body.strip().split("\n\n"):
+        lines = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        found.append((lines["event"], json.loads(lines["data"])))
+    return found
+
+
+@pytest.fixture
+def user(env: dict[str, Any]) -> TestClient:
+    forget()
+    add_model(env["dsn"])
+    add_document_sync(
+        env["dsn"], "Leave policy", "Employees get 20 days of annual leave.", ["everyone"]
+    )
+    return sign_in(env["client"], "user@example.com")
+
+
+def new_conversation(client: TestClient) -> str:
+    response = client.post("/api/conversations", json={})
+    assert response.status_code == 201, response.text
+    return str(response.json()["id"])
+
+
+def send(client: TestClient, conversation_id: str, text: str) -> list[tuple[str, Any]]:
+    response = client.post(f"/api/conversations/{conversation_id}/messages", json={"text": text})
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/event-stream")
+    return events(response.text)
+
+
+# --- Check: the stream reads start → status → token… → citations → done ---------------------
+
+
+def test_check_the_stream_reads_start_status_tokens_citations_done(user: TestClient) -> None:
+    conversation_id = new_conversation(user)
+    stream = send(user, conversation_id, "How many days of leave do I get?")
+
+    names = [name for name, _ in stream]
+    assert names[0] == "start"
+    assert names[1] == "status"
+    assert names[-2:] == ["citations", "done"]
+    assert set(names[2:-2]) == {"token"}
+    start, citations, done = stream[0][1], stream[-2][1], stream[-1][1]
+    assert start["model"] == "Fake:fake/chat"
+    assert "".join(data["text"] for name, data in stream if name == "token") == (
+        "You get 20 days of leave [1]."
+    )
+    assert citations[0]["n"] == 1
+    assert citations[0]["title"] == "Leave policy"
+    assert "20 days" in citations[0]["snippet"]
+    assert 0 <= done["confidence"] <= 1
+
+    detail = user.get(f"/api/conversations/{conversation_id}").json()
+    assert [m["role"] for m in detail["messages"]] == ["user", "assistant"]
+    assert detail["messages"][1]["id"] == start["message_id"]
+    assert detail["messages"][1]["text"] == "You get 20 days of leave [1]."
+    assert detail["messages"][1]["citations"][0]["title"] == "Leave policy"
+    assert detail["title"] == "Annual leave"  # automatic title after the first answer
+
+
+def test_message_text_is_stored_encrypted(user: TestClient, env: dict[str, Any]) -> None:
+    send(user, new_conversation(user), "How many days of leave do I get?")
+    for row in query(env["dsn"], "SELECT content_enc FROM messages"):
+        assert b"leave" not in bytes(row["content_enc"])
+
+
+# --- Check: users can't read each other's conversations --------------------------------------
+
+
+def test_check_users_cannot_read_each_others_conversations(
+    user: TestClient,
+    env: dict[str, Any],
+) -> None:
+    conversation_id = new_conversation(user)
+    stream = send(user, conversation_id, "How many days of leave do I get?")
+    message_id = stream[0][1]["message_id"]
+
+    add_person(env["dsn"], "other@example.com")
+    other = sign_in(env["client"], "other@example.com")
+    assert other.get("/api/conversations").json() == []
+    base = f"/api/conversations/{conversation_id}"
+    attempts = [
+        other.get(base),
+        other.patch(base, json={"title": "mine now"}),
+        other.post(f"{base}/messages", json={"text": "hello"}),
+        other.post(f"{base}/regenerate"),
+        other.post(f"{base}/stop"),
+        other.post(f"/api/messages/{message_id}/feedback", json={"value": 1}),
+        other.delete(base),
+    ]
+    for response in attempts:
+        assert response.status_code == 404, (response.request.url, response.text)
+        assert response.json()["code"] == "not_found"
+    assert len(query(env["dsn"], "SELECT id FROM messages")) == 2  # nothing added or deleted
+    assert query(env["dsn"], "SELECT title FROM conversations")[0]["title"] == "Annual leave"
+
+
+def test_signed_out_requests_are_refused(env: dict[str, Any]) -> None:
+    client = env["client"]
+    assert client.get("/api/conversations").status_code == 401
+    assert client.post("/api/conversations", json={}).status_code == 401
+
+
+# --- The rest of the API ---------------------------------------------------------------------
+
+
+def test_list_rename_forget_and_delete(user: TestClient, env: dict[str, Any]) -> None:
+    first, second = new_conversation(user), new_conversation(user)
+    send(user, second, "How many days of leave do I get?")
+    listed = user.get("/api/conversations").json()
+    assert [c["id"] for c in listed] == [second, first]  # most recent message first
+
+    renamed = user.patch(f"/api/conversations/{first}", json={"title": "Trip", "remember": False})
+    assert renamed.status_code == 200
+    assert (renamed.json()["title"], renamed.json()["remember"]) == ("Trip", False)
+
+    assert user.delete(f"/api/conversations/{second}").status_code == 204
+    assert [c["id"] for c in user.get("/api/conversations").json()] == [first]
+    assert query(env["dsn"], "SELECT count(*) AS n FROM messages")[0]["n"] == 0
+    actions = [r["action"] for r in query(env["dsn"], "SELECT action FROM audit_log")]
+    assert "conversation.delete" in actions
+
+
+def test_feedback_on_an_answer(user: TestClient, env: dict[str, Any]) -> None:
+    conversation_id = new_conversation(user)
+    message_id = send(user, conversation_id, "How much leave?")[0][1]["message_id"]
+    response = user.post(
+        f"/api/messages/{message_id}/feedback", json={"value": -1, "note": "Out of date"}
+    )
+    assert response.status_code == 204
+    sql = "SELECT feedback, feedback_note FROM messages WHERE id = $1"
+    row = query(env["dsn"], sql, uuid.UUID(message_id))[0]
+    assert (row["feedback"], row["feedback_note"]) == (-1, "Out of date")
+    assert user.post(f"/api/messages/{message_id}/feedback", json={"value": 2}).status_code == 422
+
+
+def test_feedback_only_on_answers(user: TestClient) -> None:
+    conversation_id = new_conversation(user)
+    send(user, conversation_id, "How much leave?")
+    question = user.get(f"/api/conversations/{conversation_id}").json()["messages"][0]
+    response = user.post(f"/api/messages/{question['id']}/feedback", json={"value": 1})
+    assert response.status_code == 404
+
+
+def test_regenerate_replaces_the_last_answer(user: TestClient) -> None:
+    conversation_id = new_conversation(user)
+    first = send(user, conversation_id, "How much leave?")[0][1]["message_id"]
+    response = user.post(f"/api/conversations/{conversation_id}/regenerate")
+    assert response.status_code == 200
+    stream = events(response.text)
+    assert [name for name, _ in stream][0] == "start"
+    messages = user.get(f"/api/conversations/{conversation_id}").json()["messages"]
+    assert [m["role"] for m in messages] == ["user", "assistant"]
+    assert messages[1]["id"] == stream[0][1]["message_id"] != first
+    assert messages[0]["text"] == "How much leave?"
+
+
+def test_regenerate_needs_a_question(user: TestClient) -> None:
+    response = user.post(f"/api/conversations/{new_conversation(user)}/regenerate")
+    assert response.status_code == 409
+
+
+def test_stop_without_a_running_answer(user: TestClient) -> None:
+    response = user.post(f"/api/conversations/{new_conversation(user)}/stop")
+    assert response.status_code == 200
+    assert response.json() == {"stopped": False}
+
+
+def test_empty_and_huge_messages_are_refused(user: TestClient) -> None:
+    conversation_id = new_conversation(user)
+    path = f"/api/conversations/{conversation_id}/messages"
+    assert user.post(path, json={"text": "  "}).status_code == 422
+    assert user.post(path, json={"text": "x" * 20_001}).status_code == 422
+
+
+def test_a_model_failure_ends_the_stream_with_an_error_event(
+    user: TestClient,
+    env: dict[str, Any],
+) -> None:
+    query(env["dsn"], "UPDATE model_profiles SET chat_model = 'Fake:fake/error-500'")
+    stream = send(user, new_conversation(user), "How much leave?")
+    assert [name for name, _ in stream][0] == "start"
+    name, data = stream[-1]
+    assert name == "error"
+    assert data["code"] == "model_unavailable"
+    assert "try again" in data["text"].lower()
+
+
+def test_no_model_set_up_is_a_clear_error_event(user: TestClient, env: dict[str, Any]) -> None:
+    query(env["dsn"], "DELETE FROM model_profiles")
+    stream = send(user, new_conversation(user), "How much leave?")
+    assert stream[-1][0] == "error"
+    assert stream[-1][1]["code"] == "model_config"
