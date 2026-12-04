@@ -3,7 +3,8 @@ a message (the answer streams back as Server-Sent Events), stop, regenerate and 
 
 Every route works only on the signed-in person's own conversations; anything else is
 "not found" (§6.4, tested in the access leak suite, task 5.6). Message text is encrypted
-with the `messages` data key and never logged.
+with the `messages` data key and never logged. Files and images are uploaded to a
+conversation and attached to a message by ID (task 5.4, §11).
 """
 
 from __future__ import annotations
@@ -16,12 +17,21 @@ from typing import Annotated, Any, Literal
 
 import asyncpg
 import structlog
-from fastapi import APIRouter, Depends, FastAPI, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, File, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from lumen import audit
 from lumen.api.deps import SignedIn, db_connection, require_user, settings_of
+from lumen.chat.files import (
+    MAX_DOCUMENT_BYTES,
+    MAX_FILES_PER_MESSAGE,
+    FileTooBig,
+    add_chat_file,
+    check_attachable,
+    remove_stored,
+    stored_paths,
+)
 from lumen.chat.prompt import load_persona
 from lumen.chat.store import (
     ConversationRow,
@@ -72,6 +82,7 @@ class MessageOut(BaseModel):
     confidence: float | None
     feedback: int | None
     created_at: datetime
+    attachments: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ConversationDetail(ConversationOut):
@@ -89,6 +100,7 @@ class ConversationChange(BaseModel):
 
 class NewMessage(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARACTERS)
+    file_ids: list[uuid.UUID] = Field(default_factory=list, max_length=MAX_FILES_PER_MESSAGE)
 
     @field_validator("text")
     @classmethod
@@ -96,6 +108,14 @@ class NewMessage(BaseModel):
         if not value.strip():
             raise ValueError("the message is empty")
         return value
+
+
+class ChatFileOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    mime_type: str
+    size_bytes: int
+    kind: str  # image | document
 
 
 class FeedbackIn(BaseModel):
@@ -162,6 +182,7 @@ async def read(
                 confidence=m.confidence,
                 feedback=m.feedback,
                 created_at=m.created_at,
+                attachments=m.attachments,
             )
             for m in messages
         ],
@@ -180,14 +201,70 @@ async def change(
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204)
-async def delete(conversation_id: uuid.UUID, user: User, conn: Conn) -> Response:
-    """Delete the conversation and its messages (audited without content)."""
+async def delete(conversation_id: uuid.UUID, request: Request, user: User, conn: Conn) -> Response:
+    """Delete the conversation, its messages and its files (audited without content)."""
     async with conn.transaction():
+        paths = await stored_paths(conn, conversation_id)
         await delete_conversation(conn, conversation_id, user.id)
         await audit.write(
             conn, user.id, "conversation.delete", target=f"conversation:{conversation_id}"
         )
+    await asyncio.to_thread(remove_stored, settings_of(request), paths)
     return Response(status_code=204)
+
+
+# --- Files and images ------------------------------------------------------------------------
+
+
+@router.post("/conversations/{conversation_id}/files", response_model=ChatFileOut, status_code=201)
+async def add_file(
+    conversation_id: uuid.UUID,
+    request: Request,
+    user: User,
+    conn: Conn,
+    file: Annotated[UploadFile, File(description="An image or a document, for this chat.")],
+) -> ChatFileOut:
+    """Upload a file or image to the conversation; attach it to a message by its ID. A
+    document is read, screened for personal data and made searchable in this conversation
+    only (§11)."""
+    await get_conversation(conn, conversation_id, user.id)
+    data = await file.read(MAX_DOCUMENT_BYTES + 1)
+    if len(data) > MAX_DOCUMENT_BYTES:
+        raise FileTooBig(f"Files can be at most {MAX_DOCUMENT_BYTES // (1024 * 1024)} MB.")
+    app: FastAPI = request.app
+    settings = await load_runtime_settings(conn, app.state.settings)
+    box = await load_box(conn, app.state.settings)
+    embedder, _ = await _search_models(app, settings)
+    async with conn.transaction():
+        info, findings = await add_chat_file(
+            conn,
+            settings=settings,
+            box=box,
+            embedder=embedder,
+            conversation_id=conversation_id,
+            user_id=user.id,
+            name=file.filename or "file",
+            data=data,
+        )
+        await audit.write(
+            conn,
+            user.id,
+            "chat_file.add",
+            target=f"conversation:{conversation_id}",
+            details={
+                "kind": info.kind,
+                "mime": info.mime_type,
+                "size_bytes": info.size_bytes,
+                "personal_data": findings,
+            },
+        )
+    return ChatFileOut(
+        id=info.id,
+        name=info.name,
+        mime_type=info.mime_type,
+        size_bytes=info.size_bytes,
+        kind=info.kind,
+    )
 
 
 # --- Answering -------------------------------------------------------------------------------
@@ -199,7 +276,10 @@ async def send(
 ) -> StreamingResponse:
     """Send a message; the answer streams back as Server-Sent Events (§18.1)."""
     await get_conversation(conn, conversation_id, user.id)
-    return _stream(request, user, conversation_id, body.text, regenerate=False)
+    await check_attachable(conn, conversation_id, body.file_ids)
+    return _stream(
+        request, user, conversation_id, body.text, regenerate=False, file_ids=body.file_ids
+    )
 
 
 @router.post("/conversations/{conversation_id}/regenerate")
@@ -234,6 +314,7 @@ def _stream(
     text: str,
     *,
     regenerate: bool,
+    file_ids: list[uuid.UUID] | None = None,
 ) -> StreamingResponse:
     running = _running(request)
     stop_signal = running.start(conversation_id)  # 409 if an answer is already running
@@ -254,6 +335,7 @@ def _stream(
                         text,
                         stop=stop_signal,
                         regenerate=regenerate,
+                        file_ids=file_ids or (),
                     ):
                         for chunk in event_for(event):
                             yield chunk

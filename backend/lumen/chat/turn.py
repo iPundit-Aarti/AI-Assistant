@@ -3,7 +3,8 @@
 ```
 1. Who is this?              principals of the user; their own conversation only
 2. Is a person handling it?  state with_agent → forward to the agent (hook), stop
-3. Attachments               hook (task 5.4)
+3. Attachments               images to a model that takes them, else their text as
+                             sources; documents are searched in step 5 (task 5.4)
 4. Understand the question   helper model: {search_query, needs_search, wants_person_data,
                              wants_human}; if it fails, search the question as written
 5. Search, memories, tools   hybrid search if needed; memories (hook, task 9.x);
@@ -27,6 +28,7 @@ connection. Logs and the audit log never hold message text (AGENTS §2 rule 6).
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import hashlib
 import html
@@ -34,8 +36,8 @@ import json
 import string
 import time
 import uuid
-from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
 import asyncpg
@@ -44,7 +46,8 @@ from pydantic import BaseModel
 
 from lumen import audit
 from lumen.access.principals import principals_for
-from lumen.chat.answer import LOW_CONFIDENCE, clean_citations, confidence
+from lumen.chat.answer import BEST_RRF, LOW_CONFIDENCE, clean_citations, confidence
+from lumen.chat.files import IMAGE_NOTE, Attachment, attachments_json, load_attachments
 from lumen.chat.prompt import (
     UNDERSTAND_PROMPT,
     Persona,
@@ -170,10 +173,6 @@ async def forward_to_agent(conn: asyncpg.Connection, conversation: Conversation)
     """Step 2: tell the agent about the new message (task 10.1)."""
 
 
-async def prepare_attachments(conn: asyncpg.Connection, conversation: Conversation) -> None:
-    """Step 3: images to the vision path, documents to `chat_file_chunks` (task 5.4)."""
-
-
 async def recall_memories(
     conn: asyncpg.Connection, conversation: Conversation, principals: frozenset[str]
 ) -> list[str]:
@@ -284,9 +283,11 @@ async def run_turn(
     *,
     stop: asyncio.Event | None = None,
     regenerate: bool = False,
+    file_ids: Sequence[uuid.UUID] = (),
 ) -> AsyncIterator[TurnEvent]:
-    """Answer one message from `user_id` in their conversation (with `regenerate`, answer
-    their last message again; `text` is then ignored)."""
+    """Answer one message from `user_id` in their conversation, with the chat files
+    `file_ids` attached (with `regenerate`, answer their last message again, with its
+    attachments; `text` and `file_ids` are then ignored)."""
     started = time.monotonic()
     timings: dict[str, int] = {}
 
@@ -294,26 +295,41 @@ async def run_turn(
     principals = await principals_for(conn, user_id)
     conversation = await load_conversation(conn, conversation_id, user_id)
     if regenerate:
-        text = await prepare_regenerate(conn, ctx.box, conversation_id)
+        text, earlier_files = await prepare_regenerate(conn, ctx.box, conversation_id)
+        attachments = await load_attachments(
+            conn, ctx.settings, ctx.box, conversation_id, earlier_files, strict=False
+        )
         history = (await recent_history(conn, ctx.box, conversation_id))[:-1]
     else:
+        attachments = await load_attachments(
+            conn, ctx.settings, ctx.box, conversation_id, list(file_ids)
+        )
         history = await recent_history(conn, ctx.box, conversation_id)
-        user_message_id = await save_user_message(conn, ctx.box, conversation_id, user_id, text)
+        user_message_id = await save_user_message(
+            conn, ctx.box, conversation_id, user_id, text, attachments_json(attachments)
+        )
 
         # 2. Is a person handling it?
         if conversation.state == "with_agent":
             await forward_to_agent(conn, conversation)
             yield Forwarded(user_message_id)
             return
-    message_id = uuid7()
-    yield Started(message_id, ctx.profile.chat_model)
 
-    # 3. Attachments.
-    await prepare_attachments(conn, conversation)
+    # 3. Attachments: images to a model that takes them, else the text found in them.
+    images = [a for a in attachments if a.kind == "image"]
+    sees_images = bool(images) and bool(ctx.profile.capabilities.get("vision"))
+    profile = _vision_profile(ctx.profile) if sees_images else ctx.profile
+    image_sources = [] if sees_images else _image_sources(images)
+    message_id = uuid7()
+    yield Started(message_id, profile.chat_model)
 
     # 4. Understand the question.
     step = time.monotonic()
     understanding = await understand(ctx, text, history)
+    if any(a.kind == "document" for a in attachments) and not understanding.needs_search:
+        understanding = understanding.model_copy(
+            update={"needs_search": True, "search_query": understanding.search_query or text}
+        )
     timings["understand_ms"] = _ms(step)
 
     # 5-6. Memories, tools, search and rerank, within the context budget.
@@ -323,7 +339,7 @@ async def run_turn(
     tools: list[dict[str, Any]] = []
     if ctx.profile.capabilities.get("tools"):
         tools = [SEARCH_KNOWLEDGE, *other_tools(principals)]
-    sources: list[Source] | None = None
+    sources: list[Source] | None = image_sources or None
     if understanding.needs_search:
         found = await find_sources(
             conn,
@@ -333,18 +349,29 @@ async def run_turn(
             understanding.search_query,
             principals,
             user_id,
+            first_number=len(image_sources) + 1,
+            conversation_id=conversation_id,
+            box=ctx.box,
         )
         timings["search_ms"], timings["rerank_ms"] = found.search_ms, found.rerank_ms
         used_by_others = sum(estimate_tokens(m["content"]) for m in history) + sum(
             estimate_tokens(m) for m in memories
         )
-        sources = fit_budget(found.sources, int(window * SOURCE_SHARE) - used_by_others)
+        searched = fit_budget(found.sources, int(window * SOURCE_SHARE) - used_by_others)
+        sources = [*image_sources, *searched]
         yield Status(f"Reading {len(sources)} sources" if sources else "No matching sources")
     else:
         yield Status("Answering")
 
     # 7. Build the prompt.
-    messages = build_messages(ctx.persona, sources, memories, history, text)
+    messages = build_messages(
+        ctx.persona,
+        sources,
+        memories,
+        history,
+        text,
+        images=[_data_url(a) for a in images] if sees_images else None,
+    )
     if not tools and understanding.wants_person_data:
         record = await person_data_without_tools(conn, understanding)
         if record:
@@ -360,7 +387,7 @@ async def run_turn(
         offered = tools if round_number < MAX_TOOL_ROUNDS else []
         calls: list[ToolCall] = []
         model_events: AsyncIterator[ChatEvent] = ctx.gateway.stream_chat(
-            ctx.profile, messages, offered or None
+            profile, messages, offered or None
         )
         async for event in until_stopped(model_events, stop):
             if isinstance(event, TextDelta):
@@ -391,17 +418,27 @@ async def run_turn(
         for call in calls:
             yield ToolState(call.id, call.name, "running")
             result, ok, new_sources = await _run_tool(
-                conn, ctx, call, principals, user_id, first_number=len(all_sources) + 1
+                conn,
+                ctx,
+                call,
+                principals,
+                user_id,
+                first_number=len(all_sources) + 1,
+                call_conversation=conversation_id,
             )
             yield ToolState(call.id, call.name, "done" if ok else "failed")
             all_sources += new_sources
             tool_log.append({"name": call.name, "args_summary": _argument_names(call), "ok": ok})
             messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
     timings["first_token_ms"] = first_token if first_token is not None else _ms(started)
+    stopped = stop is not None and stop.is_set()
+    if images and not sees_images and not stopped:
+        note = "\n\n" + IMAGE_NOTE  # §11: the model couldn't see the image itself
+        parts.append(note)
+        yield TextDelta(note)
 
     # 9. Check the answer.
     by_number = {source.n: source for source in all_sources}
-    stopped = stop is not None and stop.is_set()
     answer_text, cited = clean_citations("".join(parts).strip(), set(by_number))
     score = confidence(answer_text, all_sources, searched=understanding.needs_search)
     citations = [
@@ -411,6 +448,7 @@ async def run_turn(
             "document_id": str(by_number[n].document_id),
             "title": by_number[n].title,
             "url": by_number[n].url,
+            "origin": by_number[n].origin,
         }
         for n in cited
     ]
@@ -483,6 +521,39 @@ async def run_turn(
     yield done
 
 
+def _vision_profile(profile: Profile) -> Profile:
+    """The profile answering a question with images: its vision model if it has one
+    (whose fallbacks are unknown), else the chat model, which takes images."""
+    if profile.vision_model:
+        return replace(profile, chat_model=profile.vision_model, fallback_models=[])
+    return profile
+
+
+def _image_sources(images: list[Attachment]) -> list[Source]:
+    """For a model without images: the text found in each image, as a source."""
+    return [
+        Source(
+            n=index,
+            chunk_id=image.id,
+            document_id=image.id,
+            title=f"Attached image: {image.name}",
+            heading=None,
+            url=None,
+            updated_at=None,
+            text=image.text or "(No text was found in the image.)",
+            rrf_score=BEST_RRF,  # the person chose it: as relevant as a source can be
+            rerank_score=None,
+            origin="chat_file",
+        )
+        for index, image in enumerate(images, start=1)
+    ]
+
+
+def _data_url(image: Attachment) -> str:
+    data = base64.b64encode(image.content or b"").decode("ascii")
+    return f"data:{image.mime_type};base64,{data}"
+
+
 def _argument_names(call: ToolCall) -> str:
     """Which arguments the model sent, never their values (they may hold personal data)."""
     try:
@@ -500,6 +571,7 @@ async def _run_tool(
     user_id: uuid.UUID,
     *,
     first_number: int,
+    call_conversation: uuid.UUID,
 ) -> tuple[str, bool, list[Source]]:
     """Run one tool call; the result goes back to the model inside `<tool_result>`."""
     if call.name != "search_knowledge":
@@ -519,6 +591,8 @@ async def _run_tool(
         principals,
         user_id,
         first_number=first_number,
+        conversation_id=call_conversation,
+        box=ctx.box,
     )
     return _tool_result(call.name, render_sources(found.sources)), True, found.sources
 

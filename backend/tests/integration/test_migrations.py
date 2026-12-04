@@ -22,6 +22,7 @@ CORE_TABLES = {
     "groups", "group_members", "role_grants", "source_identities",  # task 4.1
     "model_providers", "model_profiles", "model_usage_daily",  # task 5.1
     "conversations", "messages", "answer_traces",  # task 5.2
+    "chat_files", "chat_file_chunks",  # task 5.4
 }  # fmt: skip
 
 

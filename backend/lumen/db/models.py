@@ -1,9 +1,10 @@
 """SQLAlchemy models for the core schema (task 1.1).
 
 Tables from DESIGN §5.1 (users, settings, sessions, groups, group_members, role_grants,
-source_identities), §5.2 (connectors, access_rules, documents,
-chunks), §5.4 (conversations, messages), §7 (jobs, schedules) and §5.5 (audit_log,
-model_providers, model_profiles, answer_traces, plus model_usage_daily from task 5.1).
+source_identities), §5.2 (connectors, access_rules, documents, chunks), §5.4
+(conversations, messages, chat_files, chat_file_chunks), §7 (jobs, schedules) and §5.5
+(audit_log, model_providers, model_profiles, answer_traces, plus model_usage_daily from
+task 5.1).
 Other tables come with the phases that need them. The migration in `backend/migrations/`
 creates exactly this schema.
 IDs are UUIDv7 made by the application (AGENTS.md); times are UTC with time zone.
@@ -486,3 +487,45 @@ class AnswerTrace(Base):
     tool_names: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     timings: Mapped[Any] = mapped_column(JSONB, nullable=False)
     created_at: Mapped[datetime] = _now()
+
+
+# --- §5.4 Files and images in chat (task 5.4) -----------------------------------------------
+
+
+class ChatFile(Base):
+    """A file attached in chat (not part of the knowledge base)."""
+
+    __tablename__ = "chat_files"
+    __table_args__ = (Index("chat_files_conversation", "conversation_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    mime_type: Mapped[str] = mapped_column(Text, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    file_path: Mapped[str] = mapped_column(Text, nullable=False)
+    extracted_text_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    has_personal_data: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    pii_findings: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))
+    created_at: Mapped[datetime] = _now()
+
+
+class ChatFileChunk(Base):
+    """A chunk of a chat file, searchable only in its conversation."""
+
+    __tablename__ = "chat_file_chunks"
+    __table_args__ = (Index("chat_file_chunks_conversation", "conversation_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    chat_file_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("chat_files.id", ondelete="CASCADE"), nullable=False
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    text_enc: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    embedding: Mapped[Any] = mapped_column(HALFVEC(EMBEDDING_DIMENSIONS))

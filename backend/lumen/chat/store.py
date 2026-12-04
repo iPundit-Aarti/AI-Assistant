@@ -60,6 +60,7 @@ class StoredMessage:
     confidence: float | None
     feedback: int | None
     created_at: datetime
+    attachments: list[dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -154,16 +155,19 @@ async def save_user_message(
     conversation_id: uuid.UUID,
     user_id: uuid.UUID,
     text: str,
+    attachments: list[dict[str, Any]] | None = None,
 ) -> uuid.UUID:
-    """Save the person's message (encrypted); returns its ID."""
+    """Save the person's message (encrypted) with its attachments' names (§5.4: no
+    content); returns its ID."""
     message_id = uuid7()
     await conn.execute(
-        "INSERT INTO messages (id, conversation_id, role, author_id, content_enc) "
-        "VALUES ($1, $2, 'user', $3, $4)",
+        "INSERT INTO messages (id, conversation_id, role, author_id, content_enc, attachments) "
+        "VALUES ($1, $2, 'user', $3, $4, $5::jsonb)",
         message_id,
         conversation_id,
         user_id,
         box.encrypt("messages", text.encode("utf-8")),
+        json.dumps(attachments or []),
     )
     await _touch(conn, conversation_id)
     return message_id
@@ -286,8 +290,8 @@ async def list_messages(
     """Every message of a conversation, oldest first, decrypted. Check the conversation
     belongs to the person first (`get_conversation`)."""
     rows = await conn.fetch(
-        "SELECT id, role, content_enc, citations, confidence, feedback, created_at "
-        "FROM messages WHERE conversation_id = $1 ORDER BY created_at, id",
+        "SELECT id, role, content_enc, citations, confidence, feedback, created_at, "
+        "attachments FROM messages WHERE conversation_id = $1 ORDER BY created_at, id",
         conversation_id,
     )
     return [
@@ -299,6 +303,7 @@ async def list_messages(
             confidence=row["confidence"],
             feedback=row["feedback"],
             created_at=row["created_at"],
+            attachments=_json_list(row["attachments"]),
         )
         for row in rows
     ]
@@ -401,10 +406,13 @@ async def has_question(conn: asyncpg.Connection, conversation_id: uuid.UUID) -> 
     )
 
 
-async def prepare_regenerate(conn: asyncpg.Connection, box: Box, conversation_id: uuid.UUID) -> str:
-    """Delete the answers after the last question and return that question's text."""
+async def prepare_regenerate(
+    conn: asyncpg.Connection, box: Box, conversation_id: uuid.UUID
+) -> tuple[str, list[uuid.UUID]]:
+    """Delete the answers after the last question and return that question's text and the
+    IDs of the files attached to it."""
     row = await conn.fetchrow(
-        "SELECT id, created_at, content_enc FROM messages "
+        "SELECT id, created_at, content_enc, attachments FROM messages "
         "WHERE conversation_id = $1 AND role = 'user' "
         "ORDER BY created_at DESC, id DESC LIMIT 1",
         conversation_id,
@@ -418,4 +426,5 @@ async def prepare_regenerate(conn: asyncpg.Connection, box: Box, conversation_id
         row["created_at"],
         row["id"],
     )
-    return box.decrypt("messages", row["content_enc"]).decode("utf-8")
+    file_ids = [uuid.UUID(str(a["file_id"])) for a in _json_list(row["attachments"])]
+    return box.decrypt("messages", row["content_enc"]).decode("utf-8"), file_ids
