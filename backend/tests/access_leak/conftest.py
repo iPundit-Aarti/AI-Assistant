@@ -1,6 +1,7 @@
 """Set-up for the access leak suite: the fictional company (company.py) loaded into a real
 Postgres through the admin API and the real worker, the way an admin would set it up,
-then checked against the ground truth before any question is asked."""
+then checked against the ground truth before any question is asked. The two personal
+datasets are created and imported through the admin API too."""
 
 # The `env` fixture is imported from test_admin_api and used as an argument.
 # ruff: noqa: F811
@@ -8,6 +9,7 @@ then checked against the ground truth before any question is asked."""
 from __future__ import annotations
 
 import json
+from collections import Counter
 from typing import Any
 
 import pytest
@@ -16,6 +18,7 @@ from fastapi.testclient import TestClient
 from lumen.access.principals import forget
 from lumen.auth.passwords import hash_password
 from lumen.ids import uuid7
+from lumen.tools.personal import GET_MY_RECORD, LOOKUP_PERSON_RECORD
 
 from ..integration.conftest import admin_url, fresh_database  # noqa: F401 (fixtures)
 from ..integration.test_access_admin import add_group, add_member
@@ -30,7 +33,22 @@ from ..integration.test_admin_api import (  # noqa: F401 (fixture)
     upload_source,
     work,
 )
-from .company import DRIVE, GRANTED_GROUP, GRANTED_ROLE, ROLES, RULES, SPACE, WIKI, build_company
+from ..integration.test_personal_datasets import as_csv, import_file
+from .company import (
+    DATASETS,
+    DRIVE,
+    GRANTED_GROUP,
+    GRANTED_ROLE,
+    LOOKUP_REASON,
+    PAY,
+    ROLES,
+    RULES,
+    SPACE,
+    STRANGERS,
+    WIKI,
+    Company,
+    build_company,
+)
 
 # The helper model asks for a search of the question as written (empty search_query).
 UNDERSTANDING = {
@@ -40,6 +58,18 @@ UNDERSTANDING = {
     "wants_human": False,
     "title": "A question",
 }
+
+
+def tool_arguments(dataset: str, email: str) -> dict[str, Any]:
+    """What the answering model passes to the personal-data tools: `dataset`, and `email`
+    as the person (`get_my_record` must ignore it; `lookup_person_record` uses it)."""
+    return {
+        GET_MY_RECORD: {"dataset": dataset, "person_email": email},
+        LOOKUP_PERSON_RECORD: {"dataset": dataset, "person_email": email, "reason": LOOKUP_REASON},
+    }
+
+
+DEFAULT_TOOL_ARGUMENTS = tool_arguments(PAY.name, "person01@example.com")
 
 
 @pytest.fixture
@@ -79,8 +109,11 @@ def company(env: dict[str, Any]) -> dict[str, Any]:
             )
             assert response.status_code == 200, response.text
     work(env)
-    _add_model(dsn)
+    _add_datasets(admin, built)
+    use_model(dsn)
     _check_stored_access(dsn, built)
+    _check_stored_records(dsn, built, ids)
+    _check_records_stay_out_of_everything_else(dsn, built)
     forget()
     return {"company": built, "ids": ids, "client": env["client"], "env": env}
 
@@ -117,21 +150,69 @@ def _add_people(dsn: str) -> dict[int, Any]:
     return ids
 
 
-def _add_model(dsn: str) -> None:
-    """The echo model (it repeats everything it is sent) with tools, so every source and
-    tool result reaches the answer, the citations and the stream."""
+def _add_datasets(admin: TestClient, built: Company) -> None:
+    """The personal datasets, set up and imported as an admin would (CSV files)."""
+    for spec in DATASETS:
+        fields = [
+            {
+                "name": field,
+                "label": field.replace("_", " ").capitalize(),
+                "type": "text",
+                "description": field.replace("_", " "),
+                "sensitive": spec is PAY,
+            }
+            for field in spec.fields
+        ]
+        created = admin.post(
+            "/api/admin/datasets",
+            json={
+                "name": spec.name,
+                "description": spec.description,
+                "owner_match_column": "email",
+                "key_column": "row_id",
+                "fields": fields,
+                "admin_roles": list(spec.admin_roles),
+            },
+        )
+        assert created.status_code == 201, created.text
+        rows = [
+            {"row_id": r.key, "email": r.email, **r.values}
+            for r in built.records
+            if r.dataset == spec.name
+        ]
+        imported = import_file(admin, created.json()["id"], f"{spec.name}.csv", as_csv(rows))
+        assert imported.status_code == 200, imported.text
+
+
+def use_model(
+    dsn: str,
+    *,
+    tools: bool = True,
+    understanding: dict[str, Any] | None = None,
+    arguments: dict[str, Any] | None = None,
+) -> None:
+    """Make the echo model (it repeats everything it is sent) the default, so every source
+    and tool result reaches the answer, the citations and the stream. `arguments` are what
+    it passes to a tool the question names (DEFAULT_TOOL_ARGUMENTS if None). The model is
+    read from the database for each message, so this can change between questions."""
+    config = {
+        "json": json.dumps(understanding or UNDERSTANDING),
+        "tool_arguments": arguments or DEFAULT_TOOL_ARGUMENTS,
+    }
+    query(dsn, "DELETE FROM model_profiles")
+    query(dsn, "DELETE FROM model_providers")
     query(
         dsn,
         "INSERT INTO model_providers (id, kind, name, config) VALUES ($1, 'fake', 'Fake', $2)",
         uuid7(),
-        json.dumps({"json": json.dumps(UNDERSTANDING)}),
+        json.dumps(config),
     )
     query(
         dsn,
         "INSERT INTO model_profiles (id, name, chat_model, helper_model, capabilities, "
         "is_default) VALUES ($1, 'Default', 'Fake:fake/echo', 'Fake:fake/helper', $2, true)",
         uuid7(),
-        json.dumps({"chat": True, "tools": True, "context_window": 32768}),
+        json.dumps({"chat": True, "tools": tools, "context_window": 32768}),
     )
 
 
@@ -173,3 +254,34 @@ def ask() -> Any:
         return response.text
 
     return send
+
+
+def _check_stored_records(dsn: str, built: Company, ids: dict[int, Any]) -> None:
+    """The import worked: each person owns exactly their rows; strangers' rows are
+    unmatched (else the personal-data checks prove nothing)."""
+    stored = {
+        (r["name"], str(r["owner_user_id"])): r["n"]
+        for r in query(
+            dsn,
+            "SELECT d.name, r.owner_user_id, count(*) AS n FROM personal.records r "
+            "JOIN personal.datasets d ON d.id = r.dataset_id GROUP BY 1, 2",
+        )
+    }
+    owner = {p.email: str(ids[p.number]) for p in built.people}
+    expected = Counter((r.dataset, owner[r.email]) for r in built.records if r.email in owner)
+    assert stored == dict(expected)
+    unmatched = query(dsn, "SELECT count(*) AS n FROM personal.unmatched_rows")
+    assert unmatched[0]["n"] == STRANGERS * len(DATASETS)
+
+
+TABLES_WITHOUT_RECORDS = ("documents", "chunks", "jobs", "audit_log", "personal.unmatched_rows")
+
+
+def _check_records_stay_out_of_everything_else(dsn: str, built: Company) -> None:
+    """AGENTS §2 rule 2: no record value in documents, chunks (so never in an embedding
+    or a search), jobs, the audit log or the unmatched rows."""
+    values = built.record_values()
+    for table in TABLES_WITHOUT_RECORDS:
+        rows = query(dsn, f"SELECT coalesce(string_agg(t::text, ' '), '') AS t FROM {table} t")  # noqa: S608 (fixed names)
+        found = sorted(v for v in values if v in rows[0]["t"])
+        assert found == [], (table, found[:5])
