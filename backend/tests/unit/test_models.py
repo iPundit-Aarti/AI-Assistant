@@ -22,11 +22,14 @@ CORE_TABLES = {
     "group_members",
     "role_grants",
     "source_identities",
+    "model_providers",  # task 5.1
+    "model_profiles",
+    "model_usage_daily",
 }
 
 
 def test_core_tables_and_no_others() -> None:
-    """Only the tables built so far (1.1, 2.1, 4.1); others come with the phases that need them."""
+    """Only the tables built so far (1.1, 2.1, 4.1, 5.1); later phases add others."""
     assert set(Base.metadata.tables) == CORE_TABLES
 
 

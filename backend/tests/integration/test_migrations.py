@@ -20,6 +20,7 @@ CORE_TABLES = {
     "users", "settings", "connectors", "access_rules", "documents", "chunks",
     "jobs", "schedules", "audit_log", "sessions",
     "groups", "group_members", "role_grants", "source_identities",  # task 4.1
+    "model_providers", "model_profiles", "model_usage_daily",  # task 5.1
 }  # fmt: skip
 
 

@@ -1,0 +1,108 @@
+"""A fake AI provider for tests and offline development (AGENTS.md: everyday tests use the
+fake model). Providers of kind `fake` never call out.
+
+What the fake model does depends on its name, e.g. `Fake:fake/chat`:
+- `error-500`, `timeout`, `rate-limit`, `auth-error`: raise that LiteLLM error.
+- `fail-midway`: streams the reply, then fails with a server error.
+- `no-tools`: never calls tools. Any other name calls a tool when the last user message
+  names it (arguments `{}`).
+- `vision`: accepts images. Any other name rejects them, like a text-only model.
+- Otherwise it answers with the provider's `config.reply` (`config.json` for JSON calls)
+  and counts one token per word. `config.context_window` is reported by the Test.
+
+`calls` lists every model name called, in order, for tests to check retries.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import AsyncIterator
+from typing import Any
+
+from lumen.llm.types import TextDelta, Tokens, ToolCall
+
+DEFAULT_REPLY = "This is a fake answer."
+calls: list[str] = []
+
+
+def _litellm() -> Any:
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    import litellm  # noqa: PLC0415
+
+    return litellm
+
+
+def _text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+    return ""
+
+
+def _has_image(messages: list[dict[str, Any]]) -> bool:
+    return any(
+        isinstance(part, dict) and part.get("type") == "image_url"
+        for message in messages
+        if isinstance(message.get("content"), list)
+        for part in message["content"]
+    )
+
+
+def _raise_named_error(model: str) -> None:
+    errors = _litellm().exceptions
+    arguments = {"message": "fake failure", "llm_provider": "fake", "model": model}
+    if "error-500" in model:
+        raise errors.InternalServerError(**arguments)
+    if "timeout" in model:
+        raise errors.Timeout(**arguments)
+    if "rate-limit" in model:
+        raise errors.RateLimitError(**arguments)
+    if "auth-error" in model:
+        raise errors.AuthenticationError(**arguments)
+
+
+def _tool_to_call(
+    model: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None
+) -> str | None:
+    if not tools or "no-tools" in model:
+        return None
+    last_user = next((m for m in reversed(messages) if m.get("role") == "user"), None)
+    asked = _text(last_user.get("content")) if last_user else ""
+    for tool in tools:
+        name = str(tool.get("function", {}).get("name", ""))
+        if name and name in asked:
+            return name
+    return None
+
+
+async def stream(
+    model: str,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+    config: dict[str, Any],
+    *,
+    want_json: bool = False,
+) -> AsyncIterator[TextDelta | ToolCall | Tokens]:
+    """Answer like a streaming LiteLLM call would, without any network."""
+    calls.append(model)
+    _raise_named_error(model)
+    if _has_image(messages) and "vision" not in model:
+        raise _litellm().exceptions.BadRequestError(
+            message="this fake model takes no images", model=model, llm_provider="fake"
+        )
+    tokens_in = max(1, sum(len(_text(m.get("content")).split()) for m in messages))
+    tool = _tool_to_call(model, messages, tools)
+    if tool:
+        yield ToolCall(id="call_1", name=tool, arguments="{}")
+        yield Tokens(tokens_in=tokens_in, tokens_out=1)
+        return
+    reply = str(config.get("json", "{}")) if want_json else str(config.get("reply", DEFAULT_REPLY))
+    words = reply.split(" ")
+    for index, word in enumerate(words):
+        yield TextDelta(word if index == len(words) - 1 else word + " ")
+    if "fail-midway" in model:
+        raise _litellm().exceptions.InternalServerError(
+            message="fake failure", llm_provider="fake", model=model
+        )
+    yield Tokens(tokens_in=tokens_in, tokens_out=max(1, len(reply.split())))

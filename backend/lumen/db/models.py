@@ -2,7 +2,8 @@
 
 Tables from DESIGN §5.1 (users, settings, sessions, groups, group_members, role_grants,
 source_identities), §5.2 (connectors, access_rules, documents,
-chunks), §7 (jobs, schedules) and §5.5 (audit_log). Other tables come with the phases
+chunks), §7 (jobs, schedules) and §5.5 (audit_log, model_providers, model_profiles, plus
+model_usage_daily from task 5.1). Other tables come with the phases
 that need them. The migration in `backend/migrations/` creates exactly this schema.
 IDs are UUIDv7 made by the application (AGENTS.md); times are UTC with time zone.
 """
@@ -10,7 +11,8 @@ IDs are UUIDv7 made by the application (AGENTS.md); times are UTC with time zone
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from pgvector.sqlalchemy import HALFVEC
@@ -19,17 +21,19 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Computed,
+    Date,
     DateTime,
     ForeignKey,
     Index,
     Integer,
     LargeBinary,
+    Numeric,
     Text,
     UniqueConstraint,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, CITEXT, JSONB, TSVECTOR, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, CITEXT, JSONB, REAL, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 EMBEDDING_DIMENSIONS = 1024  # DESIGN §8.6; checked at start-up against search.embedding_dimensions
@@ -337,3 +341,68 @@ class SourceIdentity(Base):
     user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )  # NULL = not matched yet
+
+
+# --- §5.5 AI models (task 5.1) --------------------------------------------------------------
+
+
+class ModelProvider(Base):
+    """An AI account: where to connect (`config`) and its encrypted credentials."""
+
+    __tablename__ = "model_providers"
+    __table_args__ = (
+        CheckConstraint(
+            "name <> '' AND position(':' in name) = 0", name="model_providers_name_check"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)  # azure | bedrock | openai | ...
+    name: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    config: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))
+    secrets_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+
+
+class ModelProfile(Base):
+    """Which models answer: each written `<provider name>:<LiteLLM model>`."""
+
+    __tablename__ = "model_profiles"
+    __table_args__ = (
+        Index(
+            "model_profiles_one_default",
+            "is_default",
+            unique=True,
+            postgresql_where=text("is_default"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    chat_model: Mapped[str] = mapped_column(Text, nullable=False)
+    fallback_models: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default=text("'{}'")
+    )
+    helper_model: Mapped[str] = mapped_column(Text, nullable=False)
+    vision_model: Mapped[str | None] = mapped_column(Text)
+    temperature: Mapped[float] = mapped_column(REAL, nullable=False, server_default=text("0.2"))
+    max_answer_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("1200")
+    )
+    capabilities: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+
+
+class ModelUsageDaily(Base):
+    """Calls, tokens and estimated cost per model and day (the usage page, §12)."""
+
+    __tablename__ = "model_usage_daily"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    model: Mapped[str] = mapped_column(Text, primary_key=True)
+    calls: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    tokens_in: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    tokens_out: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    cost_usd: Mapped[Decimal] = mapped_column(
+        Numeric(14, 6), nullable=False, server_default=text("0")
+    )
+    unpriced_calls: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
