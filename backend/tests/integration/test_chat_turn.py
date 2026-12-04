@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -17,7 +18,7 @@ import pytest
 from lumen.access.principals import forget
 from lumen.chat.prompt import Persona
 from lumen.chat.store import ConversationNotFound, create_conversation
-from lumen.chat.turn import AnswerDone, TurnContext, run_turn
+from lumen.chat.turn import AnswerDone, Started, Status, TurnContext, run_turn
 from lumen.config import Settings
 from lumen.crypto.box import Box
 from lumen.db.migrate import migrate
@@ -70,13 +71,13 @@ def db(fresh_database: str) -> str:
     return fresh_database
 
 
-def context(reply: str, understanding: str = SEARCH_JSON) -> TurnContext:
+def context(reply: str, understanding: str = SEARCH_JSON, **config: Any) -> TurnContext:
     load_plugins()
     provider = Provider(
         id=uuid.uuid4(),
         kind="fake",
         name="Fake",
-        config={"reply": reply, "json": understanding},
+        config={"reply": reply, "json": understanding, **config},
     )
     box = Box({"messages": os.urandom(32), "secrets": os.urandom(32)})
     profile = Profile(
@@ -304,3 +305,51 @@ def test_another_users_conversation_is_not_found(db: str) -> None:
             await conn.close()
 
     asyncio.run(scenario())
+
+
+# --- Task 5.3 Check: stop ends the model call within 1 s ------------------------------------
+
+
+def test_check_stop_ends_the_model_call_within_one_second(db: str) -> None:
+    ctx = context("one two three four", delay_seconds=30)  # 30 s between words
+    stop = asyncio.Event()
+
+    async def scenario() -> tuple[AnswerDone, float, bytes]:
+        conn = await asyncpg.connect(db)
+        try:
+            await add_document(conn, "Leave policy", ["Employees get 20 days."], ["everyone"])
+            user_id = await add_user(conn)
+            conversation_id = await create_conversation(conn, user_id, channel="app")
+            stopped_at = 0.0
+            async for event in run_turn(
+                conn, ctx, conversation_id, user_id, "How much leave?", stop=stop
+            ):
+                if isinstance(event, TextDelta) and not stop.is_set():
+                    stopped_at = time.monotonic()
+                    stop.set()
+                if isinstance(event, AnswerDone):
+                    took = time.monotonic() - stopped_at
+                    saved = await conn.fetchval(
+                        "SELECT content_enc FROM messages WHERE id = $1", event.message_id
+                    )
+                    return event, took, saved
+            raise AssertionError("no answer")
+        finally:
+            await conn.close()
+
+    answer, took, saved = asyncio.run(scenario())
+    assert took < 1.0
+    assert answer.stopped is True
+    assert answer.text == "one"  # what was streamed before the stop is kept
+    assert ctx.box.decrypt("messages", saved).decode() == "one"
+
+
+def test_the_stream_starts_with_the_new_answers_id(db: str) -> None:
+    ctx = context("You get 20 days [1].")
+    events, saved = asyncio.run(
+        ask(db, ctx, "How much leave?", [("Leave", "Employees get 20 days.", ["everyone"])])
+    )
+    first, second = events[0], events[1]
+    assert isinstance(first, Started) and first.model == "Fake:fake/chat"
+    assert isinstance(second, Status)
+    assert first.message_id == done(events).message_id == saved["messages"][1]["id"]

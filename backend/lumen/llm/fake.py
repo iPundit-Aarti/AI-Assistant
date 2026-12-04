@@ -8,7 +8,8 @@ What the fake model does depends on its name, e.g. `Fake:fake/chat`:
   names it (arguments `{}`).
 - `vision`: accepts images. Any other name rejects them, like a text-only model.
 - Otherwise it answers with the provider's `config.reply` (`config.json` for JSON calls)
-  and counts one token per word. `config.context_window` is reported by the Test.
+  and counts one token per word. `config.context_window` is reported by the Test;
+  `config.delay_seconds` waits between words (a slow model, for stop tests).
 
 `calls` lists every model name called, in order, for tests to check retries;
 `requests` keeps each call's model name and messages, for tests to check prompts.
@@ -16,6 +17,7 @@ What the fake model does depends on its name, e.g. `Fake:fake/chat`:
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from typing import Any
@@ -102,7 +104,10 @@ async def stream(
         return
     reply = str(config.get("json", "{}")) if want_json else str(config.get("reply", DEFAULT_REPLY))
     words = reply.split(" ")
+    delay = float(config.get("delay_seconds", 0))
     for index, word in enumerate(words):
+        if index and delay:
+            await asyncio.sleep(delay)
         yield TextDelta(word if index == len(words) - 1 else word + " ")
     if "fail-midway" in model:
         raise _litellm().exceptions.InternalServerError(

@@ -1,0 +1,8 @@
+Give this conversation a short title (at most 6 words, no quotes, no full stop).
+Answer with JSON only: {"title": "..."}
+
+Question:
+$question
+
+Answer:
+$answer

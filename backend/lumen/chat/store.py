@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import asyncpg
@@ -24,8 +25,41 @@ HISTORY_MESSAGES = 10  # the most recent messages sent with a question
 class ConversationNotFound(LumenError):
     """No such conversation for this person (also when it belongs to someone else)."""
 
-    code = "conversation_not_found"
+    code = "not_found"
     status = 404
+
+
+class NothingToRegenerate(LumenError):
+    """The conversation has no question to answer again."""
+
+    code = "conflict"
+    status = 409
+
+
+@dataclass(frozen=True)
+class ConversationRow:
+    """A conversation as the person's list shows it."""
+
+    id: uuid.UUID
+    title: str | None
+    channel: str
+    state: str
+    remember: bool
+    started_at: datetime
+    last_message_at: datetime
+
+
+@dataclass(frozen=True)
+class StoredMessage:
+    """A message as the person sees it, decrypted."""
+
+    id: uuid.UUID
+    role: str
+    text: str
+    citations: list[dict[str, Any]]
+    confidence: float | None
+    feedback: int | None
+    created_at: datetime
 
 
 @dataclass(frozen=True)
@@ -136,10 +170,16 @@ async def save_user_message(
 
 
 async def save_answer(
-    conn: asyncpg.Connection, box: Box, conversation_id: uuid.UUID, answer: Answer
+    conn: asyncpg.Connection,
+    box: Box,
+    conversation_id: uuid.UUID,
+    answer: Answer,
+    *,
+    message_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
-    """Save the assistant's answer (encrypted); returns its ID."""
-    message_id = uuid7()
+    """Save the assistant's answer (encrypted); returns its ID (`message_id` if given,
+    so the stream can announce it before the answer is written)."""
+    message_id = message_id or uuid7()
     await conn.execute(
         """
         INSERT INTO messages (id, conversation_id, role, content_enc, citations, tool_calls,
@@ -189,3 +229,193 @@ async def _touch(conn: asyncpg.Connection, conversation_id: uuid.UUID) -> None:
     await conn.execute(
         "UPDATE conversations SET last_message_at = now() WHERE id = $1", conversation_id
     )
+
+
+# --- For the conversations API (task 5.3) ---------------------------------------------------
+
+
+def _conversation(row: asyncpg.Record) -> ConversationRow:
+    return ConversationRow(
+        id=row["id"],
+        title=row["title"],
+        channel=row["channel"],
+        state=row["state"],
+        remember=row["remember"],
+        started_at=row["started_at"],
+        last_message_at=row["last_message_at"],
+    )
+
+
+def _json_list(value: Any) -> list[dict[str, Any]]:
+    data = json.loads(value) if isinstance(value, str) else value
+    return list(data or [])
+
+
+async def list_conversations(
+    conn: asyncpg.Connection, user_id: uuid.UUID, *, limit: int = 50
+) -> list[ConversationRow]:
+    """The person's own conversations, the most recent message first."""
+    rows = await conn.fetch(
+        "SELECT id, title, channel, state, remember, started_at, last_message_at "
+        "FROM conversations WHERE user_id = $1 "
+        "ORDER BY last_message_at DESC, id DESC LIMIT $2",
+        user_id,
+        limit,
+    )
+    return [_conversation(row) for row in rows]
+
+
+async def get_conversation(
+    conn: asyncpg.Connection, conversation_id: uuid.UUID, user_id: uuid.UUID
+) -> ConversationRow:
+    """The person's own conversation, or ConversationNotFound."""
+    row = await conn.fetchrow(
+        "SELECT id, title, channel, state, remember, started_at, last_message_at "
+        "FROM conversations WHERE id = $1 AND user_id = $2",
+        conversation_id,
+        user_id,
+    )
+    if row is None:
+        raise ConversationNotFound("Conversation not found.")
+    return _conversation(row)
+
+
+async def list_messages(
+    conn: asyncpg.Connection, box: Box, conversation_id: uuid.UUID
+) -> list[StoredMessage]:
+    """Every message of a conversation, oldest first, decrypted. Check the conversation
+    belongs to the person first (`get_conversation`)."""
+    rows = await conn.fetch(
+        "SELECT id, role, content_enc, citations, confidence, feedback, created_at "
+        "FROM messages WHERE conversation_id = $1 ORDER BY created_at, id",
+        conversation_id,
+    )
+    return [
+        StoredMessage(
+            id=row["id"],
+            role=row["role"],
+            text=box.decrypt("messages", row["content_enc"]).decode("utf-8"),
+            citations=_json_list(row["citations"]),
+            confidence=row["confidence"],
+            feedback=row["feedback"],
+            created_at=row["created_at"],
+        )
+        for row in rows
+    ]
+
+
+async def update_conversation(
+    conn: asyncpg.Connection,
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    *,
+    title: str | None = None,
+    remember: bool | None = None,
+) -> ConversationRow:
+    """Rename the person's conversation or switch its memory on or off."""
+    row = await conn.fetchrow(
+        """
+        UPDATE conversations SET title = coalesce($3, title),
+                                 remember = coalesce($4, remember)
+        WHERE id = $1 AND user_id = $2
+        RETURNING id, title, channel, state, remember, started_at, last_message_at
+        """,
+        conversation_id,
+        user_id,
+        title,
+        remember,
+    )
+    if row is None:
+        raise ConversationNotFound("Conversation not found.")
+    return _conversation(row)
+
+
+async def delete_conversation(
+    conn: asyncpg.Connection, conversation_id: uuid.UUID, user_id: uuid.UUID
+) -> None:
+    """Delete the person's conversation with its messages and traces."""
+    deleted = await conn.fetchval(
+        "DELETE FROM conversations WHERE id = $1 AND user_id = $2 RETURNING id",
+        conversation_id,
+        user_id,
+    )
+    if deleted is None:
+        raise ConversationNotFound("Conversation not found.")
+
+
+async def set_feedback(
+    conn: asyncpg.Connection,
+    message_id: uuid.UUID,
+    user_id: uuid.UUID,
+    value: int,
+    note: str | None,
+) -> uuid.UUID:
+    """Thumbs up (1) or down (-1) on an answer in the person's own conversation; returns
+    the conversation's ID. ConversationNotFound for anything else."""
+    conversation_id = await conn.fetchval(
+        """
+        UPDATE messages m SET feedback = $3, feedback_note = $4
+        FROM conversations c
+        WHERE m.id = $1 AND m.role = 'assistant'
+          AND c.id = m.conversation_id AND c.user_id = $2
+        RETURNING c.id
+        """,
+        message_id,
+        user_id,
+        value,
+        note,
+    )
+    if conversation_id is None:
+        raise ConversationNotFound("Message not found.")
+    result: uuid.UUID = conversation_id
+    return result
+
+
+async def set_title_if_missing(
+    conn: asyncpg.Connection, conversation_id: uuid.UUID, title: str
+) -> None:
+    """The automatic title, unless the conversation already has one."""
+    await conn.execute(
+        "UPDATE conversations SET title = $2 WHERE id = $1 AND title IS NULL",
+        conversation_id,
+        title,
+    )
+
+
+async def needs_title(conn: asyncpg.Connection, conversation_id: uuid.UUID) -> bool:
+    """True while the conversation has no title."""
+    return bool(
+        await conn.fetchval(
+            "SELECT title IS NULL FROM conversations WHERE id = $1", conversation_id
+        )
+    )
+
+
+async def has_question(conn: asyncpg.Connection, conversation_id: uuid.UUID) -> bool:
+    """True if the conversation has a message from the person to answer again."""
+    return bool(
+        await conn.fetchval(
+            "SELECT EXISTS (SELECT FROM messages WHERE conversation_id = $1 AND role = 'user')",
+            conversation_id,
+        )
+    )
+
+
+async def prepare_regenerate(conn: asyncpg.Connection, box: Box, conversation_id: uuid.UUID) -> str:
+    """Delete the answers after the last question and return that question's text."""
+    row = await conn.fetchrow(
+        "SELECT id, created_at, content_enc FROM messages "
+        "WHERE conversation_id = $1 AND role = 'user' "
+        "ORDER BY created_at DESC, id DESC LIMIT 1",
+        conversation_id,
+    )
+    if row is None:
+        raise NothingToRegenerate("There is no question to answer again.")
+    await conn.execute(
+        "DELETE FROM messages WHERE conversation_id = $1 AND role = 'assistant' "
+        "AND (created_at, id) > ($2, $3)",
+        conversation_id,
+        row["created_at"],
+        row["id"],
+    )
+    return box.decrypt("messages", row["content_enc"]).decode("utf-8")
