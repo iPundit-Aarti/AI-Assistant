@@ -22,6 +22,7 @@ import { SourcePage } from "./portal/sources/SourcePage";
 import { SourcesPage } from "./portal/sources/SourcesPage";
 import { DocumentsPage } from "./portal/documents/DocumentsPage";
 import { DocumentPage } from "./portal/documents/DocumentPage";
+import { DatasetsPage } from "./portal/datasets/DatasetsPage";
 import { ReviewPage } from "./portal/review/ReviewPage";
 import { PeoplePage, validatePeopleSearch } from "./portal/people/PeoplePage";
 import { SettingsPage } from "./portal/SettingsPage";
@@ -115,6 +116,12 @@ const peopleRoute = createRoute({
   component: PeoplePage,
 });
 
+const datasetsRoute = createRoute({
+  getParentRoute: () => portalRoute,
+  path: "/datasets",
+  component: DatasetsPage,
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => portalRoute,
   path: "/settings",
@@ -149,6 +156,7 @@ const routeTree = rootRoute.addChildren([
     documentRoute,
     reviewRoute,
     peopleRoute,
+    datasetsRoute,
     settingsRoute,
     portalNotFoundRoute,
   ]),

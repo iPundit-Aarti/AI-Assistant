@@ -250,3 +250,21 @@ async def test_fetch_rejects_a_missing_row_snapshot() -> None:
 def test_sql_database_connector_is_registered() -> None:
     load_plugins()
     assert "sql_database" in CONNECTORS.names()
+
+
+# --- Personal dataset mode (task 4.5) -----------------------------------------------------
+
+
+def test_knowledge_mode_needs_a_template_and_personal_mode_does_not() -> None:
+    with pytest.raises(ValidationError, match="template"):
+        connector(template=None)
+    personal = connector(template=None, mode="personal_dataset")
+    assert personal.settings.mode == "personal_dataset"
+    assert connector().settings.mode == "knowledge"
+
+
+async def test_personal_dataset_rows_never_become_documents() -> None:
+    personal = connector(mode="personal_dataset")
+    ref = ItemRef(external_id="7", extra={"row": {"product_id": 7, "name": "x"}})
+    with pytest.raises(ConnectorError, match="not documents"):
+        await personal.fetch(ref)

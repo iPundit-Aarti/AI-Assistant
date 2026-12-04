@@ -48,8 +48,8 @@ export const SECTIONS: Section[] = [
     label: "Personal data sets",
     to: "/portal/datasets",
     icon: PanelsTopLeft,
-    available: false,
-  },
+    available: true,
+  }, // task 4.5
   { label: "AI models", to: "/portal/models", icon: Bot, available: false },
   { label: "Tools", to: "/portal/tools", icon: Wrench, available: false },
   {

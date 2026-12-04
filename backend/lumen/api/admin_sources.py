@@ -108,6 +108,7 @@ class SourceOut(BaseModel):
 class DeletePreview(BaseModel):
     documents: int
     chunks: int
+    personal_records: int = 0  # of the personal dataset this source feeds (task 4.5)
 
 
 class TestOut(BaseModel):
@@ -349,7 +350,12 @@ async def delete_preview(source_id: uuid.UUID, _: Admin, conn: Conn) -> DeletePr
         " WHERE d2.connector_id = $1) AS chunks FROM documents WHERE connector_id = $1",
         source_id,
     )
-    return DeletePreview(documents=row["documents"], chunks=row["chunks"])
+    records = await conn.fetchval(
+        "SELECT count(*) FROM personal.records r JOIN personal.datasets d ON d.id = r.dataset_id "
+        "WHERE d.connector_id = $1",
+        source_id,
+    )
+    return DeletePreview(documents=row["documents"], chunks=row["chunks"], personal_records=records)
 
 
 @router.delete("/{source_id}", status_code=204)
@@ -359,8 +365,9 @@ async def delete_source(
     conn: Conn,
     documents: Annotated[int, Query(ge=0, description="The count from delete-preview.")],
 ) -> Response:
-    """Delete the source with all its documents and chunks. `documents` must match the
-    count the admin confirmed, so nothing more is deleted than was shown."""
+    """Delete the source with all its documents and chunks (and the personal dataset it
+    feeds, with its records). `documents` must match the count the admin confirmed, so
+    nothing more is deleted than was shown."""
     preview = await delete_preview(source_id, admin, conn)
     if documents != preview.documents:
         raise Conflict(
@@ -390,7 +397,11 @@ async def delete_source(
             admin.id,
             "source.delete",
             target=f"source:{source_id}",
-            details={"documents": preview.documents},
+            details={
+                "documents": preview.documents,
+                # Only for a SQL source feeding a personal data set (task 4.5).
+                **({"personal_records": n} if (n := preview.personal_records) else {}),
+            },
         )
     return Response(status_code=204)
 

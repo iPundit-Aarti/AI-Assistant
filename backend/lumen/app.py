@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from lumen.api import (
     admin_access,
     admin_connectors,
+    admin_datasets,
     admin_documents,
     admin_jobs,
     admin_people,
@@ -91,6 +92,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         admin_people,
         admin_roles,
         admin_access,
+        admin_datasets,
     ):
         app.include_router(router.router)
 

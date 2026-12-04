@@ -2,6 +2,7 @@
 its cursor, store and queue new or changed items, mark reported deletions, save the
 cursor. "Sync now" in the portal queues it (task 2.2); schedules come with the
 connectors of phase 3. Uploads have nothing to sync: their files arrive by upload.
+A SQL source in personal dataset mode fills its personal dataset instead (task 4.5).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from lumen.crypto.box import Box, load_box
 from lumen.ingest.intake import IngestReport, ingest
 from lumen.jobs import queue
 from lumen.jobs.registry import JobContext, job
+from lumen.personal.datasets import sync_from_source
 from lumen.plugins.registry import load_plugins, make_connector
 from lumen.storage import FileStore
 
@@ -78,12 +80,25 @@ async def sync_connector(payload: dict[str, Any], ctx: JobContext) -> None:
     async with ctx.db.acquire() as conn:
         connector, row = await connector_for(conn, source_id, ctx.settings)
         cursor = json.loads(row["cursor"]) if isinstance(row["cursor"], str) else row["cursor"]
-        store = FileStore(ctx.settings.storage.files_path, await load_box(conn, ctx.settings))
+        box = await load_box(conn, ctx.settings)
+        if getattr(connector.settings, "mode", None) == "personal_dataset":
+            # §9.7: rows go to the personal dataset, never to documents or chunks.
+            counts = await sync_from_source(conn, box, connector, source_id, cursor)
+            await _save_cursor(conn, source_id, connector)
+            log.info("personal_source_synced", source=str(source_id), rows=counts.rows)
+            return
+        store = FileStore(ctx.settings.storage.files_path, box)
         report = IngestReport(source_id, False, list(row["default_access"]))
         await ingest(conn, connector, source_id, store, report, cursor)
-        await conn.execute(
-            "UPDATE connectors SET cursor = $2::jsonb, last_sync_at = now() WHERE id = $1",
-            source_id,
-            json.dumps(connector.new_cursor()),
-        )
+        await _save_cursor(conn, source_id, connector)
     log.info("source_synced", source=str(source_id), queued=len(report.queued))
+
+
+async def _save_cursor(
+    conn: asyncpg.Connection, source_id: uuid.UUID, connector: Connector
+) -> None:
+    await conn.execute(
+        "UPDATE connectors SET cursor = $2::jsonb, last_sync_at = now() WHERE id = $1",
+        source_id,
+        json.dumps(connector.new_cursor()),
+    )

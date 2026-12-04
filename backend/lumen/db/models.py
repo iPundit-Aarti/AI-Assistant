@@ -529,3 +529,64 @@ class ChatFileChunk(Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     text_enc: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     embedding: Mapped[Any] = mapped_column(HALFVEC(EMBEDDING_DIMENSIONS))
+
+
+# --- §5.3 Personal records (task 4.5): never embedded, never in `chunks` -----------------
+
+
+class PersonalDataset(Base):
+    """A set of personal records, such as leave balances, described for the AI model."""
+
+    __tablename__ = "datasets"
+    __table_args__ = {"schema": "personal"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    connector_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("connectors.id", ondelete="CASCADE"), unique=True
+    )
+    owner_match_column: Mapped[str] = mapped_column(Text, nullable=False)
+    key_column: Mapped[str | None] = mapped_column(Text)  # file datasets
+    fields: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    admin_roles: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default=text("'{}'")
+    )
+    created_at: Mapped[datetime] = _now()
+    last_import_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PersonalRecord(Base):
+    """One person's row of a dataset, encrypted; each person reads only their own (§6.4)."""
+
+    __tablename__ = "records"
+    __table_args__ = (
+        UniqueConstraint("dataset_id", "source_key"),
+        Index("records_owner_dataset", "owner_user_id", "dataset_id"),
+        {"schema": "personal"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("personal.datasets.id", ondelete="CASCADE"), nullable=False
+    )
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    source_key: Mapped[str] = mapped_column(Text, nullable=False)
+    data_enc: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    updated_at: Mapped[datetime] = _now()
+
+
+class PersonalUnmatchedRow(Base):
+    """A row whose owner matched no person (only a hash of the owner value is kept)."""
+
+    __tablename__ = "unmatched_rows"
+    __table_args__ = {"schema": "personal"}
+
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("personal.datasets.id", ondelete="CASCADE"), primary_key=True
+    )
+    source_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    owner_value_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    seen_at: Mapped[datetime] = _now()
