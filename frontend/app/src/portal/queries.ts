@@ -303,3 +303,25 @@ export const oidcSettingsQuery = queryOptions({
   queryKey: ["settings", "oidc"],
   queryFn: () => call(api.GET("/api/admin/settings/oidc")),
 });
+
+// --- Personal data sets (task 4.5) --------------------------------------------------
+
+export type Dataset = Schema<"DatasetOut">;
+export type DatasetField = Schema<"FieldIn">;
+export type DatasetImport = Schema<"ImportOut">;
+
+export const datasetsQuery = queryOptions({
+  queryKey: ["datasets"],
+  queryFn: () => call(api.GET("/api/admin/datasets")),
+});
+
+export const unmatchedRowsQuery = (datasetId: string) =>
+  queryOptions({
+    queryKey: ["datasets", datasetId, "unmatched"],
+    queryFn: () =>
+      call(
+        api.GET("/api/admin/datasets/{dataset_id}/unmatched", {
+          params: { path: { dataset_id: datasetId } },
+        }),
+      ),
+  });

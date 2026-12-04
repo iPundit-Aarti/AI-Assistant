@@ -185,6 +185,160 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/conversations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Mine
+     * @description The person's conversations, the most recent message first.
+     */
+    get: operations["list_mine_api_conversations_get"];
+    put?: never;
+    /**
+     * Start
+     * @description Start a conversation in the web app.
+     */
+    post: operations["start_api_conversations_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read
+     * @description One of the person's conversations with its messages.
+     */
+    get: operations["read_api_conversations__conversation_id__get"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete
+     * @description Delete the conversation, its messages and its files (audited without content).
+     */
+    delete: operations["delete_api_conversations__conversation_id__delete"];
+    options?: never;
+    head?: never;
+    /**
+     * Change
+     * @description Rename the conversation or switch its memory on or off.
+     */
+    patch: operations["change_api_conversations__conversation_id__patch"];
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/files": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add File
+     * @description Upload a file or image to the conversation; attach it to a message by its ID. A
+     *     document is read, screened for personal data and made searchable in this conversation
+     *     only (§11).
+     */
+    post: operations["add_file_api_conversations__conversation_id__files_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/messages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send
+     * @description Send a message; the answer streams back as Server-Sent Events (§18.1).
+     */
+    post: operations["send_api_conversations__conversation_id__messages_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/regenerate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Regenerate
+     * @description Replace the last answer with a new answer to the same question (streamed).
+     */
+    post: operations["regenerate_api_conversations__conversation_id__regenerate_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/stop": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Stop
+     * @description Stop the answer being written; `stopped` is false if none was running.
+     */
+    post: operations["stop_api_conversations__conversation_id__stop_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/messages/{message_id}/feedback": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Feedback
+     * @description Thumbs up or down on an answer in the person's own conversation.
+     */
+    post: operations["feedback_api_messages__message_id__feedback_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/admin/sources": {
     parameters: {
       query?: never;
@@ -225,8 +379,9 @@ export interface paths {
     post?: never;
     /**
      * Delete Source
-     * @description Delete the source with all its documents and chunks. `documents` must match the
-     *     count the admin confirmed, so nothing more is deleted than was shown.
+     * @description Delete the source with all its documents and chunks (and the personal dataset it
+     *     feeds, with its records). `documents` must match the count the admin confirmed, so
+     *     nothing more is deleted than was shown.
      */
     delete: operations["delete_source_api_admin_sources__source_id__delete"];
     options?: never;
@@ -982,6 +1137,101 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/datasets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Datasets
+     * @description Every personal data set with its counts.
+     */
+    get: operations["list_datasets_api_admin_datasets_get"];
+    put?: never;
+    /**
+     * Create Dataset
+     * @description Set up a personal data set (fed by file uploads, or by a SQL source).
+     */
+    post: operations["create_dataset_api_admin_datasets_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/datasets/{dataset_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Dataset
+     * @description One personal data set with its counts.
+     */
+    get: operations["get_dataset_api_admin_datasets__dataset_id__get"];
+    /**
+     * Update Dataset
+     * @description Change the description, columns, fields or admin roles (records are kept; changed
+     *     columns apply from the next import).
+     */
+    put: operations["update_dataset_api_admin_datasets__dataset_id__put"];
+    post?: never;
+    /**
+     * Delete Dataset
+     * @description Delete the data set and all its records.
+     */
+    delete: operations["delete_dataset_api_admin_datasets__dataset_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/datasets/{dataset_id}/import": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Import File
+     * @description Replace the data set's rows with the file's: new and changed rows are stored,
+     *     rows missing from the file are removed.
+     */
+    post: operations["import_file_api_admin_datasets__dataset_id__import_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/datasets/{dataset_id}/unmatched": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Unmatched Rows
+     * @description Rows whose email matched nobody, by key (the email itself isn't kept). They are
+     *     matched on the next import or sync once the person has an account.
+     */
+    get: operations["unmatched_rows_api_admin_datasets__dataset_id__unmatched_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1074,6 +1324,22 @@ export interface components {
       /** Oidc Enabled */
       oidc_enabled: boolean;
     };
+    /** Body_add_file_api_conversations__conversation_id__files_post */
+    Body_add_file_api_conversations__conversation_id__files_post: {
+      /**
+       * File
+       * @description An image or a document, for this chat.
+       */
+      file: string;
+    };
+    /** Body_import_file_api_admin_datasets__dataset_id__import_post */
+    Body_import_file_api_admin_datasets__dataset_id__import_post: {
+      /**
+       * File
+       * @description A CSV or XLSX file with a header row.
+       */
+      file: string;
+    };
     /** Body_upload_files_api_admin_sources__source_id__upload_post */
     Body_upload_files_api_admin_sources__source_id__upload_post: {
       /**
@@ -1110,6 +1376,22 @@ export interface components {
       id: string;
       /** Reason */
       reason: string;
+    };
+    /** ChatFileOut */
+    ChatFileOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Mime Type */
+      mime_type: string;
+      /** Size Bytes */
+      size_bytes: number;
+      /** Kind */
+      kind: string;
     };
     /** ChunkOut */
     ChunkOut: {
@@ -1150,6 +1432,67 @@ export interface components {
         [key: string]: unknown;
       };
     };
+    /** ConversationChange */
+    ConversationChange: {
+      /** Title */
+      title?: string | null;
+      /** Remember */
+      remember?: boolean | null;
+    };
+    /** ConversationDetail */
+    ConversationDetail: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Title */
+      title: string | null;
+      /** Channel */
+      channel: string;
+      /** State */
+      state: string;
+      /** Remember */
+      remember: boolean;
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string;
+      /**
+       * Last Message At
+       * Format: date-time
+       */
+      last_message_at: string;
+      /** Messages */
+      messages: components["schemas"]["MessageOut"][];
+    };
+    /** ConversationOut */
+    ConversationOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Title */
+      title: string | null;
+      /** Channel */
+      channel: string;
+      /** State */
+      state: string;
+      /** Remember */
+      remember: boolean;
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string;
+      /**
+       * Last Message At
+       * Format: date-time
+       */
+      last_message_at: string;
+    };
     /**
      * CoveredPrincipalOut
      * @description Who one principal of the document's access covers today.
@@ -1178,6 +1521,76 @@ export interface components {
       /** Through */
       through: string[];
     };
+    /** DatasetIn */
+    DatasetIn: {
+      /** Name */
+      name: string;
+      /** Description */
+      description: string;
+      /** Connector Id */
+      connector_id?: string | null;
+      /** Owner Match Column */
+      owner_match_column: string;
+      /** Key Column */
+      key_column?: string | null;
+      /** Fields */
+      fields: components["schemas"]["FieldIn"][];
+      /**
+       * Admin Roles
+       * @default []
+       */
+      admin_roles: string[];
+    };
+    /** DatasetOut */
+    DatasetOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Description */
+      description: string;
+      /** Connector Id */
+      connector_id: string | null;
+      /** Source Name */
+      source_name: string | null;
+      /** Owner Match Column */
+      owner_match_column: string;
+      /** Key Column */
+      key_column: string | null;
+      /** Fields */
+      fields: components["schemas"]["FieldIn"][];
+      /** Admin Roles */
+      admin_roles: string[];
+      /** Records */
+      records: number;
+      /** People */
+      people: number;
+      /** Unmatched */
+      unmatched: number;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Last Import At */
+      last_import_at: string | null;
+    };
+    /** DatasetUpdate */
+    DatasetUpdate: {
+      /** Description */
+      description?: string | null;
+      /** Owner Match Column */
+      owner_match_column?: string | null;
+      /** Key Column */
+      key_column?: string | null;
+      /** Fields */
+      fields?: components["schemas"]["FieldIn"][] | null;
+      /** Admin Roles */
+      admin_roles?: string[] | null;
+    };
     /** Decision */
     Decision: {
       /**
@@ -1194,6 +1607,11 @@ export interface components {
       documents: number;
       /** Chunks */
       chunks: number;
+      /**
+       * Personal Records
+       * @default 0
+       */
+      personal_records: number;
     };
     /** DocumentDetail */
     DocumentDetail: {
@@ -1334,6 +1752,39 @@ export interface components {
       embedder: string;
       /** Embedding Model */
       embedding_model: string;
+    };
+    /** FeedbackIn */
+    FeedbackIn: {
+      /**
+       * Value
+       * @enum {integer}
+       */
+      value: 1 | -1;
+      /** Note */
+      note?: string | null;
+    };
+    /** FieldIn */
+    FieldIn: {
+      /** Name */
+      name: string;
+      /** Label */
+      label: string;
+      /**
+       * Type
+       * @default text
+       * @enum {string}
+       */
+      type: "text" | "number" | "date" | "boolean";
+      /**
+       * Description
+       * @default
+       */
+      description: string;
+      /**
+       * Sensitive
+       * @default false
+       */
+      sensitive: boolean;
     };
     /**
      * Findings
@@ -1489,6 +1940,17 @@ export interface components {
         [key: string]: unknown;
       };
     };
+    /** ImportOut */
+    ImportOut: {
+      /** Rows */
+      rows: number;
+      /** Matched */
+      matched: number;
+      /** Unmatched */
+      unmatched: number;
+      /** Removed */
+      removed: number;
+    };
     /** IngestSettings */
     IngestSettings: {
       /**
@@ -1578,12 +2040,56 @@ export interface components {
       /** Managed By */
       managed_by: string;
     };
+    /** MessageOut */
+    MessageOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Role */
+      role: string;
+      /** Text */
+      text: string;
+      /** Citations */
+      citations: {
+        [key: string]: unknown;
+      }[];
+      /** Confidence */
+      confidence: number | null;
+      /** Feedback */
+      feedback: number | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Attachments */
+      attachments?: {
+        [key: string]: unknown;
+      }[];
+    };
     /** ModelTestOut */
     ModelTestOut: {
       /** Elapsed Ms */
       elapsed_ms: number;
       /** Output Size */
       output_size: number;
+    };
+    /** NewConversation */
+    NewConversation: {
+      /**
+       * Remember
+       * @default true
+       */
+      remember: boolean;
+    };
+    /** NewMessage */
+    NewMessage: {
+      /** Text */
+      text: string;
+      /** File Ids */
+      file_ids?: string[];
     };
     /**
      * OidcSettingsIn
@@ -2123,6 +2629,11 @@ export interface components {
       /** Enabled */
       enabled?: boolean | null;
     };
+    /** Stopped */
+    Stopped: {
+      /** Stopped */
+      stopped: boolean;
+    };
     /** SyncOut */
     SyncOut: {
       /** Queued */
@@ -2151,6 +2662,16 @@ export interface components {
       secrets: {
         [key: string]: unknown;
       };
+    };
+    /** UnmatchedOut */
+    UnmatchedOut: {
+      /** Source Key */
+      source_key: string;
+      /**
+       * Seen At
+       * Format: date-time
+       */
+      seen_at: string;
     };
     /** UploadOut */
     UploadOut: {
@@ -2484,6 +3005,330 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["OidcSettingsOut"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_mine_api_conversations_get: {
+    parameters: {
+      query?: {
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConversationOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  start_api_conversations_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewConversation"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConversationOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  read_api_conversations__conversation_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConversationDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_api_conversations__conversation_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  change_api_conversations__conversation_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConversationChange"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConversationOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_file_api_conversations__conversation_id__files_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_add_file_api_conversations__conversation_id__files_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChatFileOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  send_api_conversations__conversation_id__messages_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewMessage"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  regenerate_api_conversations__conversation_id__regenerate_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  stop_api_conversations__conversation_id__stop_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Stopped"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  feedback_api_messages__message_id__feedback_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        message_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FeedbackIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {
@@ -3986,6 +4831,220 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ViewAsOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_datasets_api_admin_datasets_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatasetOut"][];
+        };
+      };
+    };
+  };
+  create_dataset_api_admin_datasets_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DatasetIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatasetOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_dataset_api_admin_datasets__dataset_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        dataset_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatasetOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_dataset_api_admin_datasets__dataset_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        dataset_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DatasetUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatasetOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_dataset_api_admin_datasets__dataset_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        dataset_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  import_file_api_admin_datasets__dataset_id__import_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        dataset_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_import_file_api_admin_datasets__dataset_id__import_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  unmatched_rows_api_admin_datasets__dataset_id__unmatched_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        dataset_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UnmatchedOut"][];
         };
       };
       /** @description Validation Error */

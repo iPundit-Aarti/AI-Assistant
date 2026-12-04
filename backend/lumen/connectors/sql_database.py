@@ -1,4 +1,6 @@
-"""Read rows from a SQL database as knowledge documents (DESIGN §9.7)."""
+"""Read rows from a SQL database (DESIGN §9.7): as knowledge documents, or, in personal
+dataset mode, as the rows of a personal dataset (stored by `lumen.personal`, never as
+documents; task 4.5)."""
 
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ from lumen.connectors.base import (
 from lumen.plugins.registry import register_connector
 
 DatabaseType = Literal["postgres", "mysql", "sqlserver", "oracle"]
+Mode = Literal["knowledge", "personal_dataset"]
 ASYNC_DATABASES = {"postgres", "mysql"}
 DEFAULT_PORTS: dict[DatabaseType, int] = {
     "postgres": 5432,
@@ -56,14 +59,15 @@ class SQLDatabaseConnector(Connector):
         query: str | None = None
         primary_key_column: str = Field(min_length=1)
         updated_at_column: str | None = None
-        template: str = Field(min_length=1)
+        mode: Mode = "knowledge"
+        template: str | None = None  # knowledge mode: how a row becomes a document
 
-        @field_validator("host", "database", "primary_key_column", "template")
+        @field_validator("host", "database", "primary_key_column")
         @classmethod
         def strip_required_values(cls, value: str) -> str:
             return value.strip()
 
-        @field_validator("table_name", "query", "updated_at_column")
+        @field_validator("table_name", "query", "updated_at_column", "template")
         @classmethod
         def strip_optional_values(cls, value: str | None) -> str | None:
             if value is None:
@@ -74,6 +78,8 @@ class SQLDatabaseConnector(Connector):
         def check_source(self) -> SQLDatabaseConnector.Settings:
             if (self.table_name is None) == (self.query is None):
                 raise ValueError("configure exactly one of table_name or query")
+            if self.mode == "knowledge" and self.template is None:
+                raise ValueError("knowledge mode needs a template")
             if self.table_name is not None and any(not part for part in self.table_name.split(".")):
                 raise ValueError("table_name must contain valid name parts")
             if self.query is not None:
@@ -338,6 +344,9 @@ class SQLDatabaseConnector(Connector):
         row = ref.extra.get("row")
         if not isinstance(row, dict):
             raise ConnectorError("SQL item is missing row data")
+        if self.settings.mode != "knowledge" or self.settings.template is None:
+            # Personal dataset rows never become documents (§9.7).
+            raise ConnectorError("SQL personal dataset rows are not documents")
         values = {key: "" if value is None else str(value) for key, value in row.items()}
         try:
             content = self.settings.template.format_map(values)

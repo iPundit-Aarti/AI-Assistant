@@ -563,6 +563,13 @@ function SettingsTab({ source }: { source: Source }) {
           All its documents and their search entries are removed. This can't be
           undone.
         </p>
+        {(preview.data?.personal_records ?? 0) > 0 && (
+          <p className="text-muted">
+            Its personal data set and its{" "}
+            {(preview.data?.personal_records ?? 0).toLocaleString()} personal
+            records are removed too.
+          </p>
+        )}
         <DeleteButton
           documents={preview.data?.documents}
           pending={remove.isPending}
