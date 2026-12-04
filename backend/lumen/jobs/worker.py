@@ -36,6 +36,7 @@ JOB_MODULES = (
     "lumen.ingest.delete",
     "lumen.ingest.reaccess",
     "lumen.ingest.sync",
+    "lumen.chat.files",
 )
 
 

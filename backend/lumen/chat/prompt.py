@@ -52,6 +52,7 @@ class Source:
     text: str
     rrf_score: float
     rerank_score: float | None
+    origin: str = "knowledge"  # knowledge | chat_file (attached in this conversation)
 
 
 @cache
@@ -110,9 +111,11 @@ def build_messages(
     memories: list[str],
     history: list[dict[str, str]],
     question: str,
+    images: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """System rules + memories + sources, then the recent history and the question.
-    `sources` is None when no search was needed."""
+    `sources` is None when no search was needed. `images` (data URLs) go with the question
+    for a model that takes images (task 5.4)."""
     parts = [system_prompt(persona)]
     if memories:
         parts.append("WHAT YOU REMEMBER ABOUT THE USER:\n" + "\n".join(f"- {m}" for m in memories))
@@ -123,7 +126,16 @@ def build_messages(
     return [
         {"role": "system", "content": "\n\n".join(parts)},
         *history,
-        {"role": "user", "content": question},
+        {"role": "user", "content": _question(question, images or [])},
+    ]
+
+
+def _question(text: str, images: list[str]) -> str | list[dict[str, Any]]:
+    if not images:
+        return text
+    return [
+        {"type": "text", "text": text},
+        *({"type": "image_url", "image_url": {"url": url}} for url in images),
     ]
 
 

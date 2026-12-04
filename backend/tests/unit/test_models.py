@@ -28,11 +28,13 @@ CORE_TABLES = {
     "conversations",  # task 5.2
     "messages",
     "answer_traces",
+    "chat_files",  # task 5.4
+    "chat_file_chunks",
 }
 
 
 def test_core_tables_and_no_others() -> None:
-    """Only the tables built so far (1.1-5.2); later phases add others."""
+    """Only the tables built so far (1.1-5.4); later phases add others."""
     assert set(Base.metadata.tables) == CORE_TABLES
 
 
