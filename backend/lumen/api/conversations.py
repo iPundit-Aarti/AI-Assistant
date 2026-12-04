@@ -382,6 +382,7 @@ async def turn_context(app: FastAPI, conn: asyncpg.Connection) -> TurnContext:
         embedder=embedder,
         reranker=reranker,
         persona=await load_persona(conn),
+        admin_db=app.state.admin_db,  # only lookup_person_record uses it, after its checks
     )
 
 
