@@ -39,6 +39,7 @@ dependencies = [
     "torchvision>=0.21",
     "typer>=0.15",
     "uvicorn>=0.32",
+    "websockets>=15",
 ]
 
 [project.scripts]
@@ -59,6 +60,7 @@ dev = [
     "ruff>=0.8",
     "types-openpyxl>=3.1.5.20261122",
     "types-pyyaml>=6.0.12.20261122",
+    "types-reportlab>=5.1.0.20261122",
 ]
 
 [tool.uv.sources]

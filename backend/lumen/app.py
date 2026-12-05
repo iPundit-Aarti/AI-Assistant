@@ -26,12 +26,14 @@ from lumen.api import (
     auth_oidc,
     conversations,
     health,
+    live,
 )
 from lumen.api.errors import add_error_handlers
 from lumen.auth.limits import LoginLimiter
 from lumen.chat.stream import RunningAnswers
 from lumen.config import Settings, load_settings
 from lumen.db.health import database_status, dsn_for
+from lumen.handover.live import Hub
 from lumen.jobs.worker import run_worker
 
 POOL_SIZE = 10  # connections for API requests (as lumen_app)
@@ -59,6 +61,9 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         app.state.admin_db = await asyncpg.create_pool(
             dsn_for(settings.database.admin_url, settings), min_size=0, max_size=ADMIN_POOL_SIZE
         )
+        # Live updates (§15.4): this process's sockets, fed by LISTEN/NOTIFY.
+        app.state.live = Hub(settings, app.state.db, dsn_for(settings.database.url, settings))
+        app.state.live.start()
         stop = asyncio.Event()
         worker = asyncio.create_task(run_worker(settings, stop)) if start_worker else None
         try:
@@ -67,6 +72,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
             stop.set()
             if worker is not None:
                 await worker
+            await app.state.live.stop()
             await app.state.db.close()
             await app.state.admin_db.close()
 
@@ -82,6 +88,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(auth_oidc.router)
     app.include_router(conversations.router)
+    app.include_router(live.router)
     for router in (
         admin_sources,
         admin_connectors,
