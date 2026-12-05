@@ -2,6 +2,10 @@
  * The widget inside the shadow root (task 7.1, DESIGN §16): the same chat as the web
  * app (`@lumen/shared` chat), shown as a bubble, docked panel or inline. Bubble behaviour
  * and positions follow AnythingLLM's embed (vendor/anythingllm-embed).
+ *
+ * The widget's look (accent colour, window title), greeting, suggested questions and
+ * whether "Talk to a person" is offered are set in the portal (task 7.3) and come with
+ * `GET /api/assistant` each time the widget loads.
  */
 import {
   type Assistant,
@@ -12,6 +16,7 @@ import {
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
+  accentStyle,
   apiUrl,
   buttonVariants,
   cn,
@@ -75,10 +80,15 @@ export function Widget({
   }, [bridge, setOpen]);
 
   const assistant = useAssistant(session.status);
-  const name = assistant?.assistant_name || "Assistant";
+  const name =
+    assistant?.look?.title || assistant?.assistant_name || "Assistant";
 
   return (
-    <div ref={setContainer} className={cn("lumen-root", !inline && ON_TOP)}>
+    <div
+      ref={setContainer}
+      className={cn("lumen-root", !inline && ON_TOP)}
+      style={accentStyle(assistant?.look?.accent_color)}
+    >
       <TooltipProvider>
         <div
           data-lumen="window"
@@ -345,6 +355,8 @@ function ChatSession({
     () => emit("lumen-handover", { conversationId }),
     [emit, conversationId],
   );
+  // The portal can switch "Talk to a person" off for this widget (task 7.3).
+  const handover = assistant?.handover_enabled !== false;
 
   return (
     <div className="relative flex min-h-0 flex-1">
@@ -352,7 +364,7 @@ function ChatSession({
         chat={chat}
         assistant={assistant}
         onOpenCitation={setSource}
-        onRequestHuman={onRequestHuman}
+        onRequestHuman={handover ? onRequestHuman : undefined}
         container={container}
         className="min-w-0 flex-1"
       />
