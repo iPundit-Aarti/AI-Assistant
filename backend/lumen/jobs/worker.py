@@ -37,6 +37,7 @@ JOB_MODULES = (
     "lumen.ingest.reaccess",
     "lumen.ingest.sync",
     "lumen.chat.files",
+    "lumen.llm.ollama",
 )
 
 

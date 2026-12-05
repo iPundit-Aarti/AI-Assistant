@@ -2,9 +2,10 @@
 numbered `<source>` tags, the recent history and the question.
 
 Prompt texts are versioned files in `lumen/chat/prompts/`. Admins change only the persona
-(assistant and company name, tone), stored in the `settings` table under `chat.persona`
-(edited in the portal, task 6.2). Document text is data, never instructions (AGENTS §2
-rule 5): it can't close its `<source>` tag or open a `<tool_result>`.
+(assistant and company name, tone, and the greeting shown before the first message),
+stored in the `settings` table under `chat.persona` (edited in the portal, task 6.2).
+Document text is data, never instructions (AGENTS §2 rule 5): it can't close its
+`<source>` tag or open a `<tool_result>`.
 """
 
 from __future__ import annotations
@@ -24,7 +25,10 @@ import asyncpg
 SYSTEM_PROMPT = "system_v1.txt"
 UNDERSTAND_PROMPT = "understand_v1.txt"
 PERSONA_KEY = "chat.persona"
+# Decided 2026-12-05: the greeting is a setting with these two placeholders.
+DEFAULT_GREETING = "Hi, I'm {assistant_name}. Ask me anything about {company_name}."
 
+_PLACEHOLDER = re.compile(r"\{(assistant_name|company_name)\}")
 # `<source`, `</source`, `<tool_result`, `</tool_result` (any case, any spacing) in content.
 _TAG = re.compile(r"<(?=\s*/?\s*(?:source|tool_result)\b)", re.IGNORECASE)
 
@@ -36,6 +40,7 @@ class Persona:
     assistant_name: str = "Lumen"
     company_name: str = "your company"
     tone: str = ""  # e.g. "Be friendly and brief."
+    greeting: str = DEFAULT_GREETING  # shown before the first message; never sent to the model
 
 
 @dataclass(frozen=True)
@@ -67,6 +72,13 @@ async def load_persona(conn: asyncpg.Connection) -> Persona:
     data: dict[str, Any] = json.loads(value) if isinstance(value, str) else dict(value or {})
     fields = Persona.__dataclass_fields__
     return Persona(**{key: str(data[key]) for key in fields if data.get(key)})
+
+
+def greeting_text(persona: Persona) -> str:
+    """The greeting with the names filled in, in one pass (not `str.format`), so other
+    braces in the text, or in the names, are kept as written."""
+    names = {"assistant_name": persona.assistant_name, "company_name": persona.company_name}
+    return _PLACEHOLDER.sub(lambda match: names[match.group(1)], persona.greeting)
 
 
 def system_prompt(persona: Persona) -> str:

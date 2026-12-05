@@ -29,10 +29,7 @@ test("search and ingestion settings can be tested and saved", async ({
     .getByRole("link", { name: "Settings" })
     .click();
   await expect(
-    page.getByRole("heading", {
-      name: "Search and ingestion settings",
-      level: 1,
-    }),
+    page.getByRole("heading", { name: "Settings", level: 1 }),
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Test embedder" }).click();
@@ -43,5 +40,34 @@ test("search and ingestion settings can be tested and saved", async ({
   await page.getByLabel("Maximum file size (MB)").fill("75");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByRole("status")).toContainText("Settings saved");
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test("the assistant's name changes the greeting (task 6.2)", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/portal/settings");
+  const assistant = page.getByRole("region", { name: "Assistant" });
+  await assistant.getByLabel("Assistant name").fill("Aria");
+  await assistant.getByLabel("Company name").fill("ABC Ltd");
+  await expect(
+    assistant.getByText("Hi, I'm Aria. Ask me anything about ABC Ltd."),
+  ).toBeVisible();
+  await assistant.getByRole("button", { name: "Save assistant" }).click();
+  await expect(page.getByText("Assistant settings saved.")).toBeVisible();
+
+  const greeting = await page.evaluate(async () => {
+    const response = await fetch("/api/assistant");
+    return ((await response.json()) as { greeting: string }).greeting;
+  });
+  expect(greeting).toBe("Hi, I'm Aria. Ask me anything about ABC Ltd.");
+
+  await page.reload();
+  await expect(
+    page
+      .getByRole("region", { name: "Assistant" })
+      .getByLabel("Assistant name"),
+  ).toHaveValue("Aria");
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

@@ -11,6 +11,7 @@ import type { Schema } from "@lumen/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { GeneralSettings } from "./GeneralSettings";
 import { OidcSettingsSection } from "./OidcSettings";
 import { searchIngestSettingsQuery } from "./queries";
 
@@ -26,7 +27,7 @@ export function SettingsPage() {
   if (settings.isPending) {
     return (
       <div className="mx-auto flex max-w-5xl flex-col gap-6">
-        <PageHeader title="Search and ingestion settings" />
+        <PageHeader title="Settings" />
         <Skeleton className="h-64" />
       </div>
     );
@@ -34,7 +35,7 @@ export function SettingsPage() {
   if (settings.isError) {
     return (
       <div className="mx-auto flex max-w-5xl flex-col gap-6">
-        <PageHeader title="Search and ingestion settings" />
+        <PageHeader title="Settings" />
         <p role="alert">Settings could not be loaded. Refresh and try again.</p>
       </div>
     );
@@ -177,9 +178,10 @@ function SettingsForm({ settings }: { settings: Settings }) {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <PageHeader
-        title="Search and ingestion settings"
-        description="Choose the models, document-processing rules and sign-in options used by Lumen."
+        title="Settings"
+        description="The assistant, email, retention, search models, document processing and sign-in."
       />
+      <GeneralSettings />
       <form className="flex flex-col gap-8" onSubmit={saveSettings}>
         <section className="flex flex-col gap-5 rounded-card border border-border bg-surface-raised p-6">
           <h2 className="text-heading font-semibold">Search models</h2>

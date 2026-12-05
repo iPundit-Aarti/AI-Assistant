@@ -339,6 +339,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/assistant": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Assistant
+     * @description The assistant's name and greeting.
+     */
+    get: operations["get_assistant_api_assistant_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/admin/sources": {
     parameters: {
       query?: never;
@@ -1232,6 +1252,359 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/models/providers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Providers
+     * @description Every provider, credentials never shown.
+     */
+    get: operations["list_providers_api_admin_models_providers_get"];
+    put?: never;
+    /**
+     * Create Provider
+     * @description Add a provider; its credentials are stored encrypted.
+     */
+    post: operations["create_provider_api_admin_models_providers_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/models/providers/{provider_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Update Provider
+     * @description Change a provider. Renaming it updates the profiles that use it; leaving out
+     *     `secrets` keeps the saved credentials.
+     */
+    put: operations["update_provider_api_admin_models_providers__provider_id__put"];
+    post?: never;
+    /**
+     * Delete Provider
+     * @description Delete a provider no profile uses.
+     */
+    delete: operations["delete_provider_api_admin_models_providers__provider_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/models/profiles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Profiles
+     * @description Every profile with its last Test result; the default first.
+     */
+    get: operations["list_profiles_api_admin_models_profiles_get"];
+    put?: never;
+    /**
+     * Create Profile
+     * @description Add a profile. The first profile becomes the default.
+     */
+    post: operations["create_profile_api_admin_models_profiles_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/models/profiles/{profile_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Update Profile
+     * @description Change a profile. Changing a model clears its Test result (test it again).
+     */
+    put: operations["update_profile_api_admin_models_profiles__profile_id__put"];
+    post?: never;
+    /**
+     * Delete Profile
+     * @description Delete a profile that isn't the default.
+     */
+    delete: operations["delete_profile_api_admin_models_profiles__profile_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/models/profiles/{profile_id}/default": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Make Default
+     * @description Make this the default profile; the next chat message uses it.
+     */
+    post: operations["make_default_api_admin_models_profiles__profile_id__default_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/models/profiles/{profile_id}/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Test Profile
+     * @description The Test button: a tiny prompt, a tool call and (if a vision model is set, or the
+     *     chat model answered) a small image. Saves what worked in `capabilities`; chat adapts
+     *     (no tools: the direct `get_my_record` path; no vision: text from images only).
+     */
+    post: operations["test_profile_api_admin_models_profiles__profile_id__test_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/models/usage": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Usage
+     * @description Tokens, calls and estimated cost per day and model (UTC days).
+     */
+    get: operations["usage_api_admin_models_usage_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/models/ollama": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Ollama Status
+     * @description Whether Ollama responds at the provider's address (or the default one), its
+     *     installed models and the latest downloads.
+     */
+    get: operations["ollama_status_api_admin_models_ollama_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/models/ollama/pull": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ollama Pull
+     * @description Start downloading a model into Ollama (a background job; see `GET /ollama`).
+     */
+    post: operations["ollama_pull_api_admin_models_ollama_pull_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/settings/assistant": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Assistant
+     * @description The assistant's names, tone and greeting (defaults before anything is saved).
+     */
+    get: operations["get_assistant_api_admin_settings_assistant_get"];
+    /**
+     * Update Assistant
+     * @description Save the persona. The names and tone go into the system prompt; the greeting is
+     *     shown before the first message (`{assistant_name}` and `{company_name}` are filled in).
+     */
+    put: operations["update_assistant_api_admin_settings_assistant_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/settings/email": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Email
+     * @description The SMTP settings (the password is never shown).
+     */
+    get: operations["get_email_api_admin_settings_email_get"];
+    /**
+     * Update Email
+     * @description Save the SMTP settings; leave `password` out to keep the saved one.
+     */
+    put: operations["update_email_api_admin_settings_email_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/settings/email/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Test Email
+     * @description Send a test email with the saved settings.
+     */
+    post: operations["test_email_api_admin_settings_email_test_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/settings/retention": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Retention
+     * @description The retention periods in effect (portal values beneath environment variables).
+     */
+    get: operations["get_retention_api_admin_settings_retention_get"];
+    /**
+     * Update Retention
+     * @description Save the retention periods.
+     */
+    put: operations["update_retention_api_admin_settings_retention_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/audit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Search Audit
+     * @description Audit entries matching the filters, newest first.
+     */
+    get: operations["search_audit_api_admin_audit_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/audit/actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Actions
+     * @description Every action that appears in the log (for the filter).
+     */
+    get: operations["list_actions_api_admin_audit_actions_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/audit/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Export Audit
+     * @description The matching entries as a CSV file (newest first, at most 100,000 rows).
+     */
+    get: operations["export_audit_api_admin_audit_export_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1318,6 +1691,80 @@ export interface components {
       score: number;
       /** Rerank Score */
       rerank_score: number | null;
+    };
+    /** AssistantIn */
+    AssistantIn: {
+      /** Assistant Name */
+      assistant_name: string;
+      /** Company Name */
+      company_name: string;
+      /**
+       * Tone
+       * @default
+       */
+      tone: string;
+      /**
+       * Greeting
+       * @default Hi, I'm {assistant_name}. Ask me anything about {company_name}.
+       */
+      greeting: string;
+    };
+    /** AssistantOut */
+    AssistantOut: {
+      /** Assistant Name */
+      assistant_name: string;
+      /** Company Name */
+      company_name: string;
+      /** Greeting */
+      greeting: string;
+    };
+    /** AssistantSettingsOut */
+    AssistantSettingsOut: {
+      /** Assistant Name */
+      assistant_name: string;
+      /** Company Name */
+      company_name: string;
+      /**
+       * Tone
+       * @default
+       */
+      tone: string;
+      /**
+       * Greeting
+       * @default Hi, I'm {assistant_name}. Ask me anything about {company_name}.
+       */
+      greeting: string;
+      /** Greeting Preview */
+      greeting_preview: string;
+    };
+    /** AuditEntry */
+    AuditEntry: {
+      /** Id */
+      id: number;
+      /**
+       * At
+       * Format: date-time
+       */
+      at: string;
+      /** Actor Id */
+      actor_id: string | null;
+      /** Actor Email */
+      actor_email: string | null;
+      /** Action */
+      action: string;
+      /** Target */
+      target: string | null;
+      /** Details */
+      details: {
+        [key: string]: unknown;
+      };
+    };
+    /** AuditPage */
+    AuditPage: {
+      /** Items */
+      items: components["schemas"]["AuditEntry"][];
+      /** Total */
+      total: number;
     };
     /** AuthOptions */
     AuthOptions: {
@@ -1746,6 +2193,74 @@ export interface components {
       /** Chunk Count */
       chunk_count: number;
     };
+    /** EmailIn */
+    EmailIn: {
+      /**
+       * Enabled
+       * @default false
+       */
+      enabled: boolean;
+      /**
+       * Host
+       * @default
+       */
+      host: string;
+      /**
+       * Port
+       * @default 587
+       */
+      port: number;
+      /**
+       * Security
+       * @default starttls
+       * @enum {string}
+       */
+      security: "starttls" | "tls" | "none";
+      /**
+       * Username
+       * @default
+       */
+      username: string;
+      /** From Address */
+      from_address?: string | null;
+      /** Password */
+      password?: string | null;
+      /**
+       * Clear Password
+       * @default false
+       */
+      clear_password: boolean;
+    };
+    /** EmailOut */
+    EmailOut: {
+      /** Enabled */
+      enabled: boolean;
+      /** Host */
+      host: string;
+      /** Port */
+      port: number;
+      /**
+       * Security
+       * @enum {string}
+       */
+      security: "starttls" | "tls" | "none";
+      /** Username */
+      username: string;
+      /** From Address */
+      from_address: string;
+      /** Has Password */
+      has_password: boolean;
+    };
+    /** EmailTestIn */
+    EmailTestIn: {
+      /** To */
+      to: string;
+    };
+    /** EmailTestOut */
+    EmailTestOut: {
+      /** Sent To */
+      sent_to: string;
+    };
     /** EmbedderTestIn */
     EmbedderTestIn: {
       /** Embedder */
@@ -2134,6 +2649,28 @@ export interface components {
       /** Redirect Uri */
       redirect_uri: string;
     };
+    /** OllamaModelOut */
+    OllamaModelOut: {
+      /** Name */
+      name: string;
+      /** Size */
+      size: number;
+      /** Modified At */
+      modified_at: string | null;
+      /** Litellm Model */
+      litellm_model: string;
+    };
+    /** OllamaOut */
+    OllamaOut: {
+      /** Base Url */
+      base_url: string;
+      /** Reachable */
+      reachable: boolean;
+      /** Models */
+      models: components["schemas"]["OllamaModelOut"][];
+      /** Pulls */
+      pulls: components["schemas"]["PullOut"][];
+    };
     /** PendingEmbedding */
     PendingEmbedding: {
       /** Embedder */
@@ -2255,6 +2792,130 @@ export interface components {
       /** End */
       end: number;
     };
+    /** ProfileIn */
+    ProfileIn: {
+      /** Name */
+      name: string;
+      /** Chat Model */
+      chat_model: string;
+      /** Fallback Models */
+      fallback_models?: string[];
+      /** Helper Model */
+      helper_model: string;
+      /** Vision Model */
+      vision_model?: string | null;
+      /**
+       * Temperature
+       * @default 0.2
+       */
+      temperature: number;
+      /**
+       * Max Answer Tokens
+       * @default 1200
+       */
+      max_answer_tokens: number;
+    };
+    /** ProfileOut */
+    ProfileOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Chat Model */
+      chat_model: string;
+      /** Fallback Models */
+      fallback_models: string[];
+      /** Helper Model */
+      helper_model: string;
+      /** Vision Model */
+      vision_model: string | null;
+      /** Temperature */
+      temperature: number;
+      /** Max Answer Tokens */
+      max_answer_tokens: number;
+      /** Capabilities */
+      capabilities: {
+        [key: string]: unknown;
+      };
+      /** Is Default */
+      is_default: boolean;
+    };
+    /** ProviderIn */
+    ProviderIn: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind:
+        | "azure"
+        | "bedrock"
+        | "openai"
+        | "anthropic"
+        | "vertex"
+        | "openai_compatible"
+        | "ollama"
+        | "fake";
+      /** Name */
+      name: string;
+      /** Config */
+      config?: {
+        [key: string]: unknown;
+      };
+      /** Secrets */
+      secrets?: {
+        [key: string]: string;
+      } | null;
+    };
+    /** ProviderOut */
+    ProviderOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Kind */
+      kind: string;
+      /** Name */
+      name: string;
+      /** Config */
+      config: {
+        [key: string]: unknown;
+      };
+      /** Secret Names */
+      secret_names: string[];
+      /** Used By */
+      used_by: string[];
+    };
+    /** PullIn */
+    PullIn: {
+      /** Provider Id */
+      provider_id?: string | null;
+      /** Model */
+      model: string;
+    };
+    /** PullOut */
+    PullOut: {
+      /** Job Id */
+      job_id: number;
+      /** Model */
+      model: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "queued" | "running" | "done" | "failed";
+      /** Progress */
+      progress: string;
+      /** Completed */
+      completed: number;
+      /** Total */
+      total: number;
+      /** Error */
+      error: string | null;
+    };
     /** ReadyResponse */
     ReadyResponse: {
       /**
@@ -2305,6 +2966,33 @@ export interface components {
       reranker: string;
       /** Reranker Model */
       reranker_model: string;
+    };
+    /** RetentionIn */
+    RetentionIn: {
+      /** Conversations Days */
+      conversations_days: number;
+      /** Chat Files Days */
+      chat_files_days: number;
+      /** Audit Days */
+      audit_days: number;
+    };
+    /** RetentionSettings */
+    RetentionSettings: {
+      /**
+       * Conversations Days
+       * @default 365
+       */
+      conversations_days: number;
+      /**
+       * Chat Files Days
+       * @default 30
+       */
+      chat_files_days: number;
+      /**
+       * Audit Days
+       * @default 730
+       */
+      audit_days: number;
     };
     /** ReviewPreviewOut */
     ReviewPreviewOut: {
@@ -2679,6 +3367,57 @@ export interface components {
       queued: string[];
       /** Skipped */
       skipped: components["schemas"]["SkippedOut"][];
+    };
+    /** UsageOut */
+    UsageOut: {
+      /**
+       * Since
+       * Format: date
+       */
+      since: string;
+      /** Rows */
+      rows: components["schemas"]["UsageRow"][];
+      /** Totals */
+      totals: components["schemas"]["UsageTotal"][];
+      /** Cost Usd */
+      cost_usd: number;
+      /** Unpriced Calls */
+      unpriced_calls: number;
+    };
+    /** UsageRow */
+    UsageRow: {
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /** Model */
+      model: string;
+      /** Calls */
+      calls: number;
+      /** Tokens In */
+      tokens_in: number;
+      /** Tokens Out */
+      tokens_out: number;
+      /** Cost Usd */
+      cost_usd: number;
+      /** Unpriced Calls */
+      unpriced_calls: number;
+    };
+    /** UsageTotal */
+    UsageTotal: {
+      /** Model */
+      model: string;
+      /** Calls */
+      calls: number;
+      /** Tokens In */
+      tokens_in: number;
+      /** Tokens Out */
+      tokens_out: number;
+      /** Cost Usd */
+      cost_usd: number;
+      /** Unpriced Calls */
+      unpriced_calls: number;
     };
     /** UserOut */
     UserOut: {
@@ -3337,6 +4076,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_assistant_api_assistant_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AssistantOut"];
         };
       };
     };
@@ -5045,6 +5804,681 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["UnmatchedOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_providers_api_admin_models_providers_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderOut"][];
+        };
+      };
+    };
+  };
+  create_provider_api_admin_models_providers_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProviderIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_provider_api_admin_models_providers__provider_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProviderIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_provider_api_admin_models_providers__provider_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_profiles_api_admin_models_profiles_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileOut"][];
+        };
+      };
+    };
+  };
+  create_profile_api_admin_models_profiles_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProfileIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_profile_api_admin_models_profiles__profile_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        profile_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProfileIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_profile_api_admin_models_profiles__profile_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        profile_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  make_default_api_admin_models_profiles__profile_id__default_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        profile_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  test_profile_api_admin_models_profiles__profile_id__test_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        profile_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  usage_api_admin_models_usage_get: {
+    parameters: {
+      query?: {
+        days?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UsageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  ollama_status_api_admin_models_ollama_get: {
+    parameters: {
+      query?: {
+        provider_id?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OllamaOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  ollama_pull_api_admin_models_ollama_pull_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PullIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PullOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_assistant_api_admin_settings_assistant_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AssistantSettingsOut"];
+        };
+      };
+    };
+  };
+  update_assistant_api_admin_settings_assistant_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AssistantIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AssistantSettingsOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_email_api_admin_settings_email_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EmailOut"];
+        };
+      };
+    };
+  };
+  update_email_api_admin_settings_email_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmailIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EmailOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  test_email_api_admin_settings_email_test_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmailTestIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EmailTestOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_retention_api_admin_settings_retention_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RetentionSettings"];
+        };
+      };
+    };
+  };
+  update_retention_api_admin_settings_retention_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RetentionIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RetentionSettings"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  search_audit_api_admin_audit_get: {
+    parameters: {
+      query?: {
+        q?: string | null;
+        action?: string | null;
+        actor?: string | null;
+        since?: string | null;
+        until?: string | null;
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuditPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_actions_api_admin_audit_actions_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": string[];
+        };
+      };
+    };
+  };
+  export_audit_api_admin_audit_export_get: {
+    parameters: {
+      query?: {
+        q?: string | null;
+        action?: string | null;
+        actor?: string | null;
+        since?: string | null;
+        until?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The entries as CSV */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": unknown;
         };
       };
       /** @description Validation Error */
