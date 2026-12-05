@@ -5,6 +5,7 @@ export {
   type CitationPreview,
   type Conversation,
   type ConversationDetail,
+  type PageContext,
   createConversation,
   deleteConversation,
   getAssistant,

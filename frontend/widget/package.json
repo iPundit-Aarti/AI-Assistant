@@ -5,17 +5,20 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.json && vite build",
-    "preview": "vite preview",
+    "build": "tsc -p tsconfig.json && vite build && node ../scripts/check_widget_size.mjs && node ../scripts/copy_widget.mjs",
+    "host-page": "node scripts/serve-host-page.mjs",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:ui": "playwright test"
   },
   "dependencies": {
     "@lumen/shared": "workspace:*",
+    "lucide-react": "^1.84.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
@@ -24,5 +27,8 @@
     "typescript": "^6.0.3",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
+  },
+  "lumen": {
+    "maxGzipKB": 300
   }
 }

@@ -52,11 +52,13 @@ from lumen.chat.answer import BEST_RRF, LOW_CONFIDENCE, clean_citations, confide
 from lumen.chat.files import IMAGE_NOTE, Attachment, attachments_json, load_attachments
 from lumen.chat.prompt import (
     UNDERSTAND_PROMPT,
+    PageContext,
     Persona,
     Source,
     build_messages,
     estimate_tokens,
     load_prompt,
+    page_context_text,
     render_sources,
 )
 from lumen.chat.sources import find_sources, fit_budget
@@ -222,12 +224,16 @@ async def queue_memory_job(conn: asyncpg.Connection, conversation: Conversation)
 
 
 async def understand(
-    ctx: TurnContext, question: str, history: list[dict[str, str]]
+    ctx: TurnContext,
+    question: str,
+    history: list[dict[str, str]],
+    page: PageContext | None = None,
 ) -> Understanding:
-    """Step 4. If the helper model fails, search the question as written."""
+    """Step 4. If the helper model fails, search the question as written. `page` (what the
+    host page says the person is looking at) only helps write the search query."""
     recent = "\n".join(f"{m['role']}: {m['content']}" for m in history[-4:]) or "(none)"
     prompt = string.Template(load_prompt(UNDERSTAND_PROMPT)).safe_substitute(
-        history=recent, question=question
+        history=recent, question=question, page_context=page_context_text(page)
     )
     try:
         result = await ctx.gateway.complete_json(ctx.profile, prompt, Understanding)
@@ -296,10 +302,12 @@ async def run_turn(
     stop: asyncio.Event | None = None,
     regenerate: bool = False,
     file_ids: Sequence[uuid.UUID] = (),
+    page: PageContext | None = None,
 ) -> AsyncIterator[TurnEvent]:
     """Answer one message from `user_id` in their conversation, with the chat files
     `file_ids` attached (with `regenerate`, answer their last message again, with its
-    attachments; `text` and `file_ids` are then ignored)."""
+    attachments; `text`, `file_ids` and `page` are then ignored). `page` is the host
+    page's hint of what the person is looking at (task 7.1), used only in step 4."""
     started = time.monotonic()
     timings: dict[str, int] = {}
 
@@ -337,7 +345,7 @@ async def run_turn(
 
     # 4. Understand the question.
     step = time.monotonic()
-    understanding = await understand(ctx, text, history)
+    understanding = await understand(ctx, text, history, None if regenerate else page)
     if any(a.kind == "document" for a in attachments) and not understanding.needs_search:
         understanding = understanding.model_copy(
             update={"needs_search": True, "search_query": understanding.search_query or text}

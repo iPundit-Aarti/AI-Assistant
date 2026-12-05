@@ -84,6 +84,30 @@ export function getAssistant(): Promise<Assistant> {
   return call(api.GET("/api/assistant"));
 }
 
+/**
+ * What the host page says the person is looking at (the widget's `setContext`, task
+ * 7.1). It only helps the search find the right documents; it never grants access.
+ */
+export interface PageContext {
+  page?: string | null;
+  recordId?: string | null;
+}
+
+function messageBody(request: {
+  text: string;
+  fileIds: string[];
+  context?: PageContext | null;
+}): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    text: request.text,
+    file_ids: request.fileIds,
+  };
+  const page = request.context?.page || null;
+  const recordId = request.context?.recordId || null;
+  if (page || recordId) body.context = { page, record_id: recordId };
+  return body;
+}
+
 function headers(json: boolean): HeadersInit {
   const token = getCsrfToken();
   return {
@@ -134,7 +158,9 @@ export async function uploadChatFile(
  */
 export async function streamAnswer(
   conversationId: string,
-  request: { text: string; fileIds: string[] } | "regenerate",
+  request:
+    | { text: string; fileIds: string[]; context?: PageContext | null }
+    | "regenerate",
   onEvent: (event: SseEvent) => void,
 ): Promise<void> {
   const regenerate = request === "regenerate";
@@ -146,9 +172,7 @@ export async function streamAnswer(
         method: "POST",
         headers: headers(!regenerate),
         credentials: "same-origin",
-        body: regenerate
-          ? undefined
-          : JSON.stringify({ text: request.text, file_ids: request.fileIds }),
+        body: regenerate ? undefined : JSON.stringify(messageBody(request)),
       },
     );
   } catch {

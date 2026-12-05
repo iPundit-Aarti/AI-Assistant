@@ -7,6 +7,7 @@ import { useCallback, useReducer, useRef, useState } from "react";
 
 import { ApiError } from "../api";
 import {
+  type PageContext,
   createConversation,
   sendFeedback,
   stopAnswer,
@@ -37,6 +38,8 @@ export interface ChatOptions {
   onConversation?: (id: string) => void;
   /** An answer ended (finished, stopped or failed): titles and lists may have changed. */
   onAnswered?: (id: string) => void;
+  /** The host page's hint sent with each question (the widget's `setContext`). */
+  getContext?: () => PageContext | null;
 }
 
 export interface ChatController {
@@ -64,7 +67,7 @@ export function useChat(options: ChatOptions): ChatController {
   const [conversationId, setConversationId] = useState(options.conversationId);
   const idRef = useRef(options.conversationId);
   const creating = useRef<Promise<string> | null>(null);
-  const { onConversation, onAnswered } = options;
+  const { onConversation, onAnswered, getContext } = options;
 
   const ensureConversation = useCallback(async (): Promise<string> => {
     if (idRef.current) return idRef.current;
@@ -111,9 +114,13 @@ export function useChat(options: ChatOptions): ChatController {
         return;
       }
       dispatch({ type: "asked", question, pendingId: localId() });
-      await run(id, { text, fileIds: files.map((file) => file.id) });
+      await run(id, {
+        text,
+        fileIds: files.map((file) => file.id),
+        context: getContext?.() ?? null,
+      });
     },
-    [ensureConversation, run],
+    [ensureConversation, run, getContext],
   );
 
   const regenerate = useCallback(async () => {

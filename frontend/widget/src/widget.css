@@ -1,0 +1,33 @@
+/*
+ * The widget's stylesheet, placed inside its shadow root (DESIGN §16.3): host page styles
+ * don't reach in and these don't leak out. shadowCss() adapts it when it is inserted.
+ * No font files: they can't be declared in a shadow root, so the widget uses Inter when
+ * the page has it and the system font otherwise.
+ */
+@import "@lumen/shared/theme.css";
+
+@source "./";
+
+@layer base {
+  :host {
+    display: block;
+    background: none;
+  }
+  :host([mode="inline"]) {
+    height: 600px; /* the host page may set its own height */
+  }
+  :host([hidden]) {
+    display: none;
+  }
+  /* Nothing the host page sets on <lumen-chat> (font, colour, spacing…) is inherited. */
+  .lumen-root {
+    all: initial;
+    display: block;
+    height: 100%;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+}

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Example host page for the Lumen widget</title>
+    <!--
+      Task 7.1 Check: a host page with aggressive global CSS. The widget must look the
+      same as on a plain page, and must not change how this page looks.
+
+      Run it (from frontend/widget): `pnpm build`, then `pnpm host-page`, and open
+      http://127.0.0.1:5180/ with Lumen running on http://127.0.0.1:8600.
+        ?plain        without the aggressive CSS (to compare)
+        ?nowidget     without the widget (to compare the page itself)
+        ?mode=inline  or ?mode=panel (default: bubble)
+    -->
+    <style id="aggressive">
+      html {
+        font-size: 10px;
+      }
+      * {
+        box-sizing: content-box !important;
+        font-family: "Comic Sans MS", "Courier New", cursive !important;
+        letter-spacing: 2px !important;
+        text-transform: uppercase !important;
+        color: #b00020 !important;
+        line-height: 3 !important;
+        text-align: center !important;
+        word-spacing: 6px !important;
+        cursor: crosshair !important;
+        transition: all 3s !important;
+      }
+      body {
+        font-size: 22px;
+        background: #fff7d6;
+        margin: 40px;
+      }
+      div,
+      section,
+      header,
+      p {
+        margin: 12px !important;
+        padding: 12px !important;
+        border: 2px solid lime !important;
+      }
+      button,
+      input,
+      textarea {
+        all: unset;
+        border: 4px dashed magenta !important;
+        padding: 20px !important;
+        background: yellow !important;
+        border-radius: 0 !important;
+      }
+      svg {
+        width: 80px !important;
+        height: 80px !important;
+        fill: orange !important;
+      }
+      h2 {
+        font-size: 60px !important;
+      }
+      [role="dialog"],
+      [role="tooltip"] {
+        display: none !important;
+      }
+      [hidden] {
+        display: block !important;
+      }
+      .flex,
+      .fixed,
+      .hidden {
+        display: inline !important;
+        position: static !important;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Acme leave portal</h1>
+      <p>A page of the host app, with very aggressive styles.</p>
+    </header>
+    <section>
+      <label for="record">Leave request</label>
+      <input id="record" value="LR-1042" />
+      <button type="button" id="ask">Ask Lumen about this request</button>
+      <button type="button" id="open">Open</button>
+      <button type="button" id="close">Close</button>
+    </section>
+    <section>
+      <h2>Widget events</h2>
+      <ol id="events"></ol>
+    </section>
+
+    <lumen-chat widget-id="example" position="bottom-right"></lumen-chat>
+
+    <script>
+      // The page's own wiring: options from the address, and the host page API.
+      const options = new URLSearchParams(location.search);
+      const widget = document.querySelector("lumen-chat");
+      if (options.has("plain")) document.getElementById("aggressive").remove();
+      if (options.has("nowidget")) widget.remove();
+      if (options.get("mode")) widget.setAttribute("mode", options.get("mode"));
+
+      for (const name of ["lumen-open", "lumen-close", "lumen-handover"]) {
+        document.addEventListener(name, (event) => {
+          const item = document.createElement("li");
+          item.textContent = event.type;
+          document.getElementById("events").append(item);
+        });
+      }
+      document.getElementById("open").onclick = () => widget.open();
+      document.getElementById("close").onclick = () => widget.close();
+      document.getElementById("ask").onclick = () => {
+        const record = document.getElementById("record").value;
+        widget.setContext({ page: "Leave request", recordId: record });
+        widget.send("What is the approval process for this leave request?");
+      };
+    </script>
+    <script src="/widget/lumen.js" defer></script>
+  </body>
+</html>

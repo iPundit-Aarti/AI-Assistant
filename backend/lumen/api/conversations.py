@@ -19,7 +19,7 @@ import asyncpg
 import structlog
 from fastapi import APIRouter, Depends, FastAPI, File, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from lumen import audit
 from lumen.api.deps import SignedIn, db_connection, require_user, settings_of
@@ -33,7 +33,7 @@ from lumen.chat.files import (
     remove_stored,
     stored_paths,
 )
-from lumen.chat.prompt import load_persona
+from lumen.chat.prompt import PageContext, load_persona
 from lumen.chat.store import (
     ConversationRow,
     NothingToRegenerate,
@@ -63,6 +63,9 @@ router = APIRouter(prefix="/api", tags=["conversations"])
 User = Annotated[SignedIn, Depends(require_user)]
 Conn = Annotated[asyncpg.Connection, Depends(db_connection)]
 MAX_MESSAGE_CHARACTERS = 20_000
+# The page hint from the host page (task 7.1): a page or form name and a record ID.
+MAX_PAGE_CHARACTERS = 200
+MAX_RECORD_ID_CHARACTERS = 100
 
 
 class ConversationOut(BaseModel):
@@ -100,9 +103,20 @@ class ConversationChange(BaseModel):
     remember: bool | None = None
 
 
+class PageContextIn(BaseModel):
+    """What the host page says the person is looking at (the widget's `setContext`, task
+    7.1): a hint for the search only. It grants nothing and is never trusted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    page: str | None = Field(default=None, max_length=MAX_PAGE_CHARACTERS)
+    record_id: str | None = Field(default=None, max_length=MAX_RECORD_ID_CHARACTERS)
+
+
 class NewMessage(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARACTERS)
     file_ids: list[uuid.UUID] = Field(default_factory=list, max_length=MAX_FILES_PER_MESSAGE)
+    context: PageContextIn | None = None
 
     @field_validator("text")
     @classmethod
@@ -280,8 +294,15 @@ async def send(
     """Send a message; the answer streams back as Server-Sent Events (§18.1)."""
     await get_conversation(conn, conversation_id, user.id)
     await check_attachable(conn, conversation_id, body.file_ids)
+    page = PageContext(**body.context.model_dump()) if body.context else None
     return _stream(
-        request, user, conversation_id, body.text, regenerate=False, file_ids=body.file_ids
+        request,
+        user,
+        conversation_id,
+        body.text,
+        regenerate=False,
+        file_ids=body.file_ids,
+        page=page,
     )
 
 
@@ -318,6 +339,7 @@ def _stream(
     *,
     regenerate: bool,
     file_ids: list[uuid.UUID] | None = None,
+    page: PageContext | None = None,
 ) -> StreamingResponse:
     running = _running(request)
     stop_signal = running.start(conversation_id)  # 409 if an answer is already running
@@ -339,6 +361,7 @@ def _stream(
                         stop=stop_signal,
                         regenerate=regenerate,
                         file_ids=file_ids or (),
+                        page=page,
                     ):
                         for chunk in event_for(event):
                             yield chunk

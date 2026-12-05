@@ -23,13 +23,15 @@ from typing import Any
 import asyncpg
 
 SYSTEM_PROMPT = "system_v1.txt"
-UNDERSTAND_PROMPT = "understand_v1.txt"
+UNDERSTAND_PROMPT = "understand_v2.txt"
 PERSONA_KEY = "chat.persona"
 # Decided 2026-12-05: the greeting is a setting with these two placeholders.
 DEFAULT_GREETING = "Hi, I'm {assistant_name}. Ask me anything about {company_name}."
 
 _PLACEHOLDER = re.compile(r"\{(assistant_name|company_name)\}")
 # `<source`, `</source`, `<tool_result`, `</tool_result` (any case, any spacing) in content.
+# Line breaks and control characters in a page hint (it must stay on one line).
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 _TAG = re.compile(r"<(?=\s*/?\s*(?:source|tool_result)\b)", re.IGNORECASE)
 
 
@@ -104,6 +106,27 @@ def system_prompt(persona: Persona) -> str:
 def neutralise(text: str) -> str:
     """Content that can't open or close a `<source>` or `<tool_result>` tag."""
     return _TAG.sub("&lt;", text)
+
+
+@dataclass(frozen=True)
+class PageContext:
+    """What the host page says the person is looking at (the widget's `setContext`, task
+    7.1). Only a hint for the search: it is data from the page, grants nothing, and never
+    reaches the answering model."""
+
+    page: str | None = None
+    record_id: str | None = None
+
+
+def page_context_text(context: PageContext | None) -> str:
+    """The hint as one line without `<`, or `(none)`: it can't close its tag or open one."""
+    parts = []
+    if context and context.page:
+        parts.append(f"page: {context.page}")
+    if context and context.record_id:
+        parts.append(f"record: {context.record_id}")
+    text = _CONTROL.sub(" ", "; ".join(parts)).replace("<", "&lt;").strip()
+    return text or "(none)"
 
 
 def _attribute(name: str, value: str) -> str:
