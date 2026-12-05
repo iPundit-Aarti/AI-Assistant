@@ -54,6 +54,14 @@ const STREAM = [
 // would also match the page itself, "/?token-url=/lumen-token").
 const HOST_TOKEN_URL = (url: URL) => url.pathname === "/lumen-token";
 
+/** The example page with the widget "example" (signs in through the widget, task 7.2);
+ *  `options` are the page's other options, like "plain" or "mode=inline". */
+function address(options = ""): string {
+  const query = new URLSearchParams(options);
+  query.set("widget-id", "example");
+  return `/?${query}`;
+}
+
 // The widget's sign-in requests (`POST /api/widget/session` bodies), per test.
 let signIns: unknown[] = [];
 test.beforeEach(() => {
@@ -251,12 +259,12 @@ test("the widget looks the same on a page with aggressive CSS", async ({
   page,
 }) => {
   await mockLumen(page);
-  await page.goto("/?plain");
+  await page.goto(address("plain"));
   await openAndAsk(page);
   const plain = await widgetLooks(page);
 
   await page.evaluate(() => localStorage.clear());
-  await page.goto("/");
+  await page.goto(address());
   await openAndAsk(page);
   const aggressive = await widgetLooks(page);
 
@@ -266,10 +274,10 @@ test("the widget looks the same on a page with aggressive CSS", async ({
 
 test("the widget doesn't change the host page", async ({ page }) => {
   await mockLumen(page);
-  await page.goto("/?nowidget");
+  await page.goto(address("nowidget"));
   const without = await pageLooks(page);
 
-  await page.goto("/");
+  await page.goto(address());
   await openAndAsk(page);
   await page.mouse.move(1, 1);
   // The page's own event log grew ("lumen-open"); that is the page, not the widget.
@@ -283,7 +291,7 @@ test("the widget doesn't change the host page", async ({ page }) => {
 
 test("tooltips and hover cards in the widget are styled", async ({ page }) => {
   await mockLumen(page);
-  await page.goto("/");
+  await page.goto(address());
   await openAndAsk(page);
 
   await page.getByRole("button", { name: "New chat" }).hover();
@@ -331,7 +339,7 @@ test("the host page opens, closes and asks through the element", async ({
   page,
 }) => {
   const sent = await mockLumen(page);
-  await page.goto("/");
+  await page.goto(address());
   await expect(
     page.getByRole("button", { name: "Open the chat with Lumen" }),
   ).toBeVisible();
@@ -367,7 +375,7 @@ test("inline mode shows the chat in the page, without a bubble", async ({
   page,
 }) => {
   await mockLumen(page);
-  await page.goto("/?mode=inline");
+  await page.goto(address("mode=inline"));
   await expect(
     page.getByRole("textbox", { name: "Your question" }),
   ).toBeVisible();
@@ -381,7 +389,7 @@ test("inline mode shows the chat in the page, without a bubble", async ({
 
 test("panel mode docks the chat to the side, full height", async ({ page }) => {
   await mockLumen(page);
-  await page.goto("/?mode=panel");
+  await page.goto(address("mode=panel"));
   await page.getByRole("button", { name: "Open the chat with Lumen" }).click();
   const panel = page.getByRole("dialog", { name: "Lumen" });
   await expect(panel).toBeVisible();
@@ -397,7 +405,7 @@ test("an anonymous visitor signs in with the widget's ID only", async ({
   page,
 }) => {
   await mockLumen(page);
-  await page.goto("/");
+  await page.goto(address());
   await openAndAsk(page);
   expect(signIns).toEqual([{ widget_id: "example" }]);
 });
@@ -411,7 +419,7 @@ test("the host app's token signs the person in (task 7.2)", async ({
     hostCalls.push(route.request().url());
     return route.fulfill({ json: { token: "host-signed-jwt" } });
   });
-  await page.goto("/?token-url=/lumen-token");
+  await page.goto(address("token-url=/lumen-token"));
   await openAndAsk(page);
   expect(hostCalls).toHaveLength(1);
   expect(signIns).toEqual([{ widget_id: "example", token: "host-signed-jwt" }]);
@@ -422,7 +430,7 @@ test("signed out of the host app, the widget says so", async ({ page }) => {
   await page.route(HOST_TOKEN_URL, (route) =>
     route.fulfill({ status: 401, json: {} }),
   );
-  await page.goto("/?token-url=/lumen-token");
+  await page.goto(address("token-url=/lumen-token"));
   await page
     .getByRole("button", { name: "Open the chat with Assistant" })
     .click();
@@ -434,7 +442,7 @@ test("signed out of the host app, the widget says so", async ({ page }) => {
 
 test("when Lumen refuses, the widget shows why", async ({ page }) => {
   await mockLumen(page, { signedIn: false });
-  await page.goto("/");
+  await page.goto(address());
   await page
     .getByRole("button", { name: "Open the chat with Assistant" })
     .click();

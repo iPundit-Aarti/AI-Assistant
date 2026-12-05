@@ -13,10 +13,12 @@
         ?plain        without the aggressive CSS (to compare)
         ?nowidget     without the widget (to compare the page itself)
         ?mode=inline  or ?mode=panel (default: bubble)
-        ?widget-id=…  a widget made in Lumen (default "example", which doesn't exist)
+        ?widget-id=…  a widget made in Lumen; without it the widget uses your own
+                      Lumen sign-in (the page passes /api and /login to Lumen, so they
+                      share one address: sign in at http://127.0.0.1:8600 first)
         ?token-url=…  the host app's endpoint that returns {"token": "<signed JWT>"}
-                      (see docs/widget/README.md); without it the widget signs in as
-                      an anonymous visitor, if the widget allows that (task 7.2)
+                      (see docs/widget/README.md); without it a widget signs in as an
+                      anonymous visitor, if the widget allows that (task 7.2)
     -->
     <style id="aggressive">
       html {
@@ -96,7 +98,7 @@
       <ol id="events"></ol>
     </section>
 
-    <lumen-chat widget-id="example" position="bottom-right"></lumen-chat>
+    <lumen-chat position="bottom-right"></lumen-chat>
 
     <script>
       // The page's own wiring: options from the address, and the host page API.

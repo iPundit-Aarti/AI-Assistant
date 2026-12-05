@@ -113,6 +113,17 @@ def widget(env: dict[str, Any]) -> dict[str, Any]:
     return made
 
 
+@pytest.mark.parametrize("widget_id", ["example", str(uuid.uuid4())])
+def test_an_unknown_or_mistyped_widget_id_is_refused_plainly(
+    env: dict[str, Any], widget: dict[str, Any], widget_id: str
+) -> None:
+    # A host page with a wrong ID gets "this widget doesn't exist", not a 422 the widget
+    # would show as "can't reach Lumen".
+    response = start(env["client"], {**widget, "id": widget_id}, None)
+    assert response.status_code == 401, response.text
+    assert refusal(response) == "widget"
+
+
 # --- Check: a good token gives a widget session ------------------------------------------------
 
 

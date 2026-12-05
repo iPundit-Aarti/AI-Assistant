@@ -101,7 +101,14 @@ export async function signIn(
   }
   const body = (await response.json().catch(() => null)) as
     (WidgetSession & { message?: string }) | null;
-  if (response.status === 401 || response.status === 403)
+  // Lumen answered but said no (401/403 refusals, or a request it can't accept): show its
+  // words. Only no answer, server errors, timeouts and rate limits are "unreachable".
+  const refused =
+    response.status >= 400 &&
+    response.status < 500 &&
+    response.status !== 408 &&
+    response.status !== 429;
+  if (refused)
     return {
       status: "refused",
       message: body?.message ?? "This widget can't sign you in.",

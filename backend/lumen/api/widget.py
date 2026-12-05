@@ -36,7 +36,9 @@ MAX_TOKEN = 4096
 
 
 class WidgetSessionIn(BaseModel):
-    widget_id: uuid.UUID
+    # Any text: a host page with a mistyped ID gets "this widget doesn't exist", not a
+    # validation error the widget can't explain.
+    widget_id: str = Field(max_length=64)
     # The host app's signed token; left out for an anonymous visitor.
     token: str | None = Field(default=None, min_length=1, max_length=MAX_TOKEN)
 
@@ -55,7 +57,8 @@ async def start_session(body: WidgetSessionIn, request: Request, conn: Conn) -> 
     """Sign in to a widget with the host app's token, or as an anonymous visitor."""
     settings = settings_of(request)
     async with conn.transaction():
-        widget = await load_widget(conn, body.widget_id)
+        widget_id = _uuid_or_none(body.widget_id)
+        widget = await load_widget(conn, widget_id) if widget_id else None
         if widget is None:
             raise WidgetSignInRefused("This widget doesn't exist.", {"reason": "widget"})
         site = check_origin(widget, request.headers.get("origin"))
@@ -105,3 +108,11 @@ async def _earlier_visitor(
     if earlier and earlier.anonymous and earlier.widget_id == widget_id and earlier.origin == site:
         return earlier.id
     return None
+
+
+def _uuid_or_none(text: str) -> uuid.UUID | None:
+    """The widget ID as a UUID, or None when it isn't one (no widget has that ID)."""
+    try:
+        return uuid.UUID(text)
+    except ValueError:
+        return None
