@@ -82,6 +82,9 @@ test("a signed-in person who is not an admin is told the portal is for admins", 
 }) => {
   await page.goto("/login");
   await signIn(page, USER);
+  // Since task 6.1 everyone who isn't an admin lands on the chat.
+  await expect(page).toHaveURL(/\/chat$/);
+  await page.goto("/portal");
   await expect(
     page.getByRole("heading", { name: "The portal is for administrators" }),
   ).toBeVisible();

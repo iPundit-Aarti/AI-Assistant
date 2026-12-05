@@ -186,6 +186,53 @@ def _check_the_suite_can_see(built: Company, real: dict[int, frozenset[str]], en
     assert asyncio.run(run()) == []
 
 
+# --- Citation previews (task 6.1) -------------------------------------------------------------
+
+
+def test_citation_previews_show_only_passages_the_person_may_read(
+    company: dict[str, Any],
+) -> None:
+    """`GET /api/citations/{chunk_id}` (the chat's hover card and source panel) checks access
+    again: every person, suspended ones too, previews a sample of every document's passages;
+    a passage is returned only when the ground truth lets them read it, and nothing they
+    aren't entitled to is in any reply."""
+    built: Company = company["company"]
+    ids = company["ids"]
+    client = company["client"]
+    env = company["env"]
+    by_name = {d.name: d for d in built.documents}
+    chunks = [
+        (row["id"], by_name[row["external_id"]])
+        for row in query(
+            env["dsn"],
+            "SELECT c.id, d.external_id FROM chunks c JOIN documents d ON d.id = c.document_id "
+            "ORDER BY d.external_id, c.position",
+        )
+        if row["external_id"] in by_name
+    ][::2]
+    problems: list[str] = []
+    shown = 0
+    for person in built.people:
+        principals = principals_of(person, str(ids[person.number]))
+        if person.active:
+            sign_in(client, person.email)
+        else:
+            client.cookies.clear()  # suspended people can't sign in at all
+        for chunk_id, doc in chunks:
+            response = client.get(f"/api/citations/{chunk_id}")
+            allowed = person.active and may_read(doc.access, principals)
+            expected = 200 if allowed else (404 if person.active else 401)
+            if response.status_code != expected:
+                problems.append(
+                    f"person {person.number}: {doc.name} answered {response.status_code}"
+                )
+            shown += response.status_code == 200
+            for value in leaks(built, principals, response.text):
+                problems.append(f"person {person.number} saw {value} previewing {doc.name}")
+    assert problems == [], "\n".join(problems[:50])
+    assert shown > 0  # not vacuous: entitled people did see passages
+
+
 # --- Check: answers, citations, stream events and tool results --------------------------------
 
 

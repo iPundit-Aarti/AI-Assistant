@@ -39,7 +39,14 @@ export function PortalLayout() {
         <EmptyState
           title="The portal is for administrators"
           description={`You are signed in as ${me.user.email}, which is not an administrator account. Ask an administrator if you need access.`}
-          action={signOutButton}
+          action={
+            <div className="flex gap-2">
+              <Button asChild>
+                <Link to="/chat">Open the chat</Link>
+              </Button>
+              {signOutButton}
+            </div>
+          }
         />
       </main>
     );
@@ -72,6 +79,9 @@ export function PortalLayout() {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-end gap-3 border-b border-border px-6 py-3">
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/chat">Open the chat</Link>
+          </Button>
           <span className="text-small text-muted">{me.user.email}</span>
           {signOutButton}
         </header>

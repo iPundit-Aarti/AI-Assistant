@@ -359,6 +359,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/citations/{chunk_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Preview Citation
+     * @description A cited passage the person may read now (404 for anything else).
+     */
+    get: operations["preview_citation_api_citations__chunk_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/admin/sources": {
     parameters: {
       query?: never;
@@ -1708,6 +1728,8 @@ export interface components {
        * @default Hi, I'm {assistant_name}. Ask me anything about {company_name}.
        */
       greeting: string;
+      /** Suggested Questions */
+      suggested_questions?: string[];
     };
     /** AssistantOut */
     AssistantOut: {
@@ -1717,6 +1739,8 @@ export interface components {
       company_name: string;
       /** Greeting */
       greeting: string;
+      /** Suggested Questions */
+      suggested_questions: string[];
     };
     /** AssistantSettingsOut */
     AssistantSettingsOut: {
@@ -1734,6 +1758,8 @@ export interface components {
        * @default Hi, I'm {assistant_name}. Ask me anything about {company_name}.
        */
       greeting: string;
+      /** Suggested Questions */
+      suggested_questions?: string[];
       /** Greeting Preview */
       greeting_preview: string;
     };
@@ -1859,6 +1885,40 @@ export interface components {
       token_count: number;
       /** Access */
       access: string[];
+    };
+    /** CitationOut */
+    CitationOut: {
+      /**
+       * Chunk Id
+       * Format: uuid
+       */
+      chunk_id: string;
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /** Title */
+      title: string;
+      /** Heading */
+      heading: string | null;
+      /** Page */
+      page: number | null;
+      /** Text */
+      text: string;
+      /** Url */
+      url: string | null;
+      /** Updated At */
+      updated_at: string | null;
+      /** Source Type */
+      source_type: string | null;
+      /** Source Name */
+      source_name: string | null;
+      /**
+       * Origin
+       * @enum {string}
+       */
+      origin: "knowledge" | "chat_file";
     };
     /** ConnectorTypeOut */
     ConnectorTypeOut: {
@@ -2572,6 +2632,11 @@ export interface components {
       }[];
       /** Confidence */
       confidence: number | null;
+      /**
+       * Low Confidence
+       * @default false
+       */
+      low_confidence: boolean;
       /** Feedback */
       feedback: number | null;
       /**
@@ -4096,6 +4161,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AssistantOut"];
+        };
+      };
+    };
+  };
+  preview_citation_api_citations__chunk_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        chunk_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CitationOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

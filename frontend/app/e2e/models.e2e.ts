@@ -70,6 +70,11 @@ test("a provider and two profiles can be added and the default switched", async 
   const profiles = page.getByRole("list", { name: "Profiles" });
   const everyday = profiles.getByRole("listitem", { name: "Everyday" });
   const careful = profiles.getByRole("listitem", { name: "Careful" });
+  // The first profile becomes the default, unless another test (chat.e2e) added one first.
+  const makeEverydayDefault = everyday.getByRole("button", {
+    name: "Make default",
+  });
+  if (await makeEverydayDefault.isVisible()) await makeEverydayDefault.click();
   await expect(everyday.getByText("Default", { exact: true })).toBeVisible();
   await careful.getByRole("button", { name: "Make default" }).click();
   await expect(careful.getByText("Default", { exact: true })).toBeVisible();

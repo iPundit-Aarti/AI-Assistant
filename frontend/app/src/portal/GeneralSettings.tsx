@@ -80,7 +80,7 @@ export function GeneralSettings() {
       <Section
         id="assistant-heading"
         title="Assistant"
-        description="The names the assistant uses, its tone, and the greeting people see before they ask anything."
+        description="The names the assistant uses, its tone, and the greeting and suggested questions people see before they ask anything."
       >
         <Loading query={assistant} what="The assistant">
           {(data) => <AssistantForm saved={data} />}
@@ -110,12 +110,26 @@ export function GeneralSettings() {
 
 // --- Assistant -----------------------------------------------------------------------
 
+// As the server checks them (task 6.1).
+const MAX_SUGGESTED_QUESTIONS = 4;
+const MAX_QUESTION_CHARACTERS = 150;
+
 function AssistantForm({ saved }: { saved: AssistantSettings }) {
   const queryClient = useQueryClient();
   const [assistantName, setAssistantName] = useState(saved.assistant_name);
   const [companyName, setCompanyName] = useState(saved.company_name);
   const [tone, setTone] = useState(saved.tone ?? "");
   const [greeting, setGreeting] = useState(saved.greeting ?? "");
+  const [suggestions, setSuggestions] = useState(
+    (saved.suggested_questions ?? []).join("\n"),
+  );
+  const questions = suggestions
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const tooManyQuestions =
+    questions.length > MAX_SUGGESTED_QUESTIONS ||
+    questions.some((question) => question.length > MAX_QUESTION_CHARACTERS);
   const preview = greeting
     .replaceAll("{assistant_name}", assistantName)
     .replaceAll("{company_name}", companyName);
@@ -129,6 +143,7 @@ function AssistantForm({ saved }: { saved: AssistantSettings }) {
             company_name: companyName,
             tone,
             greeting,
+            suggested_questions: questions,
           },
         }),
       ),
@@ -194,6 +209,31 @@ function AssistantForm({ saved }: { saved: AssistantSettings }) {
           <span className="text-text">{preview}</span>
         </p>
       </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="assistant-suggestions">
+          Suggested questions (optional)
+        </Label>
+        <Textarea
+          id="assistant-suggestions"
+          value={suggestions}
+          placeholder={"How many days of leave do I get?\nWho approves travel?"}
+          aria-describedby="assistant-suggestions-help"
+          aria-invalid={tooManyQuestions || undefined}
+          onChange={(event) => setSuggestions(event.target.value)}
+        />
+        <p
+          id="assistant-suggestions-help"
+          className={
+            tooManyQuestions
+              ? "text-small text-danger-text"
+              : "text-small text-muted"
+          }
+        >
+          One question per line, up to {MAX_SUGGESTED_QUESTIONS}, each at most{" "}
+          {MAX_QUESTION_CHARACTERS} characters. People can click them on an
+          empty chat. Leave empty to show a few general examples.
+        </p>
+      </div>
       {save.isError && (
         <p role="alert" className="text-danger-text">
           The assistant settings could not be saved: {save.error.message}
@@ -203,7 +243,10 @@ function AssistantForm({ saved }: { saved: AssistantSettings }) {
         type="submit"
         className="self-start"
         disabled={
-          !assistantName.trim() || !companyName.trim() || !greeting.trim()
+          !assistantName.trim() ||
+          !companyName.trim() ||
+          !greeting.trim() ||
+          tooManyQuestions
         }
         loading={save.isPending}
       >

@@ -1,5 +1,6 @@
-// Routes (task 2.4): /login, /portal/* (signed-in admins), and /dev/ui (component
-// gallery, development builds only). Chat (/chat), the agent console (/agent) and
+// Routes (task 2.4): /login, /portal/* (signed-in admins), /chat (everyone signed in,
+// task 6.1) and /dev/ui (component gallery, development builds only). "/" opens the
+// portal for admins and the chat for everyone else. The agent console (/agent) and
 // personal settings (/me) come with later tasks (DESIGN §1).
 import { onUnauthorized } from "@lumen/shared";
 import type { QueryClient } from "@tanstack/react-query";
@@ -13,6 +14,7 @@ import {
 } from "@tanstack/react-router";
 
 import { meQuery } from "./auth";
+import { ChatLayout, ConversationPage, NewChatPage } from "./chat/ChatPage";
 import { LoginPage } from "./pages/LoginPage";
 import { PortalLayout } from "./portal/PortalLayout";
 import { HomePage } from "./portal/HomePage";
@@ -38,8 +40,10 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  beforeLoad: () => {
-    throw redirect({ to: "/portal" });
+  beforeLoad: async ({ context }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery);
+    if (!me) throw redirect({ to: "/login", search: {} });
+    throw redirect({ to: me.user.is_admin ? "/portal" : "/chat" });
   },
 });
 
@@ -67,6 +71,31 @@ const portalRoute = createRoute({
     return { me };
   },
   component: PortalLayout,
+});
+
+const chatRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/chat",
+  // Signed-out people are sent to sign in, then back to the conversation they asked for.
+  beforeLoad: async ({ context, location }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery);
+    if (!me)
+      throw redirect({ to: "/login", search: { redirect: location.href } });
+    return { me };
+  },
+  component: ChatLayout,
+});
+
+const newChatRoute = createRoute({
+  getParentRoute: () => chatRoute,
+  path: "/",
+  component: NewChatPage,
+});
+
+const conversationRoute = createRoute({
+  getParentRoute: () => chatRoute,
+  path: "/$conversationId",
+  component: ConversationPage,
 });
 
 const portalHomeRoute = createRoute({
@@ -161,6 +190,7 @@ const devRoutes = import.meta.env.DEV
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
+  chatRoute.addChildren([newChatRoute, conversationRoute]),
   portalRoute.addChildren([
     portalHomeRoute,
     sourcesRoute,

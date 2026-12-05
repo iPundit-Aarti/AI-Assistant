@@ -1,4 +1,4 @@
-// Design tokens, UI components (task 2.3) and, later, the API client (task 2.4).
+// Design tokens, UI components (task 2.3), the API client (task 2.4) and chat (task 6.1).
 export * from "./ui";
 export type { components, operations, paths, Schema } from "./api";
 export {
@@ -9,3 +9,5 @@ export {
   onUnauthorized,
   setCsrfToken,
 } from "./api";
+// Chat screen parts (task 6.1), shared with the widget (task 7.1).
+export * from "./chat";
