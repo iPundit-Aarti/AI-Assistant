@@ -49,7 +49,8 @@ export async function signOut(queryClient: QueryClient): Promise<void> {
   }
 }
 
-/** Where to go after signing in: only a path inside Lumen (never another site). */
+/** Where to go after signing in: only a path inside Lumen (never another site). Without
+ * one, "/" opens the portal for admins and the chat for everyone else (task 6.1). */
 export function safeRedirect(target: string | undefined): string {
   if (
     !target ||
@@ -57,7 +58,7 @@ export function safeRedirect(target: string | undefined): string {
     target.startsWith("//") ||
     target.startsWith("/\\")
   ) {
-    return "/portal";
+    return "/";
   }
   return target;
 }

@@ -1,5 +1,5 @@
 /*
- * Floating and modal components: Dialog, Sheet, Popover, Tooltip, DropdownMenu.
+ * Floating and modal components: Dialog, Sheet, Popover, HoverCard, Tooltip, DropdownMenu.
  * Each content part takes `container` (DESIGN §16.3), so the widget can keep it
  * inside its shadow root instead of document.body.
  */
@@ -7,6 +7,7 @@ import { X } from "lucide-react";
 import {
   Dialog as DialogPrimitive,
   DropdownMenu as MenuPrimitive,
+  HoverCard as HoverCardPrimitive,
   Popover as PopoverPrimitive,
   Tooltip as TooltipPrimitive,
 } from "radix-ui";
@@ -163,6 +164,32 @@ export function PopoverContent({
         {...props}
       />
     </PopoverPrimitive.Portal>
+  );
+}
+
+// --- HoverCard (a preview shown on hover or keyboard focus) -------------------------------
+
+export const HoverCard = HoverCardPrimitive.Root;
+export const HoverCardTrigger = HoverCardPrimitive.Trigger;
+
+/** A preview of what the trigger points to (task 6.1: citation previews). It is extra:
+ * everything in it must also be reachable another way (the source panel). */
+export function HoverCardContent({
+  container,
+  className,
+  align = "start",
+  sideOffset = 6,
+  ...props
+}: ComponentProps<typeof HoverCardPrimitive.Content> & PortalProps) {
+  return (
+    <HoverCardPrimitive.Portal container={container}>
+      <HoverCardPrimitive.Content
+        align={align}
+        sideOffset={sideOffset}
+        className={cn(floatingPanel, "w-80 p-3", className)}
+        {...props}
+      />
+    </HoverCardPrimitive.Portal>
   );
 }
 

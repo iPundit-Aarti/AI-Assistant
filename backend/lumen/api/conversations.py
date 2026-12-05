@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from lumen import audit
 from lumen.api.deps import SignedIn, db_connection, require_user, settings_of
+from lumen.chat.answer import LOW_CONFIDENCE
 from lumen.chat.files import (
     MAX_DOCUMENT_BYTES,
     MAX_FILES_PER_MESSAGE,
@@ -80,6 +81,7 @@ class MessageOut(BaseModel):
     text: str
     citations: list[dict[str, Any]]
     confidence: float | None
+    low_confidence: bool = False  # an answer below the threshold: the chat shows a hint
     feedback: int | None
     created_at: datetime
     attachments: list[dict[str, Any]] = Field(default_factory=list)
@@ -180,6 +182,7 @@ async def read(
                 text=m.text,
                 citations=m.citations,
                 confidence=m.confidence,
+                low_confidence=m.confidence is not None and m.confidence < LOW_CONFIDENCE,
                 feedback=m.feedback,
                 created_at=m.created_at,
                 attachments=m.attachments,

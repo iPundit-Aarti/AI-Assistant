@@ -52,6 +52,7 @@ def test_check_changing_the_assistant_name_changes_the_greeting(
         "assistant_name": "Lumen",
         "company_name": "your company",
         "greeting": "Hi, I'm Lumen. Ask me anything about your company.",
+        "suggested_questions": [],
     }
 
     admin = sign_in(env["client"], "admin@example.com")
@@ -97,9 +98,41 @@ def test_the_persona_goes_into_the_system_prompt_and_the_change_is_audited(
     assert "Hello!" not in system  # the greeting is never sent to the model
 
 
+def test_suggested_questions_are_saved_and_shown_on_the_chat_screen(
+    admin: TestClient, env: dict[str, Any]
+) -> None:
+    """Task 6.1 (decided 2026-12-05): the empty chat screen's suggested questions are an
+    admin setting next to the greeting; blank entries are dropped, the rest trimmed."""
+    questions = ["  How many days of leave do I get? ", "", "Who approves travel?"]
+    saved = admin.put(
+        "/api/admin/settings/assistant", json={**ASSISTANT, "suggested_questions": questions}
+    )
+    assert saved.status_code == 200, saved.text
+    expected = ["How many days of leave do I get?", "Who approves travel?"]
+    assert saved.json()["suggested_questions"] == expected
+    assert admin.get("/api/admin/settings/assistant").json()["suggested_questions"] == expected
+    (row,) = query(env["dsn"], "SELECT details FROM audit_log WHERE target = 'settings:assistant'")
+    assert "suggested_questions" in json.loads(row["details"])["fields"]
+
+    user = sign_in(env["client"], "user@example.com")
+    assert user.get("/api/assistant").json()["suggested_questions"] == expected
+
+    admin = sign_in(env["client"], "admin@example.com")
+    admin.put("/api/admin/settings/assistant", json=ASSISTANT)  # left out = none
+    user = sign_in(env["client"], "user@example.com")
+    assert user.get("/api/assistant").json()["suggested_questions"] == []
+
+
 @pytest.mark.parametrize(
     "change",
-    [{"assistant_name": ""}, {"company_name": "x" * 101}, {"greeting": ""}, {"extra": "x"}],
+    [
+        {"assistant_name": ""},
+        {"company_name": "x" * 101},
+        {"greeting": ""},
+        {"extra": "x"},
+        {"suggested_questions": ["a", "b", "c", "d", "e"]},
+        {"suggested_questions": ["x" * 151]},
+    ],
 )
 def test_assistant_input_is_checked(admin: TestClient, change: dict[str, Any]) -> None:
     assert (

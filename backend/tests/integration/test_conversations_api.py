@@ -266,3 +266,19 @@ def test_no_model_set_up_is_a_clear_error_event(user: TestClient, env: dict[str,
     stream = send(user, new_conversation(user), "How much leave?")
     assert stream[-1][0] == "error"
     assert stream[-1][1]["code"] == "model_config"
+
+
+def test_saved_answers_say_whether_confidence_was_low(
+    user: TestClient, env: dict[str, Any]
+) -> None:
+    """Task 6.1: a reopened conversation shows the low-confidence hint like the stream did."""
+    conversation_id = new_conversation(user)
+    done = send(user, conversation_id, "How many days of leave do I get?")[-1][1]
+    answer = user.get(f"/api/conversations/{conversation_id}").json()["messages"][-1]
+    assert answer["low_confidence"] is done["low_confidence"]
+    question = user.get(f"/api/conversations/{conversation_id}").json()["messages"][0]
+    assert question["low_confidence"] is False
+
+    query(env["dsn"], "UPDATE messages SET confidence = 0.1 WHERE role = 'assistant'")
+    answer = user.get(f"/api/conversations/{conversation_id}").json()["messages"][-1]
+    assert answer["low_confidence"] is True

@@ -1,0 +1,159 @@
+/*
+ * The chat's calls to Lumen's API (DESIGN §18). JSON calls go through the generated
+ * client (`api`, `call`); the answer stream and file uploads use fetch directly (a
+ * streamed body and multipart form), with the session's CSRF token like `api` adds.
+ */
+import { ApiError, type Schema, api, call, getCsrfToken } from "../api";
+import { type SseEvent, readStream } from "./sse";
+
+export type Conversation = Schema<"ConversationOut">;
+export type ConversationDetail = Schema<"ConversationDetail">;
+export type CitationPreview = Schema<"CitationOut">;
+export type ChatFile = Schema<"ChatFileOut">;
+export type Assistant = Schema<"AssistantOut">;
+
+const UNREACHABLE =
+  "Lumen can't be reached. Check your connection, then try again.";
+
+export function listConversations(): Promise<Conversation[]> {
+  return call(api.GET("/api/conversations"));
+}
+
+export function getConversation(id: string): Promise<ConversationDetail> {
+  return call(
+    api.GET("/api/conversations/{conversation_id}", {
+      params: { path: { conversation_id: id } },
+    }),
+  );
+}
+
+export function createConversation(): Promise<Conversation> {
+  return call(api.POST("/api/conversations", { body: { remember: true } }));
+}
+
+export function renameConversation(
+  id: string,
+  title: string,
+): Promise<Conversation> {
+  return call(
+    api.PATCH("/api/conversations/{conversation_id}", {
+      params: { path: { conversation_id: id } },
+      body: { title },
+    }),
+  );
+}
+
+export function deleteConversation(id: string): Promise<unknown> {
+  return call(
+    api.DELETE("/api/conversations/{conversation_id}", {
+      params: { path: { conversation_id: id } },
+    }),
+  );
+}
+
+export function stopAnswer(id: string): Promise<unknown> {
+  return call(
+    api.POST("/api/conversations/{conversation_id}/stop", {
+      params: { path: { conversation_id: id } },
+    }),
+  );
+}
+
+export function sendFeedback(
+  messageId: string,
+  value: 1 | -1,
+  note?: string,
+): Promise<unknown> {
+  return call(
+    api.POST("/api/messages/{message_id}/feedback", {
+      params: { path: { message_id: messageId } },
+      body: { value, note: note || null },
+    }),
+  );
+}
+
+export function getCitation(chunkId: string): Promise<CitationPreview> {
+  return call(
+    api.GET("/api/citations/{chunk_id}", {
+      params: { path: { chunk_id: chunkId } },
+    }),
+  );
+}
+
+export function getAssistant(): Promise<Assistant> {
+  return call(api.GET("/api/assistant"));
+}
+
+function headers(json: boolean): HeadersInit {
+  const token = getCsrfToken();
+  return {
+    ...(json ? { "Content-Type": "application/json" } : {}),
+    ...(token ? { "X-CSRF-Token": token } : {}),
+  };
+}
+
+async function failure(response: Response): Promise<ApiError> {
+  const body = (await response.json().catch(() => ({}))) as Partial<{
+    code: string;
+    message: string;
+  }>;
+  return new ApiError(
+    response.status,
+    body.code ?? "http_error",
+    body.message ?? `The request failed (${response.status}).`,
+  );
+}
+
+/** Upload a file or image to the conversation; attach it to a message by its ID. */
+export async function uploadChatFile(
+  conversationId: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<ChatFile> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  let response: Response;
+  try {
+    response = await fetch(`/api/conversations/${conversationId}/files`, {
+      method: "POST",
+      body: form,
+      headers: headers(false),
+      credentials: "same-origin",
+      signal,
+    });
+  } catch {
+    throw new ApiError(0, "unreachable", UNREACHABLE);
+  }
+  if (!response.ok) throw await failure(response);
+  return (await response.json()) as ChatFile;
+}
+
+/**
+ * Send a message (or regenerate the last answer) and pass each stream event to
+ * `onEvent` until the answer ends. Errors before the stream starts become an ApiError.
+ */
+export async function streamAnswer(
+  conversationId: string,
+  request: { text: string; fileIds: string[] } | "regenerate",
+  onEvent: (event: SseEvent) => void,
+): Promise<void> {
+  const regenerate = request === "regenerate";
+  let response: Response;
+  try {
+    response = await fetch(
+      `/api/conversations/${conversationId}/${regenerate ? "regenerate" : "messages"}`,
+      {
+        method: "POST",
+        headers: headers(!regenerate),
+        credentials: "same-origin",
+        body: regenerate
+          ? undefined
+          : JSON.stringify({ text: request.text, file_ids: request.fileIds }),
+      },
+    );
+  } catch {
+    throw new ApiError(0, "unreachable", UNREACHABLE);
+  }
+  if (!response.ok || !response.body) throw await failure(response);
+  await readStream(response.body, onEvent);
+}

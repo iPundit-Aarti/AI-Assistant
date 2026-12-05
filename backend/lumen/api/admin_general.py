@@ -9,6 +9,7 @@ conversations and the audit log come with task 11.3 (chat files already use thei
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from typing import Annotated, Any
 
 import asyncpg
@@ -30,6 +31,9 @@ Admin = Annotated[SignedIn, Depends(require_admin)]
 Conn = Annotated[asyncpg.Connection, Depends(admin_connection)]
 # An email address: no spaces or line breaks (they could add mail headers), one "@".
 Address = Annotated[str, Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+# Suggested questions on the empty chat screen (task 6.1).
+MAX_SUGGESTED_QUESTIONS = 4
+MAX_QUESTION_CHARACTERS = 150
 
 
 class MailFailed(LumenError):
@@ -60,6 +64,10 @@ class AssistantIn(BaseModel):
     company_name: str = Field(min_length=1, max_length=100)
     tone: str = Field(default="", max_length=500)
     greeting: str = Field(default=DEFAULT_GREETING, min_length=1, max_length=500)
+    # Shown on the empty chat screen (task 6.1); blank entries are dropped.
+    suggested_questions: list[Annotated[str, Field(max_length=MAX_QUESTION_CHARACTERS)]] = Field(
+        default_factory=list, max_length=MAX_SUGGESTED_QUESTIONS
+    )
 
 
 class AssistantSettingsOut(AssistantIn):
@@ -72,6 +80,7 @@ def _assistant_out(persona: Persona) -> AssistantSettingsOut:
         company_name=persona.company_name,
         tone=persona.tone,
         greeting=persona.greeting,
+        suggested_questions=list(persona.suggested_questions),
         greeting_preview=greeting_text(persona),
     )
 
@@ -86,11 +95,15 @@ async def get_assistant(_: Admin, conn: Conn) -> AssistantSettingsOut:
 async def update_assistant(body: AssistantIn, admin: Admin, conn: Conn) -> AssistantSettingsOut:
     """Save the persona. The names and tone go into the system prompt; the greeting is
     shown before the first message (`{assistant_name}` and `{company_name}` are filled in)."""
-    clean = {key: value.strip() for key, value in body.model_dump().items()}
+    clean: dict[str, Any] = {
+        key: value.strip() for key, value in body.model_dump().items() if isinstance(value, str)
+    }
+    clean["suggested_questions"] = [q.strip() for q in body.suggested_questions if q.strip()]
     async with conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", PERSONA_KEY)
         current = await load_persona(conn)
-        changed = [key for key, value in clean.items() if getattr(current, key) != value]
+        before = {**asdict(current), "suggested_questions": list(current.suggested_questions)}
+        changed = [key for key, value in clean.items() if before.get(key) != value]
         await _save(conn, PERSONA_KEY, clean, admin)
         await audit.write(
             conn,

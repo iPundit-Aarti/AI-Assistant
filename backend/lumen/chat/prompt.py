@@ -41,6 +41,8 @@ class Persona:
     company_name: str = "your company"
     tone: str = ""  # e.g. "Be friendly and brief."
     greeting: str = DEFAULT_GREETING  # shown before the first message; never sent to the model
+    # Offered on the empty chat screen (task 6.1); never sent to the model.
+    suggested_questions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -70,8 +72,16 @@ async def load_persona(conn: asyncpg.Connection) -> Persona:
     """The persona saved in the portal, or the defaults."""
     value = await conn.fetchval("SELECT value FROM settings WHERE key = $1", PERSONA_KEY)
     data: dict[str, Any] = json.loads(value) if isinstance(value, str) else dict(value or {})
-    fields = Persona.__dataclass_fields__
-    return Persona(**{key: str(data[key]) for key in fields if data.get(key)})
+    texts = {
+        key: str(data[key])
+        for key in Persona.__dataclass_fields__
+        if key != "suggested_questions" and data.get(key)
+    }
+    questions = data.get("suggested_questions")
+    suggested = (
+        tuple(str(q) for q in questions if str(q).strip()) if isinstance(questions, list) else ()
+    )
+    return Persona(**texts, suggested_questions=suggested)
 
 
 def greeting_text(persona: Persona) -> str:

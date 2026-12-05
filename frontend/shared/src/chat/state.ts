@@ -1,0 +1,267 @@
+/*
+ * The messages of one conversation and how the answer stream changes them (task 6.1).
+ * A plain reducer, so the chat screen and the widget (task 7.1) share the same rules.
+ * Only one answer is written at a time: stream events apply to the last message.
+ */
+import type { Schema } from "../api";
+import type { SseEvent } from "./sse";
+
+/** A cited source, as the `citations` event and saved answers carry it. */
+export interface Citation {
+  n: number;
+  chunk_id: string;
+  document_id: string;
+  title: string;
+  url?: string | null;
+  origin?: string;
+  snippet?: string; // only in the stream, for the hover card before the preview loads
+}
+
+export interface MessageFile {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
+/** A tool waiting for the person's go-ahead (placeholder until task 8.1). */
+export interface ToolConfirmation {
+  call_id: string;
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  citations: Citation[];
+  files: MessageFile[];
+  feedback: number | null;
+  lowConfidence: boolean;
+  status: "streaming" | "done" | "stopped" | "error";
+  /** What is happening before the words arrive ("Searching 3 sources"). */
+  statusText: string | null;
+  error: string | null;
+  confirmTool: ToolConfirmation | null;
+  /** Why a person is offered (placeholder until task 10.2). */
+  offerHuman: string | null;
+}
+
+export interface ChatState {
+  messages: ChatMessage[];
+  running: boolean;
+}
+
+export type ChatAction =
+  | { type: "loaded"; messages: ChatMessage[] }
+  | {
+      type: "asked";
+      question: { id: string; text: string; files: MessageFile[] };
+      pendingId: string;
+    }
+  | { type: "regenerating"; pendingId: string }
+  | { type: "event"; event: SseEvent }
+  | { type: "failed"; error: string }
+  | { type: "feedback"; messageId: string; value: number };
+
+export const emptyChat: ChatState = { messages: [], running: false };
+
+function message(
+  fields: Pick<ChatMessage, "id" | "role"> & Partial<ChatMessage>,
+): ChatMessage {
+  return {
+    text: "",
+    citations: [],
+    files: [],
+    feedback: null,
+    lowConfidence: false,
+    status: "done",
+    statusText: null,
+    error: null,
+    confirmTool: null,
+    offerHuman: null,
+    ...fields,
+  };
+}
+
+/** A message saved on the server, as the chat shows it. */
+export function fromSaved(saved: Schema<"MessageOut">): ChatMessage {
+  return message({
+    id: saved.id,
+    role: saved.role === "user" ? "user" : "assistant",
+    text: saved.text,
+    citations: saved.citations as unknown as Citation[],
+    files: (saved.attachments ?? []).map((file) => ({
+      id: String(file.file_id ?? ""),
+      name: String(file.name ?? "file"),
+      mime: String(file.mime ?? ""),
+      size: Number(file.size ?? 0),
+    })),
+    feedback: saved.feedback ?? null,
+    lowConfidence: saved.low_confidence ?? false,
+  });
+}
+
+/** Apply `change` to the answer being written (the last message, if it is one). */
+function updateAnswer(
+  state: ChatState,
+  change: (answer: ChatMessage) => ChatMessage | null,
+  running = state.running,
+): ChatState {
+  const last = state.messages.at(-1);
+  if (!last || last.role !== "assistant" || last.status !== "streaming") {
+    return { ...state, running };
+  }
+  const changed = change(last);
+  const messages = state.messages.slice(0, -1);
+  return { messages: changed ? [...messages, changed] : messages, running };
+}
+
+function record(data: unknown): Record<string, unknown> {
+  return typeof data === "object" && data !== null && !Array.isArray(data)
+    ? (data as Record<string, unknown>)
+    : {};
+}
+
+function applyEvent(state: ChatState, { event, data }: SseEvent): ChatState {
+  const fields = record(data);
+  switch (event) {
+    case "start":
+      return updateAnswer(state, (a) => ({
+        ...a,
+        id: String(fields.message_id ?? a.id),
+      }));
+    case "status":
+      return updateAnswer(state, (a) => ({
+        ...a,
+        statusText: String(fields.text ?? ""),
+      }));
+    case "token":
+      return updateAnswer(state, (a) => ({
+        ...a,
+        text: a.text + String(fields.text ?? ""),
+        statusText: null,
+      }));
+    case "tool":
+      return updateAnswer(state, (a) => ({
+        ...a,
+        statusText:
+          fields.state === "running"
+            ? `Looking things up (${String(fields.name)})`
+            : null,
+      }));
+    case "citations":
+      return updateAnswer(state, (a) => ({
+        ...a,
+        citations: Array.isArray(data) ? (data as Citation[]) : [],
+      }));
+    case "confirm_tool":
+      return updateAnswer(state, (a) => ({
+        ...a,
+        confirmTool: {
+          call_id: String(fields.call_id ?? ""),
+          name: String(fields.name ?? ""),
+          args: record(fields.args),
+        },
+      }));
+    case "offer_human":
+      return updateAnswer(state, (a) => ({
+        ...a,
+        offerHuman: String(fields.reason ?? "asked"),
+      }));
+    case "forwarded":
+      return updateAnswer(state, () => null, false);
+    case "done":
+      return updateAnswer(
+        state,
+        (a) => ({
+          ...a,
+          id: String(fields.message_id ?? a.id),
+          text: typeof fields.text === "string" ? fields.text : a.text,
+          lowConfidence: fields.low_confidence === true,
+          status: fields.stopped === true ? "stopped" : "done",
+          statusText: null,
+        }),
+        false,
+      );
+    case "error":
+      return updateAnswer(
+        state,
+        (a) => ({
+          ...a,
+          status: "error",
+          statusText: null,
+          error: String(
+            fields.text ?? "Something went wrong. Please try again.",
+          ),
+        }),
+        false,
+      );
+    default:
+      return state;
+  }
+}
+
+export function chatReducer(state: ChatState, action: ChatAction): ChatState {
+  switch (action.type) {
+    case "loaded":
+      return { messages: action.messages, running: false };
+    case "asked":
+      return {
+        running: true,
+        messages: [
+          ...state.messages,
+          message({
+            id: action.question.id,
+            role: "user",
+            text: action.question.text,
+            files: action.question.files,
+          }),
+          message({
+            id: action.pendingId,
+            role: "assistant",
+            status: "streaming",
+          }),
+        ],
+      };
+    case "regenerating": {
+      const last = state.messages.at(-1);
+      const kept =
+        last?.role === "assistant"
+          ? state.messages.slice(0, -1)
+          : state.messages;
+      return {
+        running: true,
+        messages: [
+          ...kept,
+          message({
+            id: action.pendingId,
+            role: "assistant",
+            status: "streaming",
+          }),
+        ],
+      };
+    }
+    case "event":
+      return applyEvent(state, action.event);
+    case "failed":
+      return updateAnswer(
+        state,
+        (a) => ({
+          ...a,
+          status: "error",
+          statusText: null,
+          error: action.error,
+        }),
+        false,
+      );
+    case "feedback":
+      return {
+        ...state,
+        messages: state.messages.map((m) =>
+          m.id === action.messageId ? { ...m, feedback: action.value } : m,
+        ),
+      };
+  }
+}
