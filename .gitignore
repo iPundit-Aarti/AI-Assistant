@@ -40,3 +40,5 @@ backend/lumen/web/
 
 # Spike working files (databases, samples, model outputs)
 deploy/local/spike/work/
+frontend/widget/test-results/
+frontend/widget/playwright-report/

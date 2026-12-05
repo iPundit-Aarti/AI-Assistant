@@ -2670,6 +2670,7 @@ export interface components {
       text: string;
       /** File Ids */
       file_ids?: string[];
+      context?: components["schemas"]["PageContextIn"] | null;
     };
     /**
      * OidcSettingsIn
@@ -2735,6 +2736,17 @@ export interface components {
       models: components["schemas"]["OllamaModelOut"][];
       /** Pulls */
       pulls: components["schemas"]["PullOut"][];
+    };
+    /**
+     * PageContextIn
+     * @description What the host page says the person is looking at (the widget's `setContext`, task
+     *     7.1): a hint for the search only. It grants nothing and is never trusted.
+     */
+    PageContextIn: {
+      /** Page */
+      page?: string | null;
+      /** Record Id */
+      record_id?: string | null;
     };
     /** PendingEmbedding */
     PendingEmbedding: {

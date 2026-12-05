@@ -6,7 +6,19 @@
     <title>Lumen widget (dev page)</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!--
+      Development page (`pnpm dev`): the widget from source, with /api passed to Lumen
+      at http://127.0.0.1:8600. Sign in to Lumen through this address (/login is not
+      served here; use the web app at the same host) or try the example host page:
+      `pnpm build && pnpm host-page`.
+    -->
+    <h1>Lumen widget</h1>
+    <lumen-chat
+      widget-id="dev"
+      mode="inline"
+      style="height: 640px"
+    ></lumen-chat>
+    <lumen-chat widget-id="dev-bubble"></lumen-chat>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

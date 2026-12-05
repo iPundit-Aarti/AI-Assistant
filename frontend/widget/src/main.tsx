@@ -1,13 +1,15 @@
-import "@lumen/shared/styles.css";
+/*
+ * The widget script (`/widget/lumen.js`): defines <lumen-chat> once, however many times
+ * the script is included.
+ */
+import { LumenChatElement } from "./element";
 
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
+if (!customElements.get("lumen-chat")) {
+  customElements.define("lumen-chat", LumenChatElement);
+}
 
-const root = document.getElementById("root");
-if (!root) throw new Error("Missing #root element");
-
-createRoot(root).render(
-  <StrictMode>
-    <p className="p-4">Lumen widget</p>
-  </StrictMode>,
-);
+declare global {
+  interface HTMLElementTagNameMap {
+    "lumen-chat": LumenChatElement;
+  }
+}
