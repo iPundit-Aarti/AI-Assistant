@@ -109,10 +109,15 @@ def principals_of(
 
 
 async def load_principals(conn: asyncpg.Connection, user_id: uuid.UUID) -> frozenset[str]:
-    """The person's principals, read from the database now (no cache)."""
-    status = await conn.fetchval("SELECT status FROM users WHERE id = $1", user_id)
-    if status != "active":
+    """The person's principals, read from the database now (no cache). A widget's
+    anonymous visitor (`users.kind = 'anonymous'`, task 7.2) gets only `public`, whatever
+    memberships its account might have (§6.2)."""
+    row = await conn.fetchrow("SELECT status, kind FROM users WHERE id = $1", user_id)
+    if row is None or row["status"] != "active":
         return NOBODY
+    if row["kind"] != "person":
+        return ANONYMOUS
+    status = row["status"]
     rows = await conn.fetch(
         "SELECT g.id AS group_id, g.kind, g.key FROM group_members m "
         "JOIN groups g ON g.id = m.group_id WHERE m.user_id = $1",

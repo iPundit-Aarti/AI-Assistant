@@ -76,9 +76,10 @@ class FakeConn:
         self.grants: list[dict[str, Any]] = []
         self.loads = 0
 
-    async def fetchval(self, sql: str, user_id: uuid.UUID) -> str | None:
+    async def fetchrow(self, sql: str, user_id: uuid.UUID) -> dict[str, Any] | None:
         self.loads += 1
-        return self.status.get(user_id)
+        status = self.status.get(user_id)
+        return None if status is None else {"status": status, "kind": "person"}
 
     async def fetch(self, sql: str, arg: Any) -> list[dict[str, Any]]:
         if "role_grants" in sql:

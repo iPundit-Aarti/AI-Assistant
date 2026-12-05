@@ -118,3 +118,23 @@ def test_a_sign_in_group_sync_clears_the_cached_principals(dsn: str) -> None:
     before, after = run(dsn, work)
     assert "group:eng" not in before
     assert "group:eng" in after
+
+
+def test_a_widget_visitor_is_only_public_whatever_its_memberships(dsn: str) -> None:
+    """Task 7.2: an anonymous visitor's account (`kind = 'anonymous'`) gets `{public}`,
+    even if it were somehow put in a role or group."""
+
+    async def work(conn: asyncpg.Connection) -> frozenset[str]:
+        visitor = uuid7()
+        await conn.execute(
+            "INSERT INTO users (id, email, kind) VALUES ($1, $2, 'anonymous')",
+            visitor,
+            f"visitor-{visitor}@visitors.invalid",
+        )
+        role = await add_group(conn, "role", "finance")
+        await conn.execute(
+            "INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)", role, visitor
+        )
+        return await p.load_principals(conn, visitor)
+
+    assert run(dsn, work) == {"public"}

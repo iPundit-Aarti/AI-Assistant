@@ -9,8 +9,12 @@ export type Schema<
 export {
   ApiError,
   api,
+  apiUrl,
+  authHeaders,
   call,
   getCsrfToken,
   onUnauthorized,
+  setApiBase,
+  setBearerToken,
   setCsrfToken,
 } from "./client";
