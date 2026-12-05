@@ -41,7 +41,9 @@ class ListingConnector(Connector):
     async def test(self) -> TestResult:
         return TestResult(True, "ok")
 
-    async def list_changes(self, cursor: dict | None) -> AsyncIterator[ItemRef | Deleted | Skipped]:
+    async def list_changes(
+        self, cursor: dict[str, Any] | None
+    ) -> AsyncIterator[ItemRef | Deleted | Skipped]:
         for external_id in self.ids:
             yield ItemRef(external_id)
 
@@ -52,7 +54,7 @@ class ListingConnector(Connector):
     async def fetch(self, ref: ItemRef) -> FetchedItem:
         raise NotImplementedError
 
-    def new_cursor(self) -> dict:
+    def new_cursor(self) -> dict[str, Any]:
         return {}
 
 

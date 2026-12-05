@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import httpx
 import respx
+from pydantic import SecretStr
 
 from lumen.config import Settings
 from lumen.connectors.base import ConnectorContext, FetchedItem, ItemRef
@@ -23,7 +26,7 @@ def connector() -> JiraConnector:
     )
     secrets = JiraConnector.Secrets(
         username="aarti@example.com",
-        token="jira-token",  # noqa: S106
+        token=SecretStr("test-token"),  # noqa: S106
     )
     return JiraConnector(settings, secrets, ConnectorContext(Settings()))
 
@@ -34,7 +37,7 @@ def issue(
     *,
     summary: str | None = None,
     updated: str = "2026-12-01T10:00:00.000+0000",
-) -> dict[str, object]:
+) -> dict[str, Any]:
     return {
         "id": key,
         "key": key,
@@ -60,8 +63,10 @@ def test_jira_connector_is_registered() -> None:
 @respx.mock
 async def test_cloud_sync_paginates_twenty_issues_across_projects() -> None:
     jira = connector()
+
     first_page = [issue(f"OPS-{n}", "OPS") for n in range(1, 11)]
     second_page = [issue(f"FIN-{n}", "FIN") for n in range(1, 11)]
+
     route = respx.get(f"{BASE}/rest/api/3/search/jql").mock(
         side_effect=[
             httpx.Response(
@@ -72,7 +77,13 @@ async def test_cloud_sync_paginates_twenty_issues_across_projects() -> None:
                     "isLast": False,
                 },
             ),
-            httpx.Response(200, json={"issues": second_page, "isLast": True}),
+            httpx.Response(
+                200,
+                json={
+                    "issues": second_page,
+                    "isLast": True,
+                },
+            ),
         ]
     )
 
@@ -88,6 +99,7 @@ async def test_cloud_sync_paginates_twenty_issues_across_projects() -> None:
 @respx.mock
 async def test_incremental_sync_queries_only_updated_issues() -> None:
     jira = connector()
+
     route = respx.get(f"{BASE}/rest/api/3/search/jql").mock(
         return_value=httpx.Response(
             200,
@@ -107,7 +119,9 @@ async def test_incremental_sync_queries_only_updated_issues() -> None:
     refs = [item async for item in jira.list_changes({"updated_at": "2026-12-03T08:00:00Z"})]
 
     assert [ref.external_id for ref in refs] == ["FIN-7"]
+
     jql = route.calls.last.request.url.params["jql"]
+
     assert 'project in ("OPS","FIN")' in jql
     assert 'updated >= "2026-12-03 08:00"' in jql
 
@@ -119,17 +133,23 @@ def test_jql_filter_drops_its_ordering_before_incremental_clause() -> None:
         jql_filter='project = "OPS" ORDER BY created DESC',
         allow_private_network=True,
     )
+
     jira = JiraConnector(
         settings,
-        JiraConnector.Secrets(username="aarti@example.com", token="jira-token"),  # noqa: S106
+        JiraConnector.Secrets(
+            username="aarti@example.com",
+            token=SecretStr("test-token"),
+        ),  # noqa: S106
         ConnectorContext(Settings()),
     )
-    assert jira._jql(None) == '(project = "OPS") ORDER BY updated ASC, key ASC'
+
+    assert jira._jql(None) == ('(project = "OPS") ORDER BY updated ASC, key ASC')
 
 
 @respx.mock
 async def test_issue_document_contains_comments_and_selected_fields() -> None:
     jira = connector()
+
     route = respx.get(f"{BASE}/rest/api/3/issue/OPS-4").mock(
         return_value=httpx.Response(
             200,
@@ -164,12 +184,16 @@ async def test_issue_document_contains_comments_and_selected_fields() -> None:
             },
         )
     )
+
     fetched = await jira.fetch(
         ItemRef(
             "OPS-4",
             path="project:OPS",
             updated_at=None,
-            extra={"key": "OPS-4", "project_key": "OPS"},
+            extra={
+                "key": "OPS-4",
+                "project_key": "OPS",
+            },
         )
     )
 
@@ -192,18 +216,33 @@ async def test_custom_requested_fields_are_included_in_document_text() -> None:
         fields_to_include=["priority"],
         allow_private_network=True,
     )
+
     jira = JiraConnector(
         settings,
-        JiraConnector.Secrets(username="aarti@example.com", token="jira-token"),  # noqa: S106
+        JiraConnector.Secrets(
+            username="aarti@example.com",
+            token=SecretStr("test-token"),
+        ),  # noqa: S106
         ConnectorContext(Settings()),
     )
+
     response_issue = issue("OPS-6", "OPS")
     response_issue["fields"]["priority"] = {"name": "High"}
+
     respx.get(f"{BASE}/rest/api/3/issue/OPS-6").mock(
-        return_value=httpx.Response(200, json=response_issue)
+        return_value=httpx.Response(
+            200,
+            json=response_issue,
+        )
     )
 
-    fetched = await jira.fetch(ItemRef("OPS-6", path="project:OPS", extra={"key": "OPS-6"}))
+    fetched = await jira.fetch(
+        ItemRef(
+            "OPS-6",
+            path="project:OPS",
+            extra={"key": "OPS-6"},
+        )
+    )
 
     assert fetched.text is not None
     assert "Priority: High" in fetched.text
@@ -217,19 +256,29 @@ async def test_datacenter_uses_v2_search_and_bearer_auth() -> None:
         projects=["OPS"],
         allow_private_network=True,
     )
+
     jira = JiraConnector(
         settings,
-        JiraConnector.Secrets(token="dc-token"),  # noqa: S106
+        JiraConnector.Secrets(
+            token=SecretStr("test-token"),
+        ),  # noqa: S106
         ConnectorContext(Settings()),
     )
+
     route = respx.get(f"{BASE}/rest/api/2/search").mock(
         return_value=httpx.Response(
             200,
-            json={"issues": [issue("OPS-1", "OPS")], "startAt": 0, "total": 1},
+            json={
+                "issues": [issue("OPS-1", "OPS")],
+                "startAt": 0,
+                "total": 1,
+            },
         )
     )
 
     refs = [item async for item in jira.list_changes(None)]
 
     assert [ref.external_id for ref in refs] == ["OPS-1"]
-    assert route.calls.last.request.headers["Authorization"] == "Bearer dc-token"
+
+    # The Authorization header must use the configured secret.
+    assert route.calls.last.request.headers["Authorization"] == "Bearer test-token"
