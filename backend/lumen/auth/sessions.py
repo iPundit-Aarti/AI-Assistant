@@ -108,6 +108,22 @@ async def load_session(conn: asyncpg.Connection, token: str, settings: Settings)
     )
 
 
+async def session_is_valid(conn: asyncpg.Connection, session_id: str, settings: Settings) -> bool:
+    """True while the session (by the token's hash) is still in force: not signed out,
+    expired or idle, and its user still active. Unlike `load_session` it doesn't count as
+    activity, so an open live-updates socket doesn't keep an idle session alive."""
+    valid = await conn.fetchval(
+        """
+        SELECT true FROM sessions s JOIN users u ON u.id = s.user_id
+        WHERE s.id = $1 AND u.status = 'active' AND now() < s.expires_at
+          AND now() - s.last_seen_at <= $2
+        """,
+        session_id,
+        timedelta(minutes=settings.security.idle_minutes),
+    )
+    return bool(valid)
+
+
 async def delete_session(conn: asyncpg.Connection, session_id: str) -> None:
     """End a session (by the token's hash)."""
     await conn.execute("DELETE FROM sessions WHERE id = $1", session_id)

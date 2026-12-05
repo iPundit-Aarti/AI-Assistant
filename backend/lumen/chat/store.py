@@ -17,6 +17,7 @@ import asyncpg
 
 from lumen.crypto.box import Box
 from lumen.errors import LumenError
+from lumen.handover.events import MESSAGE_NEW, publish
 from lumen.ids import uuid7
 
 HISTORY_MESSAGES = 10  # the most recent messages sent with a question
@@ -170,6 +171,7 @@ async def save_user_message(
         json.dumps(attachments or []),
     )
     await _touch(conn, conversation_id)
+    await publish(conn, MESSAGE_NEW, conversation_id, message_id)  # live updates (§15.4)
     return message_id
 
 
@@ -202,6 +204,7 @@ async def save_answer(
         answer.latency_ms,
     )
     await _touch(conn, conversation_id)
+    await publish(conn, MESSAGE_NEW, conversation_id, message_id)  # live updates (§15.4)
     return message_id
 
 
@@ -307,6 +310,31 @@ async def list_messages(
         )
         for row in rows
     ]
+
+
+async def get_message(
+    conn: asyncpg.Connection, box: Box, conversation_id: uuid.UUID, message_id: uuid.UUID
+) -> StoredMessage | None:
+    """One message of a conversation, decrypted, or None. Check who may see the
+    conversation first."""
+    row = await conn.fetchrow(
+        "SELECT id, role, content_enc, citations, confidence, feedback, created_at, "
+        "attachments FROM messages WHERE id = $1 AND conversation_id = $2",
+        message_id,
+        conversation_id,
+    )
+    if row is None:
+        return None
+    return StoredMessage(
+        id=row["id"],
+        role=row["role"],
+        text=box.decrypt("messages", row["content_enc"]).decode("utf-8"),
+        citations=_json_list(row["citations"]),
+        confidence=row["confidence"],
+        feedback=row["feedback"],
+        created_at=row["created_at"],
+        attachments=_json_list(row["attachments"]),
+    )
 
 
 async def update_conversation(

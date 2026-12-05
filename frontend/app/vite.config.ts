@@ -9,5 +9,5 @@ const api = process.env.LUMEN_API_URL ?? "http://127.0.0.1:8600";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  server: { proxy: { "/api": { target: api, changeOrigin: false } } },
+  server: { proxy: { "/api": { target: api, changeOrigin: false, ws: true } } },
 });
