@@ -348,7 +348,7 @@ export interface paths {
     };
     /**
      * Get Assistant
-     * @description The assistant's name and greeting.
+     * @description The assistant's name and greeting, with the widget's own settings in a widget.
      */
     get: operations["get_assistant_api_assistant_get"];
     put?: never;
@@ -1692,7 +1692,8 @@ export interface paths {
     head?: never;
     /**
      * Update Widget
-     * @description Change a widget's name, sites, anonymous visitors or user creation.
+     * @description Change a widget's sites, sign-in, look, greeting, questions, handover switch or
+     *     AI model profile. A null name, site list or switch changes nothing.
      */
     patch: operations["update_widget_api_admin_widgets__widget_id__patch"];
     trace?: never;
@@ -1834,6 +1835,12 @@ export interface components {
       greeting: string;
       /** Suggested Questions */
       suggested_questions: string[];
+      look?: components["schemas"]["WidgetLookOut"] | null;
+      /**
+       * Handover Enabled
+       * @default true
+       */
+      handover_enabled: boolean;
     };
     /** AssistantSettingsOut */
     AssistantSettingsOut: {
@@ -3671,7 +3678,8 @@ export interface components {
     };
     /**
      * WidgetChange
-     * @description Fields to change; the others stay.
+     * @description Fields to change; the others stay. `greeting` and `model_profile_id` set to null
+     *     (and empty `suggested_questions`) go back to the general settings.
      */
     WidgetChange: {
       /** Name */
@@ -3682,6 +3690,15 @@ export interface components {
       allow_anonymous?: boolean | null;
       /** Auto Create Users */
       auto_create_users?: boolean | null;
+      appearance?: components["schemas"]["WidgetLook"] | null;
+      /** Greeting */
+      greeting?: string | null;
+      /** Suggested Questions */
+      suggested_questions?: string[] | null;
+      /** Handover Enabled */
+      handover_enabled?: boolean | null;
+      /** Model Profile Id */
+      model_profile_id?: string | null;
     };
     /** WidgetIn */
     WidgetIn: {
@@ -3700,6 +3717,26 @@ export interface components {
        */
       auto_create_users: boolean;
     };
+    /**
+     * WidgetLook
+     * @description How the widget looks; None = Lumen's default (deep teal, the assistant's name).
+     */
+    WidgetLook: {
+      /** Accent Color */
+      accent_color?: string | null;
+      /** Title */
+      title?: string | null;
+    };
+    /**
+     * WidgetLookOut
+     * @description How the widget looks; None = Lumen's default.
+     */
+    WidgetLookOut: {
+      /** Accent Color */
+      accent_color: string | null;
+      /** Title */
+      title: string | null;
+    };
     /** WidgetOut */
     WidgetOut: {
       /**
@@ -3715,6 +3752,15 @@ export interface components {
       allow_anonymous: boolean;
       /** Auto Create Users */
       auto_create_users: boolean;
+      appearance: components["schemas"]["WidgetLook"];
+      /** Greeting */
+      greeting: string | null;
+      /** Suggested Questions */
+      suggested_questions: string[];
+      /** Handover Enabled */
+      handover_enabled: boolean;
+      /** Model Profile Id */
+      model_profile_id: string | null;
       /**
        * Created At
        * Format: date-time
@@ -3723,10 +3769,7 @@ export interface components {
     };
     /** WidgetSessionIn */
     WidgetSessionIn: {
-      /**
-       * Widget Id
-       * Format: uuid
-       */
+      /** Widget Id */
       widget_id: string;
       /** Token */
       token?: string | null;
@@ -3763,6 +3806,15 @@ export interface components {
       allow_anonymous: boolean;
       /** Auto Create Users */
       auto_create_users: boolean;
+      appearance: components["schemas"]["WidgetLook"];
+      /** Greeting */
+      greeting: string | null;
+      /** Suggested Questions */
+      suggested_questions: string[];
+      /** Handover Enabled */
+      handover_enabled: boolean;
+      /** Model Profile Id */
+      model_profile_id: string | null;
       /**
        * Created At
        * Format: date-time
