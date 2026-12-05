@@ -31,6 +31,7 @@ import {
   toast,
 } from "../ui";
 import { type Assistant, uploadChatFile } from "./client";
+import { GrowingTextarea } from "./grow";
 import { MessageView, fileSize } from "./messages";
 import type { ChatMessage, Citation, MessageFile } from "./state";
 import type { ChatController } from "./useChat";
@@ -195,10 +196,14 @@ function Composer({
             placeholder="Ask a question"
             submitMode="enter"
             addAttachmentOnPaste
-            minRows={1}
-            maxRows={8}
-            className="min-h-9 flex-1 resize-none bg-transparent py-1.5 text-body text-text outline-none placeholder:text-muted"
-          />
+            asChild
+          >
+            {/* Measures itself, never with a copy in the page (see grow.tsx). */}
+            <GrowingTextarea
+              maxRows={8}
+              className="min-h-9 flex-1 resize-none bg-transparent py-1.5 text-body text-text outline-none placeholder:text-muted"
+            />
+          </ComposerPrimitive.Input>
           {running ? (
             <Button
               type="button"

@@ -200,7 +200,7 @@ export interface paths {
     put?: never;
     /**
      * Start
-     * @description Start a conversation in the web app.
+     * @description Start a conversation in the web app, or in a widget (a widget session, task 7.2).
      */
     post: operations["start_api_conversations_post"];
     delete?: never;
@@ -373,6 +373,26 @@ export interface paths {
     get: operations["preview_citation_api_citations__chunk_id__get"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/widget/session": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start Session
+     * @description Sign in to a widget with the host app's token, or as an anonymous visitor.
+     */
+    post: operations["start_session_api_widget_session_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1625,6 +1645,79 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/widgets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Widgets
+     * @description All widgets, oldest first.
+     */
+    get: operations["list_widgets_api_admin_widgets_get"];
+    put?: never;
+    /**
+     * Create Widget
+     * @description Create a widget; the reply holds its signing secret, shown only this once.
+     */
+    post: operations["create_widget_api_admin_widgets_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/widgets/{widget_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Widget
+     * @description One widget (without its secret).
+     */
+    get: operations["get_widget_api_admin_widgets__widget_id__get"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete Widget
+     * @description Delete a widget and end its sessions (its conversations stay with their people).
+     */
+    delete: operations["delete_widget_api_admin_widgets__widget_id__delete"];
+    options?: never;
+    head?: never;
+    /**
+     * Update Widget
+     * @description Change a widget's name, sites, anonymous visitors or user creation.
+     */
+    patch: operations["update_widget_api_admin_widgets__widget_id__patch"];
+    trace?: never;
+  };
+  "/api/admin/widgets/{widget_id}/secret": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Rotate Secret
+     * @description A new signing secret, shown only this once; tokens signed with the old one are
+     *     refused from now on (sessions already started run to their end).
+     */
+    post: operations["rotate_secret_api_admin_widgets__widget_id__secret_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2672,6 +2765,11 @@ export interface components {
       file_ids?: string[];
       context?: components["schemas"]["PageContextIn"] | null;
     };
+    /** NewSecret */
+    NewSecret: {
+      /** Signing Secret */
+      signing_secret: string;
+    };
     /**
      * OidcSettingsIn
      * @description What an admin saves. `client_secret`: a new secret, or None to keep the saved one.
@@ -3571,6 +3669,108 @@ export interface components {
       /** Rerank Score */
       rerank_score: number | null;
     };
+    /**
+     * WidgetChange
+     * @description Fields to change; the others stay.
+     */
+    WidgetChange: {
+      /** Name */
+      name?: string | null;
+      /** Allowed Origins */
+      allowed_origins?: string[] | null;
+      /** Allow Anonymous */
+      allow_anonymous?: boolean | null;
+      /** Auto Create Users */
+      auto_create_users?: boolean | null;
+    };
+    /** WidgetIn */
+    WidgetIn: {
+      /** Name */
+      name: string;
+      /** Allowed Origins */
+      allowed_origins: string[];
+      /**
+       * Allow Anonymous
+       * @default false
+       */
+      allow_anonymous: boolean;
+      /**
+       * Auto Create Users
+       * @default false
+       */
+      auto_create_users: boolean;
+    };
+    /** WidgetOut */
+    WidgetOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Allowed Origins */
+      allowed_origins: string[];
+      /** Allow Anonymous */
+      allow_anonymous: boolean;
+      /** Auto Create Users */
+      auto_create_users: boolean;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** WidgetSessionIn */
+    WidgetSessionIn: {
+      /**
+       * Widget Id
+       * Format: uuid
+       */
+      widget_id: string;
+      /** Token */
+      token?: string | null;
+    };
+    /**
+     * WidgetSessionOut
+     * @description The session token (send as `Authorization: Bearer …`) and how long it lasts.
+     */
+    WidgetSessionOut: {
+      /** Token */
+      token: string;
+      /** Expires In */
+      expires_in: number;
+      /** Anonymous */
+      anonymous: boolean;
+      /** Display Name */
+      display_name: string | null;
+    };
+    /**
+     * WidgetWithSecret
+     * @description Only on create and rotate: the secret is never shown again.
+     */
+    WidgetWithSecret: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Allowed Origins */
+      allowed_origins: string[];
+      /** Allow Anonymous */
+      allow_anonymous: boolean;
+      /** Auto Create Users */
+      auto_create_users: boolean;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Signing Secret */
+      signing_secret: string;
+    };
   };
   responses: never;
   parameters: never;
@@ -4195,6 +4395,39 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["CitationOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  start_session_api_widget_session_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WidgetSessionIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WidgetSessionOut"];
         };
       };
       /** @description Validation Error */
@@ -6587,6 +6820,185 @@ export interface operations {
         };
         content: {
           "text/csv": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_widgets_api_admin_widgets_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WidgetOut"][];
+        };
+      };
+    };
+  };
+  create_widget_api_admin_widgets_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WidgetIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WidgetWithSecret"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_widget_api_admin_widgets__widget_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        widget_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WidgetOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_widget_api_admin_widgets__widget_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        widget_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_widget_api_admin_widgets__widget_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        widget_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WidgetChange"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WidgetOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  rotate_secret_api_admin_widgets__widget_id__secret_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        widget_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NewSecret"];
         };
       };
       /** @description Validation Error */

@@ -54,7 +54,7 @@ describe("streamAnswer", () => {
     vi.stubGlobal("fetch", fetchMock);
     await streamAnswer("c1", "regenerate", () => undefined);
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "/api/conversations/c1/regenerate",
+      `${globalThis.location.origin}/api/conversations/c1/regenerate`,
     );
     const init = fetchMock.mock.calls[0]?.[1];
     expect(init?.body).toBeUndefined();

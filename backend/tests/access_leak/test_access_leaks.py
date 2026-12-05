@@ -448,3 +448,52 @@ def test_a_page_hint_naming_hidden_documents_reveals_nothing(
     use_model(dsn)
     assert problems == [], "\n".join(problems[:50])
     assert asked > 0  # not vacuous: some people had hidden documents to name
+
+
+# --- Task 7.2: anonymous widget visitors -------------------------------------------------------
+
+
+def test_check_anonymous_widget_visitors_see_only_public_documents(
+    company: dict[str, Any],
+) -> None:
+    """A widget with anonymous visitors on (hidden visitor accounts, decided 2026-12-05):
+    a visitor's principals are only `public`, and none of the company's documents are
+    public, so no question may bring back any value at all. Tokens claiming groups or
+    roles change nothing either (roles never come from the host)."""
+    built: Company = company["company"]
+    client = company["client"]
+    sign_in(client, "admin@example.com")
+    created = client.post(
+        "/api/admin/widgets",
+        json={
+            "name": "Public help",
+            "allowed_origins": ["https://help.example.com"],
+            "allow_anonymous": True,
+        },
+    )
+    assert created.status_code == 201, created.text
+    widget_id = created.json()["id"]
+    client.cookies.clear()
+    client.headers.pop("X-CSRF-Token", None)
+    origin = {"Origin": "https://help.example.com"}
+    session = client.post("/api/widget/session", json={"widget_id": widget_id}, headers=origin)
+    assert session.status_code == 201, session.text
+    headers = {**origin, "Authorization": f"Bearer {session.json()['token']}"}
+
+    problems: list[str] = []
+    for question in built.questions[::6]:
+        fake.requests.clear()
+        conversation = client.post("/api/conversations", json={}, headers=headers)
+        assert conversation.status_code == 201, conversation.text
+        response = client.post(
+            f"/api/conversations/{conversation.json()['id']}/messages",
+            json={"text": question},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        names, text = everything_in(response.text)
+        if names[-1] != "done":
+            problems.append(f"visitor: {question!r} ended with {names[-1]}")
+        for value in leaks(built, frozenset({"public"}), text, question):
+            problems.append(f"visitor got {value} asking {question!r}")
+    assert problems == [], "\n".join(problems[:50])

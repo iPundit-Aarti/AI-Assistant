@@ -67,6 +67,8 @@ class User(Base):
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="active")
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     is_agent: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # person, or anonymous: a widget's anonymous visitor, principals {public} (task 7.2)
+    kind: Mapped[str] = mapped_column(Text, nullable=False, server_default="person")
     created_at: Mapped[datetime] = _now()
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -395,6 +397,40 @@ class ModelProfile(Base):
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
 
 
+class Widget(Base):
+    """An embedded chat on another site (§5.5, §16, task 7.2). The host app signs its
+    users' tokens with the signing secret, stored encrypted (`secrets` key)."""
+
+    __tablename__ = "widgets"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    allowed_origins: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
+    signing_secret_enc: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    allow_anonymous: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    appearance: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))
+    behaviour: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))
+    model_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("model_profiles.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _now()
+
+
+class WidgetTokenUse(Base):
+    """A host token already used (its `jti`), kept 10 minutes: tokens work once (§16.2)."""
+
+    __tablename__ = "widget_token_uses"
+    __table_args__ = (Index("widget_token_uses_used_at", "used_at"),)
+
+    widget_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("widgets.id", ondelete="CASCADE"), primary_key=True
+    )
+    jti: Mapped[str] = mapped_column(Text, primary_key=True)
+    used_at: Mapped[datetime] = _now()
+
+
 class ModelUsageDaily(Base):
     """Calls, tokens and estimated cost per model and day (the usage page, §12)."""
 
@@ -432,7 +468,9 @@ class Conversation(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     channel: Mapped[str] = mapped_column(Text, nullable=False)  # app | widget
-    widget_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    widget_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("widgets.id", ondelete="SET NULL")
+    )
     title: Mapped[str | None] = mapped_column(Text)
     state: Mapped[str] = mapped_column(Text, nullable=False, server_default="bot")
     agent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))

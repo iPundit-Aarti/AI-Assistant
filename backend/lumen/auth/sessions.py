@@ -5,6 +5,12 @@ The browser holds a random 256-bit token in an `HttpOnly; SameSite=Lax` cookie (
 A session ends after `security.session_hours` (8 h) or `security.idle_minutes` (30 min)
 without use, or when its user is no longer active. Each session has its own CSRF token,
 which the web app sends in the `X-CSRF-Token` header with every change.
+
+Widget sessions (`kind = 'widget'`, task 7.2, DESIGN §16.2) last 30 minutes and are sent as
+`Authorization: Bearer …` instead of a cookie (decided by the developer, 2026-12-05), so
+they need no CSRF token: browsers never add that header on their own. Each remembers its
+widget and the site that started it. A cookie only ever opens a web session and a bearer
+token only a widget session.
 """
 
 from __future__ import annotations
@@ -25,6 +31,7 @@ COOKIE = "lumen_session"
 CSRF_HEADER = "X-CSRF-Token"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 TOUCH_EVERY = timedelta(seconds=60)  # how often last_seen_at is written
+WIDGET_SESSION = timedelta(minutes=30)  # §16.2
 
 
 @dataclass(frozen=True)
@@ -37,6 +44,10 @@ class SignedIn:
     is_admin: bool
     session_id: str  # the token's hash
     csrf_token: str
+    kind: str = "web"  # web | widget
+    widget_id: uuid.UUID | None = None  # widget sessions: the widget
+    origin: str | None = None  # widget sessions: the site that started it
+    anonymous: bool = False  # a widget's anonymous visitor (users.kind)
 
 
 def new_token() -> str:
@@ -72,18 +83,42 @@ async def create_session(
     return token, csrf
 
 
-async def load_session(conn: asyncpg.Connection, token: str, settings: Settings) -> SignedIn | None:
-    """The signed-in user for a cookie token, or None. Expired, idle and orphaned
-    sessions (user suspended or deleted) are removed."""
+async def create_widget_session(
+    conn: asyncpg.Connection, user_id: uuid.UUID, widget_id: uuid.UUID, origin: str
+) -> str:
+    """Start a 30-minute widget session for `widget_id` on the site `origin`; returns the
+    bearer token (only its hash is stored)."""
+    token = new_token()
+    await conn.execute(
+        "INSERT INTO sessions (id, user_id, kind, expires_at, data) "
+        "VALUES ($1, $2, 'widget', now() + $3::interval, $4::jsonb)",
+        hash_token(token),
+        user_id,
+        WIDGET_SESSION,
+        json.dumps({"widget_id": str(widget_id), "origin": origin}),
+    )
+    return token
+
+
+async def load_session(
+    conn: asyncpg.Connection, token: str, settings: Settings, kind: str = "web"
+) -> SignedIn | None:
+    """The signed-in user for a cookie token (`kind` web) or a widget's bearer token
+    (`kind` widget), or None. Expired, idle and orphaned sessions (user suspended or
+    deleted, widget deleted) are removed."""
     session_id = hash_token(token)
     row = await conn.fetchrow(
         """
         SELECT s.user_id, s.data, s.last_seen_at, s.expires_at, now() AS now,
-               u.email, u.display_name, u.is_admin, u.status
+               u.email, u.display_name, u.is_admin, u.status, u.kind AS user_kind,
+               s.kind <> 'widget' OR EXISTS (
+                 SELECT FROM widgets w WHERE w.id::text = s.data->>'widget_id'
+               ) AS widget_exists
         FROM sessions s JOIN users u ON u.id = s.user_id
-        WHERE s.id = $1
+        WHERE s.id = $1 AND s.kind = $2
         """,
         session_id,
+        kind,
     )
     if row is None:
         return None
@@ -92,12 +127,15 @@ async def load_session(conn: asyncpg.Connection, token: str, settings: Settings)
         row["now"] >= row["expires_at"]
         or row["now"] - row["last_seen_at"] > idle_limit
         or row["status"] != "active"
+        or not row["widget_exists"]
+        or (kind == "web" and row["user_kind"] != "person")
     ):
         await delete_session(conn, session_id)
         return None
     if row["now"] - row["last_seen_at"] > TOUCH_EVERY:
         await conn.execute("UPDATE sessions SET last_seen_at = now() WHERE id = $1", session_id)
     data = json.loads(row["data"]) if isinstance(row["data"], str) else row["data"]
+    widget_id = data.get("widget_id")
     return SignedIn(
         id=row["user_id"],
         email=row["email"],
@@ -105,6 +143,10 @@ async def load_session(conn: asyncpg.Connection, token: str, settings: Settings)
         is_admin=row["is_admin"],
         session_id=session_id,
         csrf_token=data.get("csrf", ""),
+        kind=kind,
+        widget_id=uuid.UUID(widget_id) if widget_id else None,
+        origin=data.get("origin"),
+        anonymous=row["user_kind"] != "person",
     )
 
 

@@ -1,9 +1,10 @@
 /*
  * The chat's calls to Lumen's API (DESIGN §18). JSON calls go through the generated
  * client (`api`, `call`); the answer stream and file uploads use fetch directly (a
- * streamed body and multipart form), with the session's CSRF token like `api` adds.
+ * streamed body and multipart form), signed in like `api` (the CSRF token, or the
+ * widget's bearer token and Lumen's address, task 7.2).
  */
-import { ApiError, type Schema, api, call, getCsrfToken } from "../api";
+import { ApiError, type Schema, api, apiUrl, authHeaders, call } from "../api";
 import { type SseEvent, readStream } from "./sse";
 
 export type Conversation = Schema<"ConversationOut">;
@@ -109,10 +110,9 @@ function messageBody(request: {
 }
 
 function headers(json: boolean): HeadersInit {
-  const token = getCsrfToken();
   return {
     ...(json ? { "Content-Type": "application/json" } : {}),
-    ...(token ? { "X-CSRF-Token": token } : {}),
+    ...authHeaders(),
   };
 }
 
@@ -138,13 +138,16 @@ export async function uploadChatFile(
   form.append("file", file, file.name);
   let response: Response;
   try {
-    response = await fetch(`/api/conversations/${conversationId}/files`, {
-      method: "POST",
-      body: form,
-      headers: headers(false),
-      credentials: "same-origin",
-      signal,
-    });
+    response = await fetch(
+      apiUrl(`/api/conversations/${conversationId}/files`),
+      {
+        method: "POST",
+        body: form,
+        headers: headers(false),
+        credentials: "same-origin",
+        signal,
+      },
+    );
   } catch {
     throw new ApiError(0, "unreachable", UNREACHABLE);
   }
@@ -167,7 +170,9 @@ export async function streamAnswer(
   let response: Response;
   try {
     response = await fetch(
-      `/api/conversations/${conversationId}/${regenerate ? "regenerate" : "messages"}`,
+      apiUrl(
+        `/api/conversations/${conversationId}/${regenerate ? "regenerate" : "messages"}`,
+      ),
       {
         method: "POST",
         headers: headers(!regenerate),

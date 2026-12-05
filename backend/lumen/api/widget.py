@@ -1,0 +1,107 @@
+"""`POST /api/widget/session` (task 7.2, DESIGN §16.2, §18). Security critical.
+
+The widget sends the host app's token (or nothing, for an anonymous visitor) and gets a
+30-minute widget session token, which it sends as `Authorization: Bearer …` on every call
+(decided by the developer, 2026-12-05). The widget renews it by signing in again before
+it ends; an anonymous visitor's renewal sends its current session token too, so it keeps
+its conversations. The checks are in `lumen.auth.widgets`.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Annotated
+
+import asyncpg
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, Field
+
+from lumen import audit
+from lumen.api.deps import db_connection, settings_of
+from lumen.auth.sessions import WIDGET_SESSION, create_widget_session, load_session
+from lumen.auth.widgets import (
+    WidgetSignInRefused,
+    check_origin,
+    load_widget,
+    new_visitor,
+    person_for,
+    read_host_token,
+    use_jti,
+)
+from lumen.crypto.box import load_box
+
+router = APIRouter(prefix="/api/widget", tags=["widget"])
+Conn = Annotated[asyncpg.Connection, Depends(db_connection)]
+MAX_TOKEN = 4096
+
+
+class WidgetSessionIn(BaseModel):
+    widget_id: uuid.UUID
+    # The host app's signed token; left out for an anonymous visitor.
+    token: str | None = Field(default=None, min_length=1, max_length=MAX_TOKEN)
+
+
+class WidgetSessionOut(BaseModel):
+    """The session token (send as `Authorization: Bearer …`) and how long it lasts."""
+
+    token: str
+    expires_in: int  # seconds
+    anonymous: bool
+    display_name: str | None
+
+
+@router.post("/session", status_code=201, response_model=WidgetSessionOut)
+async def start_session(body: WidgetSessionIn, request: Request, conn: Conn) -> WidgetSessionOut:
+    """Sign in to a widget with the host app's token, or as an anonymous visitor."""
+    settings = settings_of(request)
+    async with conn.transaction():
+        widget = await load_widget(conn, body.widget_id)
+        if widget is None:
+            raise WidgetSignInRefused("This widget doesn't exist.", {"reason": "widget"})
+        site = check_origin(widget, request.headers.get("origin"))
+        created = False
+        if body.token is not None:
+            box = await load_box(conn, settings)
+            secret = box.decrypt("secrets", widget.signing_secret_enc).decode("utf-8")
+            claims = read_host_token(body.token, widget, secret)
+            await use_jti(conn, widget.id, claims.jti)
+            user_id, display_name, created = await person_for(conn, widget, claims)
+            anonymous = False
+        elif widget.allow_anonymous:
+            user_id = await _earlier_visitor(request, conn, widget.id, site) or await new_visitor(
+                conn
+            )
+            display_name, anonymous = None, True
+        else:
+            raise WidgetSignInRefused(
+                "This widget needs the host app to sign you in.", {"reason": "anonymous_off"}
+            )
+        token = await create_widget_session(conn, user_id, widget.id, site)
+        await audit.write(
+            conn,
+            user_id,
+            "widget.session",
+            target=f"widget:{widget.id}",
+            details={"anonymous": anonymous, "created_user": created},
+        )
+    return WidgetSessionOut(
+        token=token,
+        expires_in=int(WIDGET_SESSION.total_seconds()),
+        anonymous=anonymous,
+        display_name=display_name,
+    )
+
+
+async def _earlier_visitor(
+    request: Request, conn: asyncpg.Connection, widget_id: uuid.UUID, site: str
+) -> uuid.UUID | None:
+    """The visitor account of the anonymous session being renewed (same widget and site),
+    or None."""
+    header = request.headers.get("authorization", "")
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        return None
+    earlier = await load_session(conn, token.strip(), settings_of(request), kind="widget")
+    if earlier and earlier.anonymous and earlier.widget_id == widget_id and earlier.origin == site:
+        return earlier.id
+    return None

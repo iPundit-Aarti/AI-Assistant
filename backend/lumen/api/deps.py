@@ -5,6 +5,11 @@ Security critical.
 Routes that change something use `require_user` or `require_admin`: both refuse a
 request whose `X-CSRF-Token` header doesn't match the session (GET, HEAD and OPTIONS
 change nothing and need no header).
+
+Widget sessions (task 7.2) come as `Authorization: Bearer …` instead of the cookie; they
+need no CSRF header (browsers never add that header by themselves), work only from the
+site that started them (when the request says where it comes from), and never reach
+admin routes, even for an administrator.
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ from fastapi import Depends, Request
 
 from lumen.access.principals import ANONYMOUS, principals_for
 from lumen.auth.sessions import COOKIE, CSRF_HEADER, SignedIn, csrf_matches, load_session
+from lumen.auth.widgets import normalise_origin
 from lumen.config import Settings
 from lumen.errors import LumenError
 
@@ -87,11 +93,26 @@ class Conflict(LumenError):
 async def current_user(
     request: Request, conn: Annotated[asyncpg.Connection, Depends(db_connection)]
 ) -> SignedIn | None:
-    """The signed-in user, or None (no cookie, or the session ended)."""
+    """The signed-in user, or None (no cookie or bearer token, or the session ended). A
+    bearer token is a widget session; a cookie is a web session."""
+    bearer = bearer_token(request)
+    if bearer is not None:
+        user = await load_session(conn, bearer, settings_of(request), kind="widget")
+        origin = request.headers.get("origin")
+        if user is not None and origin is not None and normalise_origin(origin) != user.origin:
+            return None  # a widget session is used only from its own site
+        return user
     token = request.cookies.get(COOKIE)
     if not token:
         return None
     return await load_session(conn, token, settings_of(request))
+
+
+def bearer_token(request: Request) -> str | None:
+    """The token of an `Authorization: Bearer …` header, or None."""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    token = token.strip()
+    return token if scheme.lower() == "bearer" and token else None
 
 
 async def require_user(
@@ -100,16 +121,19 @@ async def require_user(
     """A signed-in user (401 otherwise); changes also need the CSRF header (403)."""
     if user is None:
         raise NotSignedIn("Please sign in.")
-    if request.method not in SAFE_METHODS and not csrf_matches(
-        user, request.headers.get(CSRF_HEADER)
+    if (
+        user.kind == "web"
+        and request.method not in SAFE_METHODS
+        and not csrf_matches(user, request.headers.get(CSRF_HEADER))
     ):
         raise CsrfFailed("The request is missing its security token. Reload the page.")
     return user
 
 
 async def require_admin(user: Annotated[SignedIn, Depends(require_user)]) -> SignedIn:
-    """A signed-in administrator (403 for everyone else)."""
-    if not user.is_admin:
+    """A signed-in administrator in the web app (403 for everyone else, and for widget
+    sessions)."""
+    if not user.is_admin or user.kind != "web":
         raise AdminOnly("Only administrators can do this.")
     return user
 

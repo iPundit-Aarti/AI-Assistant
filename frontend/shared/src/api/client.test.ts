@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { toast } from "../ui";
-import { ApiError, api, call, onUnauthorized, setCsrfToken } from "./client";
+import {
+  ApiError,
+  api,
+  apiUrl,
+  authHeaders,
+  call,
+  onUnauthorized,
+  setApiBase,
+  setBearerToken,
+  setCsrfToken,
+} from "./client";
 
 vi.mock("../ui", () => ({ toast: { error: vi.fn() } }));
 
@@ -111,5 +121,36 @@ describe("the API client", () => {
     expect(toast.error).toHaveBeenCalledWith(
       "Lumen can't be reached. Check that it is running, then try again.",
     );
+  });
+});
+
+describe("the widget's use of the client (task 7.2)", () => {
+  afterEach(() => {
+    setApiBase(null);
+    setBearerToken(null);
+  });
+
+  it("calls Lumen's own address with the widget session as a bearer token", async () => {
+    setApiBase("https://lumen.example.com/");
+    setBearerToken("session-1");
+    setCsrfToken("ignored");
+    fetchMock.mockResolvedValueOnce(reply(201, { id: "c1" }));
+    await api.POST("/api/conversations", { body: { remember: true } });
+    const request = fetchMock.mock.calls[0]?.[0] as Request;
+    expect(request.url).toBe("https://lumen.example.com/api/conversations");
+    expect(request.headers.get("Authorization")).toBe("Bearer session-1");
+    // A bearer token needs no CSRF token (browsers never send it on their own).
+    expect(request.headers.get("X-CSRF-Token")).toBeNull();
+    expect(apiUrl("/api/me")).toBe("https://lumen.example.com/api/me");
+  });
+
+  it("keeps the page's own address and no bearer token otherwise", async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, []));
+    await api.GET("/api/admin/sources");
+    const request = fetchMock.mock.calls[0]?.[0] as Request;
+    expect(new URL(request.url).origin).toBe(globalThis.location.origin);
+    expect(request.headers.get("Authorization")).toBeNull();
+    expect(apiUrl("/api/me")).toBe(`${globalThis.location.origin}/api/me`);
+    expect(authHeaders()).toEqual({});
   });
 });

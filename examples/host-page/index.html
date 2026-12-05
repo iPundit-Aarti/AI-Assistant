@@ -13,6 +13,10 @@
         ?plain        without the aggressive CSS (to compare)
         ?nowidget     without the widget (to compare the page itself)
         ?mode=inline  or ?mode=panel (default: bubble)
+        ?widget-id=…  a widget made in Lumen (default "example", which doesn't exist)
+        ?token-url=…  the host app's endpoint that returns {"token": "<signed JWT>"}
+                      (see docs/widget/README.md); without it the widget signs in as
+                      an anonymous visitor, if the widget allows that (task 7.2)
     -->
     <style id="aggressive">
       html {
@@ -100,7 +104,9 @@
       const widget = document.querySelector("lumen-chat");
       if (options.has("plain")) document.getElementById("aggressive").remove();
       if (options.has("nowidget")) widget.remove();
-      if (options.get("mode")) widget.setAttribute("mode", options.get("mode"));
+      for (const name of ["mode", "widget-id", "token-url"]) {
+        if (options.get(name)) widget.setAttribute(name, options.get(name));
+      }
 
       for (const name of ["lumen-open", "lumen-close", "lumen-handover"]) {
         document.addEventListener(name, (event) => {

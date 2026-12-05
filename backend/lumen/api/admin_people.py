@@ -93,8 +93,10 @@ PEOPLE = """
     LEFT JOIN group_members m ON m.user_id = u.id
     LEFT JOIN groups g ON g.id = m.group_id
 """
+# Widget visitors (`kind = 'anonymous'`, task 7.2) are not people and are never listed.
 PEOPLE_FILTER = """
-    WHERE ($1::text IS NULL OR u.email ILIKE '%' || $1 || '%'
+    WHERE u.kind = 'person'
+      AND ($1::text IS NULL OR u.email ILIKE '%' || $1 || '%'
            OR u.display_name ILIKE '%' || $1 || '%')
 """
 GROUPS = """

@@ -172,8 +172,13 @@ async def list_mine(user: User, conn: Conn, limit: int = 50) -> list[Conversatio
 
 @router.post("/conversations", response_model=ConversationOut, status_code=201)
 async def start(body: NewConversation, user: User, conn: Conn) -> ConversationOut:
-    """Start a conversation in the web app."""
-    conversation_id = await create_conversation(conn, user.id, channel="app")
+    """Start a conversation in the web app, or in a widget (a widget session, task 7.2)."""
+    if user.kind == "widget":
+        conversation_id = await create_conversation(
+            conn, user.id, channel="widget", widget_id=user.widget_id
+        )
+    else:
+        conversation_id = await create_conversation(conn, user.id, channel="app")
     if not body.remember:
         await update_conversation(conn, conversation_id, user.id, remember=False)
     return _out(await get_conversation(conn, conversation_id, user.id))

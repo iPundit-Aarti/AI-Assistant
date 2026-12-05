@@ -25,6 +25,7 @@ from lumen.api import (
     admin_roles,
     admin_settings,
     admin_sources,
+    admin_widgets,
     assistant,
     auth,
     auth_oidc,
@@ -32,7 +33,9 @@ from lumen.api import (
     conversations,
     health,
     live,
+    widget,
 )
+from lumen.api.cors import WidgetCors
 from lumen.api.errors import add_error_handlers
 from lumen.auth.limits import LoginLimiter
 from lumen.chat.stream import RunningAnswers
@@ -88,6 +91,8 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     app.state.running_answers = RunningAnswers()  # answers being written, for stop
     app.state.search_models = {}  # embedder and reranker for chat, loaded on first use
     app.state.search_models_lock = asyncio.Lock()
+    app.state.widget_origins = None  # widgets' allowed sites, for CORS (task 7.2)
+    app.add_middleware(WidgetCors)
     add_error_handlers(app)
     app.include_router(health.router)
     app.include_router(auth.router)
@@ -96,6 +101,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     app.include_router(assistant.router)
     app.include_router(citations.router)
     app.include_router(live.router)
+    app.include_router(widget.router)
     for router in (
         admin_sources,
         admin_connectors,
@@ -110,6 +116,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         admin_models,
         admin_general,
         admin_audit,
+        admin_widgets,
     ):
         app.include_router(router.router)
 

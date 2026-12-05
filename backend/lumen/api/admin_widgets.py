@@ -1,0 +1,248 @@
+"""Widgets (task 7.2, DESIGN §5.5, §16.2, §17.3): `/api/admin/widgets…`.
+
+An admin creates a widget with its allowed sites. The signing secret, which the host app
+uses to sign its users' tokens, is shown once (on create and on rotate), stored encrypted
+with the `secrets` key and never returned again; rotating it refuses tokens signed with
+the old one. `allow_anonymous` lets visitors chat without a token (principals `{public}`);
+`auto_create_users` creates unknown people on first use (without any roles). Deleting a
+widget ends its sessions. Look, greeting and the portal page come with task 7.3.
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+import uuid
+from datetime import datetime
+from typing import Annotated, Any
+
+import asyncpg
+from fastapi import APIRouter, Depends, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from lumen import audit
+from lumen.api.cors import forget_widget_origins
+from lumen.api.deps import NotFound, SignedIn, admin_connection, require_admin, settings_of
+from lumen.auth.widgets import normalise_origin
+from lumen.crypto.box import load_box
+from lumen.ids import uuid7
+
+router = APIRouter(prefix="/api/admin/widgets", tags=["admin: widgets"])
+Admin = Annotated[SignedIn, Depends(require_admin)]
+Conn = Annotated[asyncpg.Connection, Depends(admin_connection)]
+
+MAX_ORIGINS = 20
+MAX_NAME = 100
+SECRET_BYTES = 32  # 256 bits, as HS256 needs
+
+
+def _check_origins(origins: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    for origin in origins:
+        site = normalise_origin(origin)
+        if site is None:
+            raise ValueError(
+                f"{origin!r} isn't a site address like https://intranet.example.com "
+                "(no path, no wildcard)"
+            )
+        if site not in cleaned:
+            cleaned.append(site)
+    if not cleaned:
+        raise ValueError("add at least one site")
+    return cleaned
+
+
+class WidgetIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=MAX_NAME)
+    allowed_origins: list[str] = Field(min_length=1, max_length=MAX_ORIGINS)
+    allow_anonymous: bool = False
+    auto_create_users: bool = False
+
+    _origins = field_validator("allowed_origins")(_check_origins)
+
+
+class WidgetChange(BaseModel):
+    """Fields to change; the others stay."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=MAX_NAME)
+    allowed_origins: list[str] | None = Field(default=None, min_length=1, max_length=MAX_ORIGINS)
+    allow_anonymous: bool | None = None
+    auto_create_users: bool | None = None
+
+    @field_validator("allowed_origins")
+    @classmethod
+    def _origins(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else _check_origins(value)
+
+
+class WidgetOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    allowed_origins: list[str]
+    allow_anonymous: bool
+    auto_create_users: bool
+    created_at: datetime
+
+
+class WidgetWithSecret(WidgetOut):
+    """Only on create and rotate: the secret is never shown again."""
+
+    signing_secret: str
+
+
+class NewSecret(BaseModel):
+    signing_secret: str
+
+
+def _out(row: asyncpg.Record) -> WidgetOut:
+    behaviour = row["behaviour"]
+    if isinstance(behaviour, str):
+        behaviour = json.loads(behaviour)
+    return WidgetOut(
+        id=row["id"],
+        name=row["name"],
+        allowed_origins=list(row["allowed_origins"]),
+        allow_anonymous=row["allow_anonymous"],
+        auto_create_users=bool(behaviour.get("auto_create_users", False)),
+        created_at=row["created_at"],
+    )
+
+
+async def _row(conn: asyncpg.Connection, widget_id: uuid.UUID) -> asyncpg.Record:
+    row = await conn.fetchrow(
+        "SELECT id, name, allowed_origins, allow_anonymous, behaviour, created_at "
+        "FROM widgets WHERE id = $1",
+        widget_id,
+    )
+    if row is None:
+        raise NotFound("This widget doesn't exist.")
+    return row
+
+
+@router.get("", response_model=list[WidgetOut])
+async def list_widgets(admin: Admin, conn: Conn) -> list[WidgetOut]:
+    """All widgets, oldest first."""
+    rows = await conn.fetch(
+        "SELECT id, name, allowed_origins, allow_anonymous, behaviour, created_at "
+        "FROM widgets ORDER BY created_at, id"
+    )
+    return [_out(row) for row in rows]
+
+
+@router.post("", status_code=201, response_model=WidgetWithSecret)
+async def create_widget(
+    body: WidgetIn, request: Request, admin: Admin, conn: Conn
+) -> WidgetWithSecret:
+    """Create a widget; the reply holds its signing secret, shown only this once."""
+    secret = secrets.token_urlsafe(SECRET_BYTES)
+    widget_id = uuid7()
+    async with conn.transaction():
+        box = await load_box(conn, settings_of(request))
+        await conn.execute(
+            "INSERT INTO widgets (id, name, allowed_origins, signing_secret_enc, "
+            "allow_anonymous, behaviour) VALUES ($1, $2, $3, $4, $5, $6::jsonb)",
+            widget_id,
+            body.name.strip(),
+            body.allowed_origins,
+            box.encrypt("secrets", secret.encode("utf-8")),
+            body.allow_anonymous,
+            json.dumps({"auto_create_users": body.auto_create_users}),
+        )
+        await audit.write(
+            conn,
+            admin.id,
+            "widget.create",
+            target=f"widget:{widget_id}",
+            details={"sites": body.allowed_origins, "allow_anonymous": body.allow_anonymous},
+        )
+        row = await _row(conn, widget_id)
+    forget_widget_origins(request.app)
+    return WidgetWithSecret(**_out(row).model_dump(), signing_secret=secret)
+
+
+@router.get("/{widget_id}", response_model=WidgetOut)
+async def get_widget(widget_id: uuid.UUID, admin: Admin, conn: Conn) -> WidgetOut:
+    """One widget (without its secret)."""
+    return _out(await _row(conn, widget_id))
+
+
+@router.patch("/{widget_id}", response_model=WidgetOut)
+async def update_widget(
+    widget_id: uuid.UUID, body: WidgetChange, request: Request, admin: Admin, conn: Conn
+) -> WidgetOut:
+    """Change a widget's name, sites, anonymous visitors or user creation."""
+    changes: dict[str, Any] = body.model_dump(exclude_none=True)
+    async with conn.transaction():
+        await _row(conn, widget_id)
+        if "name" in changes:
+            await conn.execute(
+                "UPDATE widgets SET name = $2 WHERE id = $1", widget_id, changes["name"].strip()
+            )
+        if "allowed_origins" in changes:
+            await conn.execute(
+                "UPDATE widgets SET allowed_origins = $2 WHERE id = $1",
+                widget_id,
+                changes["allowed_origins"],
+            )
+        if "allow_anonymous" in changes:
+            await conn.execute(
+                "UPDATE widgets SET allow_anonymous = $2 WHERE id = $1",
+                widget_id,
+                changes["allow_anonymous"],
+            )
+        if "auto_create_users" in changes:
+            await conn.execute(
+                "UPDATE widgets SET behaviour = behaviour || $2::jsonb WHERE id = $1",
+                widget_id,
+                json.dumps({"auto_create_users": changes["auto_create_users"]}),
+            )
+        await audit.write(
+            conn,
+            admin.id,
+            "widget.update",
+            target=f"widget:{widget_id}",
+            details={"changed": sorted(changes)},
+        )
+        row = await _row(conn, widget_id)
+    forget_widget_origins(request.app)
+    return _out(row)
+
+
+@router.post("/{widget_id}/secret", response_model=NewSecret)
+async def rotate_secret(
+    widget_id: uuid.UUID, request: Request, admin: Admin, conn: Conn
+) -> NewSecret:
+    """A new signing secret, shown only this once; tokens signed with the old one are
+    refused from now on (sessions already started run to their end)."""
+    secret = secrets.token_urlsafe(SECRET_BYTES)
+    async with conn.transaction():
+        await _row(conn, widget_id)
+        box = await load_box(conn, settings_of(request))
+        await conn.execute(
+            "UPDATE widgets SET signing_secret_enc = $2 WHERE id = $1",
+            widget_id,
+            box.encrypt("secrets", secret.encode("utf-8")),
+        )
+        await audit.write(conn, admin.id, "widget.secret_rotate", target=f"widget:{widget_id}")
+    return NewSecret(signing_secret=secret)
+
+
+@router.delete("/{widget_id}", status_code=204)
+async def delete_widget(
+    widget_id: uuid.UUID, request: Request, admin: Admin, conn: Conn
+) -> Response:
+    """Delete a widget and end its sessions (its conversations stay with their people)."""
+    async with conn.transaction():
+        await _row(conn, widget_id)
+        await conn.execute(
+            "DELETE FROM sessions WHERE kind = 'widget' AND data->>'widget_id' = $1",
+            str(widget_id),
+        )
+        await conn.execute("DELETE FROM widgets WHERE id = $1", widget_id)
+        await audit.write(conn, admin.id, "widget.delete", target=f"widget:{widget_id}")
+    forget_widget_origins(request.app)
+    return Response(status_code=204)

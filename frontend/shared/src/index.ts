@@ -4,9 +4,13 @@ export type { components, operations, paths, Schema } from "./api";
 export {
   ApiError,
   api,
+  apiUrl,
+  authHeaders,
   call,
   getCsrfToken,
   onUnauthorized,
+  setApiBase,
+  setBearerToken,
   setCsrfToken,
 } from "./api";
 // Chat screen parts (task 6.1), shared with the widget (task 7.1).

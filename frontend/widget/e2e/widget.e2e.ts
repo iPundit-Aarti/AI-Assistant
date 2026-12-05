@@ -50,6 +50,16 @@ const STREAM = [
   .map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
   .join("");
 
+// The host app's token endpoint in the tests (a path matcher: a glob like "**/lumen-token"
+// would also match the page itself, "/?token-url=/lumen-token").
+const HOST_TOKEN_URL = (url: URL) => url.pathname === "/lumen-token";
+
+// The widget's sign-in requests (`POST /api/widget/session` bodies), per test.
+let signIns: unknown[] = [];
+test.beforeEach(() => {
+  signIns = [];
+});
+
 /** Answer Lumen's API; returns the message requests the widget sent. */
 async function mockLumen(
   page: Page,
@@ -59,6 +69,33 @@ async function mockLumen(
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (path === "/api/widget/session") {
+      signIns.push(request.postDataJSON());
+      return signedIn
+        ? route.fulfill({
+            status: 201,
+            json: {
+              token: "widget-session-1",
+              expires_in: 1800,
+              anonymous: true,
+              display_name: null,
+            },
+          })
+        : route.fulfill({
+            status: 401,
+            json: {
+              code: "widget_sign_in_refused",
+              message: "This widget needs the host app to sign you in.",
+              details: { reason: "anonymous_off" },
+            },
+          });
+    }
+    // Every other call carries the widget session, never a cookie or CSRF token.
+    if (request.headers()["authorization"] !== "Bearer widget-session-1")
+      return route.fulfill({
+        status: 401,
+        json: { code: "unauthorized", message: "Sign in.", details: {} },
+      });
     if (path === "/api/me") {
       return signedIn
         ? route.fulfill({
@@ -152,16 +189,25 @@ async function widgetLooks(page: Page): Promise<string[]> {
       "box-shadow",
     ];
     return [...root.querySelectorAll("*")]
-      .filter((element) => element.tagName !== "STYLE")
+      .filter(
+        (element) =>
+          element.tagName !== "STYLE" &&
+          // The React mount point draws nothing (display: contents); its own inherited
+          // font comes from the page, but `.lumen-root` resets everything inside it.
+          getComputedStyle(element).display !== "contents",
+      )
       .map((element) => {
         const style = getComputedStyle(element);
         const box = element.getBoundingClientRect();
+        // An empty box (the zero-height root in the page's flow) sits wherever the page
+        // put <lumen-chat>; only boxes that show something must be in the same place.
+        const place =
+          box.width > 0 && box.height > 0
+            ? [box.x, box.y, box.width, box.height].map(Math.round)
+            : ["empty"];
         return [
           element.tagName,
-          Math.round(box.x),
-          Math.round(box.y),
-          Math.round(box.width),
-          Math.round(box.height),
+          ...place,
           ...props.map((name) => style.getPropertyValue(name)),
         ].join("|");
       });
@@ -226,6 +272,10 @@ test("the widget doesn't change the host page", async ({ page }) => {
   await page.goto("/");
   await openAndAsk(page);
   await page.mouse.move(1, 1);
+  // The page's own event log grew ("lumen-open"); that is the page, not the widget.
+  await page.evaluate(() =>
+    document.getElementById("events")?.replaceChildren(),
+  );
   const withWidget = await pageLooks(page);
 
   expect(withWidget).toEqual(without);
@@ -237,11 +287,12 @@ test("tooltips and hover cards in the widget are styled", async ({ page }) => {
   await openAndAsk(page);
 
   await page.getByRole("button", { name: "New chat" }).hover();
-  // Radix repeats the words in a hidden role="tooltip" child of the visible bubble.
+  // role="tooltip" is on the visible bubble (Radix moves it to a hidden child only when
+  // the tooltip has an aria-label); the bubble is the element with data-state.
   const tooltip = page.getByRole("tooltip");
   await expect(tooltip).toHaveText("New chat");
-  const tooltipLooks = await tooltip.evaluate((hidden) => {
-    const element = hidden.parentElement ?? hidden;
+  const tooltipLooks = await tooltip.evaluate((found) => {
+    const element = found.closest("[data-state]") ?? found;
     const style = getComputedStyle(element);
     return {
       inShadowRoot: element.getRootNode() instanceof ShadowRoot,
@@ -342,17 +393,53 @@ test("panel mode docks the chat to the side, full height", async ({ page }) => {
   await expect(panel).toBeHidden();
 });
 
-test("signed out, the widget says how to sign in", async ({ page }) => {
+test("an anonymous visitor signs in with the widget's ID only", async ({
+  page,
+}) => {
+  await mockLumen(page);
+  await page.goto("/");
+  await openAndAsk(page);
+  expect(signIns).toEqual([{ widget_id: "example" }]);
+});
+
+test("the host app's token signs the person in (task 7.2)", async ({
+  page,
+}) => {
+  await mockLumen(page);
+  const hostCalls: string[] = [];
+  await page.route(HOST_TOKEN_URL, (route) => {
+    hostCalls.push(route.request().url());
+    return route.fulfill({ json: { token: "host-signed-jwt" } });
+  });
+  await page.goto("/?token-url=/lumen-token");
+  await openAndAsk(page);
+  expect(hostCalls).toHaveLength(1);
+  expect(signIns).toEqual([{ widget_id: "example", token: "host-signed-jwt" }]);
+});
+
+test("signed out of the host app, the widget says so", async ({ page }) => {
+  await mockLumen(page);
+  await page.route(HOST_TOKEN_URL, (route) =>
+    route.fulfill({ status: 401, json: {} }),
+  );
+  await page.goto("/?token-url=/lumen-token");
+  await page
+    .getByRole("button", { name: "Open the chat with Assistant" })
+    .click();
+  await expect(
+    page.getByText("Sign in to this site to ask questions."),
+  ).toBeVisible();
+  expect(signIns).toEqual([]);
+});
+
+test("when Lumen refuses, the widget shows why", async ({ page }) => {
   await mockLumen(page, { signedIn: false });
   await page.goto("/");
   await page
     .getByRole("button", { name: "Open the chat with Assistant" })
     .click();
   await expect(
-    page.getByText("Sign in to Lumen to ask questions."),
+    page.getByText("This widget needs the host app to sign you in."),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: "Sign in" })).toHaveAttribute(
-    "href",
-    "/login",
-  );
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });

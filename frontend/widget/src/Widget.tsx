@@ -12,6 +12,7 @@ import {
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
+  apiUrl,
   buttonVariants,
   cn,
   getAssistant,
@@ -21,7 +22,7 @@ import { SquarePen, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import type { Bridge } from "./bridge";
-import { type Session, useSession } from "./session";
+import { type SessionStatus, type SignInResult, useSession } from "./session";
 import { OpenButton } from "./vendor/anythingllm-embed/OpenButton";
 import {
   POSITION_CLASSES,
@@ -47,7 +48,11 @@ export function Widget({
   // Floating parts (tooltips, menus, hover cards, dialogs) render here, inside the
   // shadow root, so they are styled (DESIGN §16.3).
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
-  const { session, retry } = useSession();
+  const { session, retry } = useSession({
+    widgetId: settings.widgetId,
+    tokenUrl: settings.tokenUrl,
+  });
+  const ready = session.status === "ready";
   const inline = settings.mode === "inline";
   const onChange = useCallback(
     (open: boolean) => emit(open ? "lumen-open" : "lumen-close"),
@@ -69,7 +74,7 @@ export function Widget({
     };
   }, [bridge, setOpen]);
 
-  const assistant = useAssistant(session);
+  const assistant = useAssistant(session.status);
   const name = assistant?.assistant_name || "Assistant";
 
   return (
@@ -101,10 +106,10 @@ export function Widget({
           <Header
             name={name}
             container={container}
-            onNewChat={session === "ready" ? () => bridge.call("new") : null}
+            onNewChat={ready ? () => bridge.call("new") : null}
             onClose={inline ? null : () => setOpen(false)}
           />
-          {session === "ready" ? (
+          {ready ? (
             <ChatPane
               bridge={bridge}
               assistant={assistant}
@@ -152,7 +157,7 @@ function launcherPlace(settings: WidgetSettings): string {
   return POSITION_CLASSES[settings.position];
 }
 
-function useAssistant(session: Session): Assistant | null {
+function useAssistant(session: SessionStatus): Assistant | null {
   const [assistant, setAssistant] = useState<Assistant | null>(null);
   useEffect(() => {
     if (session !== "ready") return;
@@ -234,31 +239,37 @@ function Header({
   );
 }
 
+const SESSION_WORDS: Record<SessionStatus, string> = {
+  loading: "Loading…",
+  ready: "",
+  "signed-out": "Sign in to Lumen to ask questions.",
+  "host-signed-out": "Sign in to this site to ask questions.",
+  refused: "The assistant can't sign you in here.",
+  unreachable: "Lumen can't be reached right now.",
+};
+
 function SessionMessage({
   session,
   onRetry,
 }: {
-  session: Session;
+  session: SignInResult;
   onRetry: () => void;
 }) {
-  if (session === "loading")
+  if (session.status === "loading")
     return (
       <p className="m-auto text-small text-muted" role="status">
-        Loading…
+        {SESSION_WORDS.loading}
       </p>
     );
-  const signedOut = session === "signed-out";
+  // Lumen's own sign-in page only helps on Lumen's own site (no widget-id).
+  const signedOut = session.status === "signed-out";
   return (
     <div className="m-auto flex max-w-72 flex-col items-center gap-3 p-6 text-center">
-      <p>
-        {signedOut
-          ? "Sign in to Lumen to ask questions."
-          : "Lumen can't be reached right now."}
-      </p>
+      <p>{session.message ?? SESSION_WORDS[session.status]}</p>
       <div className="flex gap-2">
         {signedOut && (
           <a
-            href="/login"
+            href={apiUrl("/login")}
             target="_blank"
             rel="noopener"
             className={buttonVariants({ variant: "primary" })}

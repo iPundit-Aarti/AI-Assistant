@@ -4,7 +4,9 @@
  * - the session's CSRF token in `X-CSRF-Token` on every change (DESIGN §19.1);
  * - `call(...)` turns an error answer into an `ApiError` and shows its message as a
  *   toast (except where the page shows it itself, like the sign-in form);
- * - a 401 means the session ended: the app's handler sends the person to sign in.
+ * - a 401 means the session ended: the app's handler sends the person to sign in;
+ * - for the widget (task 7.2): Lumen's own address and a bearer token (`setApiBase`,
+ *   `setBearerToken`).
  */
 import createClient, { type Middleware } from "openapi-fetch";
 
@@ -36,6 +38,32 @@ export class ApiError extends Error {
 
 let csrfToken: string | null = null;
 let unauthorizedHandler: (() => void) | null = null;
+// The widget (task 7.2) runs on another site: it calls Lumen's own address with its
+// widget session as a bearer token instead of the cookie and CSRF token.
+let apiBase: string | null = null;
+let bearerToken: string | null = null;
+
+/** Call Lumen at `url` (the widget's script address) instead of this page's address. */
+export function setApiBase(url: string | null): void {
+  apiBase = url && url.endsWith("/") ? url.slice(0, -1) : url;
+}
+
+/** The full address of an API path, for requests made outside `api`. */
+export function apiUrl(path: string): string {
+  return (apiBase ?? globalThis.location?.origin ?? "") + path;
+}
+
+/** Use a widget session (`Authorization: Bearer …`); null goes back to the cookie. */
+export function setBearerToken(token: string | null): void {
+  bearerToken = token;
+}
+
+/** The sign-in headers for requests made outside `api`: the bearer token, or else the
+ *  CSRF token. */
+export function authHeaders(): Record<string, string> {
+  if (bearerToken) return { Authorization: `Bearer ${bearerToken}` };
+  return csrfToken ? { "X-CSRF-Token": csrfToken } : {};
+}
 
 /** Remember the session's CSRF token (from sign-in or `GET /api/me`). */
 export function setCsrfToken(token: string | null): void {
@@ -57,10 +85,17 @@ const answeredPath = new WeakMap<Response, string>();
 
 const csrf: Middleware = {
   onRequest({ request }) {
-    if (!SAFE_METHODS.has(request.method) && csrfToken) {
-      request.headers.set("X-CSRF-Token", csrfToken);
+    let sent = request;
+    if (apiBase) {
+      const url = new URL(request.url);
+      sent = new Request(apiBase + url.pathname + url.search, request);
     }
-    return request;
+    if (bearerToken) {
+      sent.headers.set("Authorization", `Bearer ${bearerToken}`);
+    } else if (!SAFE_METHODS.has(sent.method) && csrfToken) {
+      sent.headers.set("X-CSRF-Token", csrfToken);
+    }
+    return sent;
   },
   onResponse({ request, response }) {
     answeredPath.set(response, new URL(request.url).pathname);

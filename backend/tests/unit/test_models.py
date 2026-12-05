@@ -33,11 +33,13 @@ CORE_TABLES = {
     "personal.datasets",  # task 4.5
     "personal.records",
     "personal.unmatched_rows",
+    "widgets",  # task 7.2
+    "widget_token_uses",
 }
 
 
 def test_core_tables_and_no_others() -> None:
-    """Only the tables built so far (1.1-5.4, 4.5); later phases add others."""
+    """Only the tables built so far (1.1-5.4, 4.5, 7.2); later phases add others."""
     assert set(Base.metadata.tables) == CORE_TABLES
 
 
