@@ -15,7 +15,10 @@
         ?mode=inline  or ?mode=panel (default: bubble)
         ?widget-id=…  a widget made in Lumen; without it the widget uses your own
                       Lumen sign-in (the page passes /api and /login to Lumen, so they
-                      share one address: sign in at http://127.0.0.1:8600 first)
+                      share one address: sign in at http://127.0.0.1:8600 first).
+                      The widget's accent colour, title, greeting and suggested
+                      questions come from its page in the portal (Portal → Widget,
+                      task 7.3); reload this page to see changes.
         ?token-url=…  the host app's endpoint that returns {"token": "<signed JWT>"}
                       (see docs/widget/README.md); without it a widget signs in as an
                       anonymous visitor, if the widget allows that (task 7.2)

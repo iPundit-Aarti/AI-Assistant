@@ -1,4 +1,5 @@
 // Lumen UI kit (task 2.3): shadcn/ui components (MIT) restyled with our tokens.
+export { accentStyle, contrastOn, isAccentColor, luminance } from "./accent";
 export { Button, type ButtonProps, buttonVariants } from "./button";
 export { cn, focusRing, type PortalProps } from "./cn";
 export {
