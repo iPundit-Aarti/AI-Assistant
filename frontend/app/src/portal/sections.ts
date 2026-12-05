@@ -50,7 +50,7 @@ export const SECTIONS: Section[] = [
     icon: PanelsTopLeft,
     available: true,
   }, // task 4.5
-  { label: "AI models", to: "/portal/models", icon: Bot, available: false },
+  { label: "AI models", to: "/portal/models", icon: Bot, available: true }, // task 6.2
   { label: "Tools", to: "/portal/tools", icon: Wrench, available: false },
   {
     label: "Widget",
@@ -65,7 +65,7 @@ export const SECTIONS: Section[] = [
     available: false,
   },
   { label: "Quality", to: "/portal/quality", icon: Gauge, available: false },
-  { label: "Audit", to: "/portal/audit", icon: History, available: false },
+  { label: "Audit", to: "/portal/audit", icon: History, available: true }, // task 6.2
   {
     label: "Settings",
     to: "/portal/settings",

@@ -325,3 +325,92 @@ export const unmatchedRowsQuery = (datasetId: string) =>
         }),
       ),
   });
+
+// --- AI models (task 6.2) ---------------------------------------------------------------
+
+export type ModelProvider = Schema<"ProviderOut">;
+export type ModelProfile = Schema<"ProfileOut">;
+export type ModelUsage = Schema<"UsageOut">;
+export type OllamaStatus = Schema<"OllamaOut">;
+
+export const modelProvidersQuery = queryOptions({
+  queryKey: ["models", "providers"],
+  queryFn: () => call(api.GET("/api/admin/models/providers")),
+});
+
+export const modelProfilesQuery = queryOptions({
+  queryKey: ["models", "profiles"],
+  queryFn: () => call(api.GET("/api/admin/models/profiles")),
+});
+
+export const modelUsageQuery = (days: number) =>
+  queryOptions({
+    queryKey: ["models", "usage", days],
+    queryFn: () =>
+      call(api.GET("/api/admin/models/usage", { params: { query: { days } } })),
+  });
+
+/** Ollama at a provider's address (or the default one); refreshes while downloading. */
+export const ollamaQuery = (providerId: string | null) =>
+  queryOptions({
+    queryKey: ["models", "ollama", providerId],
+    queryFn: () =>
+      call(
+        api.GET("/api/admin/models/ollama", {
+          params: { query: providerId ? { provider_id: providerId } : {} },
+        }),
+      ),
+    refetchInterval: (query) =>
+      (query.state.data?.pulls ?? []).some(
+        (p) => p.status === "queued" || p.status === "running",
+      )
+        ? REFRESH_MS
+        : false,
+  });
+
+// --- General settings (task 6.2) --------------------------------------------------------
+
+export type AssistantSettings = Schema<"AssistantSettingsOut">;
+export type EmailSettings = Schema<"EmailOut">;
+export type RetentionSettings = Schema<"RetentionSettings">;
+
+export const assistantSettingsQuery = queryOptions({
+  queryKey: ["settings", "assistant"],
+  queryFn: () => call(api.GET("/api/admin/settings/assistant")),
+});
+
+export const emailSettingsQuery = queryOptions({
+  queryKey: ["settings", "email"],
+  queryFn: () => call(api.GET("/api/admin/settings/email")),
+});
+
+export const retentionSettingsQuery = queryOptions({
+  queryKey: ["settings", "retention"],
+  queryFn: () => call(api.GET("/api/admin/settings/retention")),
+});
+
+// --- Audit (task 6.2) -------------------------------------------------------------------
+
+export type AuditEntry = Schema<"AuditEntry">;
+
+export interface AuditFilters {
+  q?: string;
+  action?: string;
+  actor?: string;
+  since?: string; // ISO date-time
+  until?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export const auditQuery = (filters: AuditFilters) =>
+  queryOptions({
+    queryKey: ["audit", filters],
+    queryFn: () =>
+      call(api.GET("/api/admin/audit", { params: { query: filters } })),
+  });
+
+export const auditActionsQuery = queryOptions({
+  queryKey: ["audit", "actions"],
+  queryFn: () => call(api.GET("/api/admin/audit/actions")),
+});

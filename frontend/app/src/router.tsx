@@ -26,6 +26,8 @@ import { DatasetsPage } from "./portal/datasets/DatasetsPage";
 import { ReviewPage } from "./portal/review/ReviewPage";
 import { PeoplePage, validatePeopleSearch } from "./portal/people/PeoplePage";
 import { SettingsPage } from "./portal/SettingsPage";
+import { ModelsPage } from "./portal/ai-models/ModelsPage";
+import { AuditPage } from "./portal/audit/AuditPage";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   // Each screen places its own <Toaster /> (one per page: the gallery has its own).
@@ -122,6 +124,18 @@ const datasetsRoute = createRoute({
   component: DatasetsPage,
 });
 
+const modelsRoute = createRoute({
+  getParentRoute: () => portalRoute,
+  path: "/models",
+  component: ModelsPage,
+});
+
+const auditRoute = createRoute({
+  getParentRoute: () => portalRoute,
+  path: "/audit",
+  component: AuditPage,
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => portalRoute,
   path: "/settings",
@@ -157,6 +171,8 @@ const routeTree = rootRoute.addChildren([
     reviewRoute,
     peopleRoute,
     datasetsRoute,
+    modelsRoute,
+    auditRoute,
     settingsRoute,
     portalNotFoundRoute,
   ]),

@@ -41,8 +41,9 @@ test("check: sign in -> portal home", async ({ page }) => {
     "aria-current",
     "page",
   );
-  // Only sections that exist are shown (DESIGN §17.3): Home and Sources (2.5) so far.
-  await expect(nav.getByRole("link")).toHaveCount(2);
+  // Only sections that exist are shown (DESIGN §17.3): Home, Sources, Documents, Review,
+  // People & roles, Personal data sets, AI models, Audit and Settings so far.
+  await expect(nav.getByRole("link")).toHaveCount(9);
   await expect(page.getByRole("banner").getByText(ADMIN)).toBeVisible();
 });
 
