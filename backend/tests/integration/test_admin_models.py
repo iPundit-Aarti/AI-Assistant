@@ -323,9 +323,9 @@ def test_ollama_download_runs_as_a_job_with_progress(
             {"status": "success"},
         )
     )
-    with respx.mock(assert_all_called=False):
-        pull = respx.post(f"{OLLAMA}/api/pull").respond(content=progress.encode())
-        respx.get(f"{OLLAMA}/api/tags").respond(json={"models": []})
+    with respx.mock(assert_all_called=False) as router:
+        pull = router.post(f"{OLLAMA}/api/pull").respond(content=progress.encode())
+        router.get(f"{OLLAMA}/api/tags").respond(json={"models": []})
         work(env)
         data = admin.get("/api/admin/models/ollama", params={"provider_id": provider["id"]}).json()
     assert json.loads(pull.calls[0].request.content) == {"model": "qwen3:4b", "stream": True}
