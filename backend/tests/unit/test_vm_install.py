@@ -158,6 +158,13 @@ def test_shell_files_start_with_bash_and_stop_on_errors(name: str) -> None:
     assert "set -euo pipefail" in text
 
 
+def test_init_as_postgres_never_searches_etc_lumen() -> None:
+    """Found on iep-ai: postgres may not look inside /etc/lumen (root:lumen 0750), and
+    `lumen` searches there for a config before running init unless --config is given."""
+    script = (VM / "install.sh").read_text(encoding="utf-8")
+    assert '"$VENV/bin/lumen" --config "$start_config" init' in script
+
+
 def test_api_unit_runs_the_web_server_without_the_worker() -> None:
     unit = (VM / "lumen-api.service").read_text(encoding="utf-8")
     assert "ExecStart=/opt/lumen/venv/bin/lumen serve --no-worker" in unit
