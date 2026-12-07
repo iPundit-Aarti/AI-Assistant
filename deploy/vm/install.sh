@@ -262,18 +262,24 @@ init_lumen() {
   # authentication over the local socket), so init runs as postgres this once, inside
   # Lumen's data folder; afterwards everything there belongs to lumen. The roles connect
   # over TCP to localhost with their own passwords, kept in $DATA/secrets.
+  # `--config` with an empty file: postgres may not look inside $ETC (root:lumen 0750),
+  # where `lumen` would otherwise search for a config before running init.
+  local start_config="$DATA/.init-start.yaml"
   chown postgres:lumen "$DATA"
   install -d -m 0750 -o postgres -g lumen "$DATA/models" "$DATA/models/hf-home"
+  install -m 0640 -o postgres -g lumen /dev/null "$start_config"
   (
     cd "$DATA"
     runuser -u postgres -- env HOME="$DATA" HF_HOME="$DATA/models/hf-home" \
       PYTHON_KEYRING_BACKEND="$NO_KEYRING" \
-      "$VENV/bin/lumen" init --home "$DATA" --profile "$PROFILE" \
+      "$VENV/bin/lumen" --config "$start_config" init --home "$DATA" --profile "$PROFILE" \
       --admin-url "postgresql://postgres@/postgres?host=/var/run/postgresql"
   ) || {
+    rm -f "$start_config"
     chown -R lumen:lumen "$DATA"
     fail "lumen init failed (message above). Fix it, then run install.sh again."
   }
+  rm -f "$start_config"
   chown -R lumen:lumen "$DATA"
   install -m 0640 -o root -g lumen "$DATA/lumen.yaml" "$CONFIG"
   rm "$DATA/lumen.yaml"
