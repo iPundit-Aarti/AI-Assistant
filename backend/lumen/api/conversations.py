@@ -1,5 +1,6 @@
 """Conversations API (task 5.3, DESIGN §18, §18.1): the person's own conversations, sending
-a message (the answer streams back as Server-Sent Events), stop, regenerate and feedback.
+a message (the answer streams back as Server-Sent Events), stop, regenerate and feedback;
+asking for a person and cancelling (task 10.2).
 
 Every route works only on the signed-in person's own conversations; anything else is
 "not found" (§6.4, tested in the access leak suite, task 5.6). Message text is encrypted
@@ -51,6 +52,7 @@ from lumen.chat.turn import AnswerDone, TurnContext, run_turn
 from lumen.chat.widget_settings import load_widget_chat
 from lumen.config import Settings
 from lumen.crypto.box import load_box
+from lumen.handover import triggers
 from lumen.llm.gateway import Gateway
 from lumen.llm.store import load_profile, load_providers, record_usage
 from lumen.llm.types import Usage
@@ -63,6 +65,7 @@ router = APIRouter(prefix="/api", tags=["conversations"])
 
 User = Annotated[SignedIn, Depends(require_user)]
 Conn = Annotated[asyncpg.Connection, Depends(db_connection)]
+AppSettings = Annotated[Settings, Depends(settings_of)]
 MAX_MESSAGE_CHARACTERS = 20_000
 # The page hint from the host page (task 7.1): a page or form name and a record ID.
 MAX_PAGE_CHARACTERS = 200
@@ -138,6 +141,19 @@ class ChatFileOut(BaseModel):
 class FeedbackIn(BaseModel):
     value: Literal[1, -1]
     note: str | None = Field(default=None, max_length=1000)
+
+
+class FeedbackOut(BaseModel):
+    """After a thumbs-down the thumbs-down trigger may offer a person (task 10.2)."""
+
+    offer_human: str | None = None  # the reason, when a person is offered
+    state: str  # the conversation's state afterwards (waiting_for_agent with handover.auto)
+
+
+class HandoverOut(BaseModel):
+    """The conversation's state after asking for or cancelling a person."""
+
+    state: str
 
 
 class Stopped(BaseModel):
@@ -330,11 +346,43 @@ async def stop(conversation_id: uuid.UUID, request: Request, user: User, conn: C
     return Stopped(stopped=_running(request).stop(conversation_id))
 
 
-@router.post("/messages/{message_id}/feedback", status_code=204)
-async def feedback(message_id: uuid.UUID, body: FeedbackIn, user: User, conn: Conn) -> Response:
-    """Thumbs up or down on an answer in the person's own conversation."""
-    await set_feedback(conn, message_id, user.id, body.value, body.note)
-    return Response(status_code=204)
+@router.post("/messages/{message_id}/feedback", response_model=FeedbackOut)
+async def feedback(
+    message_id: uuid.UUID, body: FeedbackIn, user: User, conn: Conn, settings: AppSettings
+) -> FeedbackOut:
+    """Thumbs up or down on an answer in the person's own conversation. After a
+    thumbs-down, `offer_human` says when the thumbs-down trigger offers a person."""
+    conversation_id = await set_feedback(conn, message_id, user.id, body.value, body.note)
+    outcome = None
+    if body.value == -1:
+        outcome = await triggers.after_feedback(conn, settings.handover, conversation_id)
+    state = await conn.fetchval("SELECT state FROM conversations WHERE id = $1", conversation_id)
+    return FeedbackOut(
+        offer_human=outcome.reason if outcome and not outcome.started else None, state=state
+    )
+
+
+# --- Asking for a person (task 10.2, §15.1) -------------------------------------------------
+
+
+@router.post("/conversations/{conversation_id}/handover", response_model=HandoverOut)
+async def ask_for_person(
+    conversation_id: uuid.UUID, user: User, conn: Conn, settings: AppSettings
+) -> HandoverOut:
+    """Ask for a person (the "Talk to a person" button or an accepted offer):
+    `bot → waiting_for_agent`. 409 when handover is off here or the conversation isn't
+    with the assistant."""
+    await get_conversation(conn, conversation_id, user.id)
+    change = await triggers.request(conn, settings.handover, conversation_id, user.id)
+    return HandoverOut(state=change.new)
+
+
+@router.post("/conversations/{conversation_id}/handover/cancel", response_model=HandoverOut)
+async def cancel_person(conversation_id: uuid.UUID, user: User, conn: Conn) -> HandoverOut:
+    """Stop waiting for a person: `waiting_for_agent → bot`. 409 when not waiting."""
+    await get_conversation(conn, conversation_id, user.id)
+    change = await triggers.cancel(conn, conversation_id, user.id)
+    return HandoverOut(state=change.new)
 
 
 def _stream(

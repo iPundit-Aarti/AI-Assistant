@@ -2,8 +2,9 @@
 answers being generated (for stop), and automatic titles.
 
 The stream reads `start → status → token… → citations → done` (with `tool` events around
-tool calls), or ends with `error`. Stop works within this process: `lumen serve` runs the
-app in one process (DESIGN §21).
+tool calls), or ends with `error`. Before `citations` may come `offer_human` (a handover
+trigger offers a person) or `handover` (a person was asked for; task 10.2). Stop works
+within this process: `lumen serve` runs the app in one process (DESIGN §21).
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ from lumen.chat.store import needs_title, set_title_if_missing
 from lumen.chat.turn import (
     AnswerDone,
     Forwarded,
+    HandoverOffered,
+    HandoverStarted,
     Started,
     Status,
     ToolState,
@@ -90,6 +93,10 @@ def event_for(event: TurnEvent) -> list[str]:
         return [sse("tool", {"call_id": event.call_id, "name": event.name, "state": event.state})]
     if isinstance(event, Forwarded):
         return [sse("forwarded", {"message_id": str(event.message_id)})]
+    if isinstance(event, HandoverOffered):
+        return [sse("offer_human", {"reason": event.reason})]
+    if isinstance(event, HandoverStarted):
+        return [sse("handover", {"state": "waiting_for_agent", "reason": event.reason})]
     done: AnswerDone = event
     return [
         sse("citations", done.citations),
