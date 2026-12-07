@@ -414,3 +414,23 @@ export const auditActionsQuery = queryOptions({
   queryKey: ["audit", "actions"],
   queryFn: () => call(api.GET("/api/admin/audit/actions")),
 });
+
+// --- Widgets (task 7.3) --------------------------------------------------------------------
+
+export type Widget = Schema<"WidgetOut">;
+
+export const widgetsQuery = queryOptions({
+  queryKey: ["widgets"],
+  queryFn: () => call(api.GET("/api/admin/widgets")),
+});
+
+export const widgetQuery = (widgetId: string) =>
+  queryOptions({
+    queryKey: ["widgets", widgetId],
+    queryFn: () =>
+      call(
+        api.GET("/api/admin/widgets/{widget_id}", {
+          params: { path: { widget_id: widgetId } },
+        }),
+      ),
+  });

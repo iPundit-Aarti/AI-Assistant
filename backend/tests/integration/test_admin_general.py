@@ -53,6 +53,9 @@ def test_check_changing_the_assistant_name_changes_the_greeting(
         "company_name": "your company",
         "greeting": "Hi, I'm Lumen. Ask me anything about your company.",
         "suggested_questions": [],
+        # Task 7.3: the web app has no widget look and always offers handover.
+        "look": None,
+        "handover_enabled": True,
     }
 
     admin = sign_in(env["client"], "admin@example.com")

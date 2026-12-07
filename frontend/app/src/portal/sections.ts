@@ -56,8 +56,8 @@ export const SECTIONS: Section[] = [
     label: "Widget",
     to: "/portal/widget",
     icon: PanelsTopLeft,
-    available: false,
-  },
+    available: true,
+  }, // task 7.3
   {
     label: "Handover",
     to: "/portal/handover",
