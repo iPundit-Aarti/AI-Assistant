@@ -1,0 +1,23 @@
+# Lumen web server and API (task 2.9, DESIGN §21.2). Caddy forwards HTTPS to 127.0.0.1:8600.
+# The background worker runs in lumen-worker.service. Hardening options come in phase 11.
+[Unit]
+Description=Lumen API and web app
+Wants=network-online.target postgresql.service
+After=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=lumen
+Group=lumen
+WorkingDirectory=/var/lib/lumen
+Environment=HOME=/var/lib/lumen
+Environment=LUMEN_CONFIG=/etc/lumen/lumen.yaml
+Environment=HF_HOME=/var/lib/lumen/models/hf-home
+Environment=PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring
+ExecStart=/opt/lumen/venv/bin/lumen serve --no-worker
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# `lumen` for administrators on a VM (task 2.9), installed as /usr/local/bin/lumen.
+# Runs the real command as the lumen user with the VM config, for example:
+#   sudo lumen doctor
+#   sudo lumen create-admin --email admin@example.com
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+  exec sudo "$0" "$@"
+fi
+cd /var/lib/lumen
+exec runuser -u lumen -- env \
+  HOME=/var/lib/lumen \
+  LUMEN_CONFIG=/etc/lumen/lumen.yaml \
+  HF_HOME=/var/lib/lumen/models/hf-home \
+  PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring \
+  /opt/lumen/venv/bin/lumen "$@"

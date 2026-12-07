@@ -137,8 +137,15 @@ def serve(
     reload: Annotated[
         bool, typer.Option(help="Restart when the code changes (development).")
     ] = False,
+    worker: Annotated[
+        bool,
+        typer.Option(
+            help="Also run the background worker in this process "
+            "(--no-worker when `lumen worker` runs as its own service, as on a VM)."
+        ),
+    ] = True,
 ) -> None:
-    """Start the web server and the background worker in one process."""
+    """Start the web server and, unless --no-worker, the background worker in one process."""
     import os  # noqa: PLC0415
 
     import structlog  # noqa: PLC0415
@@ -170,7 +177,9 @@ def serve(
     else:
         from lumen.app import create_app  # noqa: PLC0415
 
-        uvicorn.run(create_app(settings), host=host, port=port, log_config=None)
+        uvicorn.run(
+            create_app(settings, start_worker=worker), host=host, port=port, log_config=None
+        )
 
 
 @app.command()

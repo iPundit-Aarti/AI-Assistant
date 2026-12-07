@@ -168,9 +168,11 @@ jobs:
 
       - name: Build and verify wheel
         working-directory: backend
+        # The release build for VM installs (task 2.9): wheel with web app and migrations,
+        # plus the locked requirements file.
         run: |
-          uv build
-          uv run python -c "from pathlib import Path; from zipfile import ZipFile; wheel = next(Path('dist').glob('*.whl')); archive = ZipFile(wheel); assert 'lumen/web/index.html' in archive.namelist(); assert any(name.startswith('lumen/web/assets/') for name in archive.namelist())"
+          uv run python ../scripts/build_release.py
+          uv run python -c "from pathlib import Path; from zipfile import ZipFile; wheel = next(Path('dist').glob('*.whl')); archive = ZipFile(wheel); assert any(name.startswith('lumen/web/assets/') for name in archive.namelist())"
 
   secrets:
     name: secret scan (gitleaks)

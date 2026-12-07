@@ -42,3 +42,6 @@ backend/lumen/web/
 deploy/local/spike/work/
 frontend/widget/test-results/
 frontend/widget/playwright-report/
+
+# Migration copy made by scripts/build_release.py for the wheel (task 2.9)
+backend/lumen/_migrations/
