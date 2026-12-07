@@ -48,6 +48,7 @@ from lumen.chat.store import (
 )
 from lumen.chat.stream import RunningAnswers, add_title, error_event, event_for
 from lumen.chat.turn import AnswerDone, TurnContext, run_turn
+from lumen.chat.widget_settings import load_widget_chat
 from lumen.config import Settings
 from lumen.crypto.box import load_box
 from lumen.llm.gateway import Gateway
@@ -355,7 +356,7 @@ def _stream(
             pool: asyncpg.Pool = app.state.db
             async with pool.acquire() as conn:
                 try:
-                    ctx = await turn_context(app, conn)
+                    ctx = await turn_context(app, conn, user.widget_id)
                     done: AnswerDone | None = None
                     async for event in run_turn(
                         conn,
@@ -390,8 +391,11 @@ def _stream(
 # --- What a turn needs -----------------------------------------------------------------------
 
 
-async def turn_context(app: FastAPI, conn: asyncpg.Connection) -> TurnContext:
-    """Settings, models and keys for one answer."""
+async def turn_context(
+    app: FastAPI, conn: asyncpg.Connection, widget_id: uuid.UUID | None = None
+) -> TurnContext:
+    """Settings, models and keys for one answer. In a widget, its AI model profile if it
+    has one (task 7.3), else the default profile."""
     base: Settings = app.state.settings
     settings = await load_runtime_settings(conn, base)
     box = await load_box(conn, base)
@@ -408,13 +412,21 @@ async def turn_context(app: FastAPI, conn: asyncpg.Connection) -> TurnContext:
     return TurnContext(
         settings=settings,
         gateway=gateway,
-        profile=await load_profile(conn),
+        profile=await load_profile(conn, await _widget_profile(conn, widget_id)),
         box=box,
         embedder=embedder,
         reranker=reranker,
         persona=await load_persona(conn),
         admin_db=app.state.admin_db,  # only lookup_person_record uses it, after its checks
     )
+
+
+async def _widget_profile(conn: asyncpg.Connection, widget_id: uuid.UUID | None) -> str | None:
+    """The name of the widget's own AI model profile, or None (the default profile)."""
+    if widget_id is None:
+        return None
+    widget = await load_widget_chat(conn, widget_id)
+    return widget.model_profile if widget else None
 
 
 async def _search_models(app: FastAPI, settings: Settings) -> tuple[Embedder, Reranker]:

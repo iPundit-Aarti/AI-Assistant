@@ -68,10 +68,14 @@ test.beforeEach(() => {
   signIns = [];
 });
 
-/** Answer Lumen's API; returns the message requests the widget sent. */
+/** Answer Lumen's API; returns the message requests the widget sent. `assistant` gives
+ *  the `GET /api/assistant` answer, read on every request (task 7.3). */
 async function mockLumen(
   page: Page,
-  { signedIn = true } = {},
+  {
+    signedIn = true,
+    assistant = (): unknown => ASSISTANT,
+  }: { signedIn?: boolean; assistant?: () => unknown } = {},
 ): Promise<unknown[]> {
   const sent: unknown[] = [];
   await page.route("**/api/**", async (route) => {
@@ -122,7 +126,7 @@ async function mockLumen(
             json: { code: "unauthorized", message: "Sign in.", details: {} },
           });
     }
-    if (path === "/api/assistant") return route.fulfill({ json: ASSISTANT });
+    if (path === "/api/assistant") return route.fulfill({ json: assistant() });
     if (path === "/api/conversations" && request.method() === "POST")
       return route.fulfill({ status: 201, json: CONVERSATION });
     if (path.endsWith("/messages")) {
@@ -450,4 +454,51 @@ test("when Lumen refuses, the widget shows why", async ({ page }) => {
     page.getByText("This widget needs the host app to sign you in."),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+// --- Task 7.3: settings from the portal ------------------------------------------------
+
+/** The open button's background colour, as the browser draws it. */
+async function launcherColour(page: Page): Promise<string> {
+  const button = page.getByRole("button", { name: /^Open the chat with/ });
+  await expect(button).toBeVisible();
+  return button.evaluate(
+    (element) => getComputedStyle(element).backgroundColor,
+  );
+}
+
+test("the accent colour set in the portal shows on the host page after a reload", async ({
+  page,
+}) => {
+  let accent = "#b91c1c";
+  await mockLumen(page, {
+    assistant: () => ({
+      ...ASSISTANT,
+      look: { accent_color: accent, title: "Help desk" },
+      handover_enabled: true,
+    }),
+  });
+  await page.goto(address());
+  await expect.poll(() => launcherColour(page)).toBe("rgb(185, 28, 28)");
+  await expect(
+    page.getByRole("button", { name: "Open the chat with Help desk" }),
+  ).toBeVisible();
+
+  // The admin picks another colour in the portal; the page is reloaded.
+  accent = "#1d4ed8";
+  await page.reload();
+  await expect.poll(() => launcherColour(page)).toBe("rgb(29, 78, 216)");
+});
+
+test("without a portal colour the widget keeps Lumen's teal", async ({
+  page,
+}) => {
+  await mockLumen(page, {
+    assistant: () => ({
+      ...ASSISTANT,
+      look: { accent_color: null, title: null },
+    }),
+  });
+  await page.goto(address());
+  await expect.poll(() => launcherColour(page)).toBe("rgb(15, 118, 110)");
 });
