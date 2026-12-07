@@ -569,6 +569,38 @@ class ChatFileChunk(Base):
     embedding: Mapped[Any] = mapped_column(HALFVEC(EMBEDDING_DIMENSIONS))
 
 
+# --- §5.4 Handover (task 10.2) ---------------------------------------------------------------
+
+
+class HandoverEvent(Base):
+    """One handover step of a conversation (§15.1); its current state is
+    `conversations.state`."""
+
+    __tablename__ = "handover_events"
+    __table_args__ = (
+        CheckConstraint(
+            "event IN ('offered','requested','accepted','message','returned_to_bot',"
+            "'closed','no_agent')",
+            name="handover_events_event_check",
+        ),
+        CheckConstraint(
+            "reason IN ('user_request','time_limit','low_confidence','thumbs_down')",
+            name="handover_events_reason_check",
+        ),
+        Index("handover_events_conversation", "conversation_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False
+    )
+    event: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+
+
 # --- §5.3 Personal records (task 4.5): never embedded, never in `chunks` -----------------
 
 

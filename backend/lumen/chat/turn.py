@@ -15,16 +15,20 @@
 7. Build the prompt          system rules + memories + sources + history + question
 8. Stream the answer         text → caller; run tool calls (max 4 rounds)
 9. Check the answer          remove invalid citations; compute confidence
-10. Save and follow up       message (encrypted), trace, audit; handover and memory hooks
+10. Save and follow up       message (encrypted), trace, audit; handover triggers (task
+                             10.2: offer a person, or ask for one with `handover.auto`);
+                             memory hook
 ```
 
 `run_turn` yields `Started` (the new answer's ID and model), `Status`, `TextDelta` events
 while the model answers (`ToolState` around tool calls), then one `AnswerDone` with the
 cleaned text (invalid citations removed), the citations and the confidence; or one
-`Forwarded` when a person is handling the conversation. Setting `stop` ends the model call
-at once (task 5.3); what was streamed so far is saved. With `regenerate`, the last answer
-is replaced by a new answer to the same question. Run it on a `lumen_app`
-connection. Logs and the audit log never hold message text (AGENTS §2 rule 6).
+`Forwarded` when a person is handling the conversation. Just before `AnswerDone` comes
+`HandoverOffered` when a trigger offers a person, or `HandoverStarted` when one was asked
+for (the `request_human` tool, or a trigger with `handover.auto` on). Setting `stop` ends
+the model call at once (task 5.3); what was streamed so far is saved. With `regenerate`,
+the last answer is replaced by a new answer to the same question. Run it on a
+`lumen_app` connection. Logs and the audit log never hold message text (AGENTS §2 rule 6).
 """
 
 from __future__ import annotations
@@ -74,10 +78,13 @@ from lumen.chat.store import (
 )
 from lumen.config import Settings
 from lumen.crypto.box import Box
+from lumen.handover import triggers
+from lumen.handover.states import USER_REQUEST
 from lumen.ids import uuid7
 from lumen.llm.gateway import Gateway
 from lumen.llm.types import ChatEvent, ModelError, Profile, TextDelta, ToolCall, Usage
 from lumen.plugins.types import Embedder, Reranker
+from lumen.tools import handover as handover_tool
 from lumen.tools import personal
 
 log = structlog.get_logger(__name__)
@@ -168,7 +175,30 @@ class AnswerDone:
     stopped: bool = False  # the person pressed stop
 
 
-TurnEvent = Started | Status | TextDelta | ToolState | Forwarded | AnswerDone
+@dataclass(frozen=True)
+class HandoverOffered:
+    """A trigger fired: offer the person a human (§15.2; the chat shows a button)."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
+class HandoverStarted:
+    """A person was asked for: the conversation now waits for an agent."""
+
+    reason: str
+
+
+TurnEvent = (
+    Started
+    | Status
+    | TextDelta
+    | ToolState
+    | Forwarded
+    | HandoverOffered
+    | HandoverStarted
+    | AnswerDone
+)
 SNIPPET_CHARACTERS = 200
 
 
@@ -190,7 +220,8 @@ async def other_tools(
     conn: asyncpg.Connection, ctx: TurnContext, principals: frozenset[str]
 ) -> list[dict[str, Any]]:
     """Step 5c: tools besides `search_knowledge` the person may use: the personal-data
-    tools (task 5.5, §10.6); later tasks add theirs (8.x, 10.2)."""
+    tools (task 5.5, §10.6); later tasks add theirs (8.x). `request_human` (task 10.2)
+    is added in `run_turn`, where the conversation is known."""
     datasets = await personal.list_datasets(conn)
     return personal.tool_definitions(datasets, principals, can_look_up=ctx.admin_db is not None)
 
@@ -209,11 +240,25 @@ async def person_data_without_tools(
 
 async def check_handover(
     conn: asyncpg.Connection,
+    ctx: TurnContext,
     conversation: Conversation,
     understanding: Understanding,
     done: AnswerDone,
-) -> None:
-    """Step 10: offer a person when a trigger fires (task 10.2)."""
+    *,
+    requested: bool,
+) -> HandoverOffered | HandoverStarted | None:
+    """Step 10 (task 10.2): `requested` when the `request_human` tool asked for a person
+    in this turn; otherwise check the triggers (none after a stopped answer)."""
+    if requested:
+        return HandoverStarted(USER_REQUEST)
+    if done.stopped:
+        return None
+    outcome = await triggers.after_answer(
+        conn, ctx.settings.handover, conversation.id, wants_human=understanding.wants_human
+    )
+    if outcome is None:
+        return None
+    return HandoverStarted(outcome.reason) if outcome.started else HandoverOffered(outcome.reason)
 
 
 async def queue_memory_job(conn: asyncpg.Connection, conversation: Conversation) -> None:
@@ -359,6 +404,8 @@ async def run_turn(
     tools: list[dict[str, Any]] = []
     if ctx.profile.capabilities.get("tools"):
         tools = [SEARCH_KNOWLEDGE, *await other_tools(conn, ctx, principals)]
+        if await triggers.available(conn, ctx.settings.handover, conversation_id):
+            tools.append(handover_tool.DEFINITION)
     offered_names = {str(tool["function"]["name"]) for tool in tools}
     sources: list[Source] | None = image_sources or None
     if understanding.needs_search:
@@ -404,6 +451,7 @@ async def run_turn(
     tool_log: list[dict[str, Any]] = []
     usages: list[Usage] = []
     first_token: int | None = None
+    requested_human = False  # the request_human tool asked for a person (task 10.2)
     for round_number in range(MAX_TOOL_ROUNDS + 1):
         offered = tools if round_number < MAX_TOOL_ROUNDS else []
         calls: list[ToolCall] = []
@@ -449,6 +497,8 @@ async def run_turn(
                 call_conversation=conversation_id,
             )
             yield ToolState(call.id, call.name, "done" if ok else "failed")
+            if ok and call.name == handover_tool.REQUEST_HUMAN:
+                requested_human = True
             all_sources += new_sources
             tool_log.append({"name": call.name, "args_summary": _argument_names(call), "ok": ok})
             messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
@@ -537,9 +587,13 @@ async def run_turn(
         model=answer.model,
         stopped=stopped,
     )
-    await check_handover(conn, conversation, understanding, done)
+    handover = await check_handover(
+        conn, ctx, conversation, understanding, done, requested=requested_human
+    )
     if conversation.remember:
         await queue_memory_job(conn, conversation)
+    if handover is not None:
+        yield handover
     yield done
 
 
@@ -604,6 +658,11 @@ async def _run_tool(
     if call.name in (personal.GET_MY_RECORD, personal.LOOKUP_PERSON_RECORD):
         output = await _run_personal_tool(conn, ctx, call.name, arguments, principals, user_id)
         return _tool_result(call.name, output.text), output.ok, []
+    if call.name == handover_tool.REQUEST_HUMAN:
+        asked = await handover_tool.request_human(
+            conn, ctx.settings.handover, call_conversation, user_id
+        )
+        return _tool_result(call.name, asked.text), asked.ok, []
     if call.name != "search_knowledge":
         return _tool_result(call.name, "This tool is not available."), False, []
     query = str(arguments.get("query", "")).strip()

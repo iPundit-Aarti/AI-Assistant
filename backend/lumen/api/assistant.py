@@ -4,7 +4,8 @@ Settings page.
 
 In a widget session (task 7.3) the widget's own settings come first: its greeting and
 suggested questions (when set), its look (accent colour, window title) and whether
-"Talk to a person" is offered. The widget reads them each time it loads."""
+"Talk to a person" is offered (never when `handover.enabled` is off, task 10.2). The
+widget reads them each time it loads."""
 
 from __future__ import annotations
 
@@ -15,9 +16,10 @@ import asyncpg
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from lumen.api.deps import SignedIn, db_connection, require_user
+from lumen.api.deps import SignedIn, db_connection, require_user, settings_of
 from lumen.chat.prompt import greeting_text, load_persona
 from lumen.chat.widget_settings import load_widget_chat
+from lumen.config import Settings
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -42,6 +44,7 @@ class AssistantOut(BaseModel):
 async def get_assistant(
     user: Annotated[SignedIn, Depends(require_user)],
     conn: Annotated[asyncpg.Connection, Depends(db_connection)],
+    settings: Annotated[Settings, Depends(settings_of)],
 ) -> AssistantOut:
     """The assistant's name and greeting, with the widget's own settings in a widget."""
     persona = await load_persona(conn)
@@ -52,6 +55,7 @@ async def get_assistant(
             company_name=persona.company_name,
             greeting=greeting_text(persona),
             suggested_questions=list(persona.suggested_questions),
+            handover_enabled=settings.handover.enabled,
         )
     if widget.greeting:
         persona = replace(persona, greeting=widget.greeting)
@@ -61,5 +65,5 @@ async def get_assistant(
         greeting=greeting_text(persona),
         suggested_questions=list(widget.suggested_questions or persona.suggested_questions),
         look=WidgetLookOut(accent_color=widget.accent_color, title=widget.title),
-        handover_enabled=widget.handover_enabled,
+        handover_enabled=settings.handover.enabled and widget.handover_enabled,
     )

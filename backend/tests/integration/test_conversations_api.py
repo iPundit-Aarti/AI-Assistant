@@ -202,7 +202,9 @@ def test_feedback_on_an_answer(user: TestClient, env: dict[str, Any]) -> None:
     response = user.post(
         f"/api/messages/{message_id}/feedback", json={"value": -1, "note": "Out of date"}
     )
-    assert response.status_code == 204
+    assert response.status_code == 200, response.text
+    # One thumbs-down is below handover.thumbs_down_count (2): no person offered (task 10.2).
+    assert response.json() == {"offer_human": None, "state": "bot"}
     sql = "SELECT feedback, feedback_note FROM messages WHERE id = $1"
     row = query(env["dsn"], sql, uuid.UUID(message_id))[0]
     assert (row["feedback"], row["feedback_note"]) == (-1, "Out of date")

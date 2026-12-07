@@ -330,9 +330,52 @@ export interface paths {
     put?: never;
     /**
      * Feedback
-     * @description Thumbs up or down on an answer in the person's own conversation.
+     * @description Thumbs up or down on an answer in the person's own conversation. After a
+     *     thumbs-down, `offer_human` says when the thumbs-down trigger offers a person.
      */
     post: operations["feedback_api_messages__message_id__feedback_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/handover": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ask For Person
+     * @description Ask for a person (the "Talk to a person" button or an accepted offer):
+     *     `bot → waiting_for_agent`. 409 when handover is off here or the conversation isn't
+     *     with the assistant.
+     */
+    post: operations["ask_for_person_api_conversations__conversation_id__handover_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/handover/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancel Person
+     * @description Stop waiting for a person: `waiting_for_agent → bot`. 409 when not waiting.
+     */
+    post: operations["cancel_person_api_conversations__conversation_id__handover_cancel_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2438,6 +2481,16 @@ export interface components {
       /** Note */
       note?: string | null;
     };
+    /**
+     * FeedbackOut
+     * @description After a thumbs-down the thumbs-down trigger may offer a person (task 10.2).
+     */
+    FeedbackOut: {
+      /** Offer Human */
+      offer_human?: string | null;
+      /** State */
+      state: string;
+    };
     /** FieldIn */
     FieldIn: {
       /** Name */
@@ -2554,6 +2607,14 @@ export interface components {
     HTTPValidationError: {
       /** Detail */
       detail?: components["schemas"]["ValidationError"][];
+    };
+    /**
+     * HandoverOut
+     * @description The conversation's state after asking for or cancelling a person.
+     */
+    HandoverOut: {
+      /** State */
+      state: string;
     };
     /** HealthResponse */
     HealthResponse: {
@@ -4392,11 +4453,75 @@ export interface operations {
     };
     responses: {
       /** @description Successful Response */
-      204: {
+      200: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          "application/json": components["schemas"]["FeedbackOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  ask_for_person_api_conversations__conversation_id__handover_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HandoverOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  cancel_person_api_conversations__conversation_id__handover_cancel_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HandoverOut"];
+        };
       };
       /** @description Validation Error */
       422: {
