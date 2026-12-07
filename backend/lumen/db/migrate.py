@@ -1,6 +1,8 @@
 """Database migrations with Alembic (task 1.1). `lumen migrate` runs them as lumen_migrator.
 
-The migration scripts live in `backend/migrations/` (DESIGN §4).
+The migration scripts live in `backend/migrations/` (DESIGN §4). A release wheel carries a
+copy in `lumen/_migrations/` (made by `scripts/build_release.py`, task 2.9), so an installed
+Lumen can migrate without the source tree.
 """
 
 from __future__ import annotations
@@ -14,13 +16,25 @@ from lumen.config import Settings
 from lumen.db.health import dsn_for
 from lumen.db.setup import ROLES
 
-MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
+SOURCE_MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
+PACKAGED_MIGRATIONS = Path(__file__).resolve().parents[1] / "_migrations"
+
+
+def migrations_folder() -> Path:
+    """The source folder in a checkout, else the copy inside the installed package."""
+    for folder in (SOURCE_MIGRATIONS, PACKAGED_MIGRATIONS):
+        if (folder / "env.py").is_file():
+            return folder
+    raise FileNotFoundError(
+        f"no migrations found in {SOURCE_MIGRATIONS} or {PACKAGED_MIGRATIONS}; "
+        "build the wheel with scripts/build_release.py"
+    )
 
 
 def alembic_config(dsn: str, role: str | None = None) -> Config:
     """Alembic settings in code (no alembic.ini): where the scripts are and how to connect."""
     config = Config()
-    config.set_main_option("script_location", str(MIGRATIONS))
+    config.set_main_option("script_location", str(migrations_folder()))
     config.attributes["url"] = dsn.replace("postgresql://", "postgresql+asyncpg://", 1)
     config.attributes["role"] = role
     return config

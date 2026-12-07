@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Upgrade Lumen on a VM to a new build (task 2.9, DESIGN §21.2 "Upgrades").
+#
+#   sudo lumen-upgrade lumen-0.2.0-py3-none-any.whl
+#
+# 1. saves a copy of the database (pg_dump) in /var/backups/lumen,
+# 2. installs the wheel and its locked requirements (lumen-0.2.0-requirements.txt, next to
+#    the wheel) into /opt/lumen/venv,
+# 3. stops lumen-api and lumen-worker, runs the migrations, starts both again.
+# install.sh also uses it (--code-only) to install the first build.
+set -euo pipefail
+
+VENV=/opt/lumen/venv
+BACKUPS=/var/backups/lumen
+DATABASE=lumen
+PYTORCH_CPU_INDEX=https://download.pytorch.org/whl/cpu
+export UV_PYTHON_INSTALL_DIR=/opt/lumen/python
+export UV_CACHE_DIR=/var/cache/lumen/uv
+
+WHEEL=""
+REQUIREMENTS=""
+CODE_ONLY=0
+
+usage() {
+  cat <<'EOF'
+Usage: sudo lumen-upgrade [--requirements FILE] lumen-<version>-py3-none-any.whl
+
+Installs a new Lumen build, runs the database migrations and restarts the services.
+The requirements file (lumen-<version>-requirements.txt) must be next to the wheel,
+unless --requirements says where it is.
+
+  --requirements FILE   the requirements file
+  --code-only           only install the code (used by install.sh)
+  -h, --help            this help
+EOF
+}
+
+fail() {
+  echo "lumen-upgrade: $1" >&2
+  exit 1
+}
+
+installed_version() {
+  if [[ -x $VENV/bin/python ]]; then
+    "$VENV/bin/python" -c "import importlib.metadata as m; print(m.version('lumen'))" \
+      2>/dev/null || echo "none"
+  else
+    echo "none"
+  fi
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --requirements)
+      [[ -n ${2:-} ]] || { echo "lumen-upgrade: --requirements needs a value" >&2; exit 2; }
+      REQUIREMENTS=$2
+      shift 2
+      ;;
+    --code-only) CODE_ONLY=1; shift ;;
+    -h | --help) usage; exit 0 ;;
+    -*) echo "lumen-upgrade: unknown option: $1" >&2; exit 2 ;;
+    *) WHEEL=$1; shift ;;
+  esac
+done
+
+[[ -n $WHEEL ]] || { usage >&2; exit 2; }
+[[ $EUID -eq 0 ]] || fail "run it as root: sudo lumen-upgrade $WHEEL"
+[[ -f $WHEEL ]] || fail "wheel not found: $WHEEL"
+[[ $(basename "$WHEEL") == lumen-*-py3-none-any.whl ]] ||
+  fail "$WHEEL is not a Lumen wheel (lumen-<version>-py3-none-any.whl)"
+if [[ -z $REQUIREMENTS ]]; then
+  REQUIREMENTS="${WHEEL%-py3-none-any.whl}-requirements.txt"
+fi
+[[ -f $REQUIREMENTS ]] || fail "requirements file not found: $REQUIREMENTS"
+
+before=$(installed_version)
+
+if [[ $CODE_ONLY -eq 0 && $before != none ]]; then
+  echo "==> Saving a copy of the database before upgrading"
+  install -d -m 0700 "$BACKUPS"
+  dump="$BACKUPS/lumen-$(date +%Y%m%d-%H%M%S)-before-upgrade-from-$before.dump"
+  runuser -u postgres -- pg_dump --format=custom "$DATABASE" >"$dump" ||
+    fail "pg_dump failed; nothing was changed."
+  echo "Saved $dump"
+fi
+
+echo "==> Installing $(basename "$WHEEL")"
+install -d -m 0700 "$UV_CACHE_DIR"
+if [[ ! -x $VENV/bin/python ]]; then
+  uv venv --python 3.12 --managed-python "$VENV"
+fi
+# Dependencies at the versions and hashes locked in uv.lock. PyTorch's CPU build (decision
+# C7) is only on PyTorch's own index; the hashes make sure every file is the locked one.
+uv pip install --python "$VENV/bin/python" --requirement "$REQUIREMENTS" \
+  --extra-index-url "$PYTORCH_CPU_INDEX" --index-strategy unsafe-best-match
+uv pip install --python "$VENV/bin/python" --no-deps --reinstall-package lumen "$WHEEL"
+after=$(installed_version)
+echo "Lumen code: $before -> $after"
+
+if [[ $CODE_ONLY -eq 1 ]]; then
+  exit 0
+fi
+
+echo "==> Stopping Lumen, migrating the database, starting Lumen"
+systemctl stop lumen-api.service lumen-worker.service
+if ! /usr/local/bin/lumen migrate; then
+  fail "the migrations failed; Lumen is stopped. The database copy from before the upgrade \
+is in $BACKUPS (see 'Upgrades' in docs/install/vm.md)."
+fi
+systemctl start lumen-worker.service lumen-api.service
+
+for _ in $(seq 1 60); do
+  if curl -fsS http://127.0.0.1:8600/healthz >/dev/null 2>&1; then
+    echo "Lumen $after is running."
+    exit 0
+  fi
+  sleep 5
+done
+fail "lumen-api did not answer within 5 minutes: see 'journalctl -u lumen-api -n 100'."

@@ -1,0 +1,9 @@
+# Lumen's site. Managed by Lumen: written by deploy/vm/install.sh (task 2.9), which keeps a
+# copy of any earlier Caddyfile next to this file. Caddy terminates HTTPS and forwards
+# everything to lumen-api on this machine (DESIGN §21.2).
+{{DOMAIN}} {
+	{{BIND}}
+	{{TLS}}
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8600
+}
