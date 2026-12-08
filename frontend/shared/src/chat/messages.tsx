@@ -3,7 +3,8 @@
  * answer that streams as plain text growing in place (Markdown, citation chips), with
  * copy, regenerate and thumbs up/down under it; or a reply from a person in support,
  * with their name (task 10.3). Also the low-confidence hint, the placeholder for tool
- * confirmation (task 8.1), the handover offer and the "Talk to a person" bar (task 10.3).
+ * confirmation (task 8.1) and the handover offer (the bar under the thread is in
+ * handover.tsx).
  */
 import {
   Check,
@@ -217,7 +218,9 @@ export function ConfirmToolCard({ name }: { name: string }) {
   );
 }
 
-/** Placeholder until task 10.2: the offer to talk to a person. */
+/** The offer to talk to a person (tasks 10.2 and 10.4): shown under an answer when a
+ *  trigger fires (§15.2). Accepting asks for a person, or shows the "leave a message"
+ *  form when nobody can join. */
 export function OfferHumanCard({ onAccept }: { onAccept?: () => void }) {
   return (
     <div className="flex items-start gap-3 rounded-card border border-border bg-surface-raised p-3">
@@ -383,46 +386,6 @@ function AgentMessage({ message }: { message: ChatMessage }) {
       </p>
       <div className="whitespace-pre-wrap break-words">{message.text}</div>
     </div>
-  );
-}
-
-/** Under the thread (task 10.3): "Talk to a person" while the assistant answers, else
- *  who handles the conversation. The waiting message, cancelling and out-of-hours come
- *  with task 10.4. */
-export function HandoverBar({
-  state,
-  agentName,
-  onRequestHuman,
-}: {
-  state: string;
-  agentName: string | null;
-  onRequestHuman?: () => void;
-}) {
-  if (state === "with_agent") {
-    return (
-      <p className="text-small text-muted" role="status">
-        You’re talking to {agentName ?? "a person from support"}.
-      </p>
-    );
-  }
-  if (state === "waiting_for_agent") {
-    return (
-      <p className="text-small text-muted" role="status">
-        A person will join this conversation soon.
-      </p>
-    );
-  }
-  if (state !== "bot" || !onRequestHuman) return null;
-  return (
-    <Button
-      size="sm"
-      variant="ghost"
-      className="self-start"
-      onClick={onRequestHuman}
-    >
-      <UserRound aria-hidden="true" />
-      Talk to a person
-    </Button>
   );
 }
 

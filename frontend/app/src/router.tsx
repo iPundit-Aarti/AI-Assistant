@@ -32,6 +32,7 @@ import { PeoplePage, validatePeopleSearch } from "./portal/people/PeoplePage";
 import { SettingsPage } from "./portal/SettingsPage";
 import { ModelsPage } from "./portal/ai-models/ModelsPage";
 import { AuditPage } from "./portal/audit/AuditPage";
+import { HandoverPage } from "./portal/handover/HandoverPage";
 import { WidgetPage } from "./portal/widgets/WidgetPage";
 import { WidgetsPage } from "./portal/widgets/WidgetsPage";
 
@@ -193,6 +194,12 @@ const widgetRoute = createRoute({
   component: WidgetPage,
 });
 
+const handoverRoute = createRoute({
+  getParentRoute: () => portalRoute,
+  path: "/handover",
+  component: HandoverPage,
+});
+
 const auditRoute = createRoute({
   getParentRoute: () => portalRoute,
   path: "/audit",
@@ -239,6 +246,7 @@ const routeTree = rootRoute.addChildren([
     modelsRoute,
     widgetsRoute,
     widgetRoute,
+    handoverRoute,
     auditRoute,
     settingsRoute,
     portalNotFoundRoute,

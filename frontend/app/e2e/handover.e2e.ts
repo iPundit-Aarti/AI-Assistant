@@ -100,6 +100,26 @@ test.afterAll(async () => {
 async function personWithWidget(browser: Browser): Promise<Page> {
   const context = await browser.newContext();
   const page = await context.newPage();
+  // Say why the widget failed, if it does (a failing request shows only as "can't be
+  // reached" in the chat).
+  page.on("requestfailed", (request) =>
+    console.log(
+      `[widget] ${request.method()} ${request.url()} failed: ${request.failure()?.errorText}`,
+    ),
+  );
+  page.on("response", async (response) => {
+    if (response.status() >= 400)
+      console.log(
+        `[widget] ${response.request().method()} ${response.url()} -> ${response.status()}: ${(await response.text().catch(() => "")).slice(0, 300)}`,
+      );
+  });
+  page.on("console", (message) => {
+    if (message.type() === "error")
+      console.log(`[widget console] ${message.text()}`);
+  });
+  page.on("pageerror", (error) =>
+    console.log(`[widget page] ${error.message}`),
+  );
   const login = await page.request.post(`${HOST_PAGE}/api/auth/login`, {
     data: { email: USER, password: PASSWORD },
   });
@@ -137,6 +157,11 @@ test("check: ask for a person in the widget, the agent picks and replies, return
   const person = await personWithWidget(browser);
   const agent = await agentConsole(browser);
 
+  // The agent is Available (task 10.4: with nobody available, the person could only
+  // leave a message).
+  await agent.getByRole("switch").click();
+  await expect(agent.getByText("Available", { exact: true })).toBeVisible();
+
   // The person asks something, then asks for a person.
   await ask(person, "When are you open?");
   await expect(person.getByText(MODEL_ANSWER)).toBeVisible({
@@ -144,12 +169,12 @@ test("check: ask for a person in the widget, the agent picks and replies, return
   });
   await person.getByRole("button", { name: "Talk to a person" }).click();
   await expect(
-    person.getByText("A person will join this conversation soon."),
+    person.getByText("Connecting you with a person.", { exact: false }),
   ).toBeVisible();
+  // The person can still change their mind (task 10.4).
+  await expect(person.getByRole("button", { name: "Cancel" })).toBeVisible();
 
   // The agent sees it in the queue (live), picks it and replies.
-  await agent.getByRole("switch").click();
-  await expect(agent.getByText("Available", { exact: true })).toBeVisible();
   const waiting = agent.getByRole("list", { name: "Waiting conversations" });
   await waiting.getByRole("button", { name: new RegExp(USER) }).click();
   const transcript = agent.getByRole("list", { name: "Transcript" });
@@ -191,6 +216,49 @@ test("check: ask for a person in the widget, the agent picks and replies, return
   await agent.context().close();
 });
 
+test("outside business hours the person is told nobody is available (task 10.4)", async ({
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  const before = await adminCall<{ settings: Record<string, unknown> }>(
+    "get",
+    "/api/admin/handover",
+  );
+  const response = await admin.put("/api/admin/handover", {
+    data: { ...before.settings, hours: { timezone: "UTC", days: {} } },
+    headers: { "X-CSRF-Token": csrf },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  try {
+    const person = await personWithWidget(browser);
+    await ask(person, "When are you open?");
+    await expect(person.getByText(MODEL_ANSWER).last()).toBeVisible({
+      timeout: 30_000,
+    });
+    await person.getByRole("button", { name: "Talk to a person" }).click();
+    // No support email is set up here, so there is no form: only the plain message.
+    await expect(
+      person.getByText(
+        "No one from support is available right now: it’s outside support hours.",
+      ),
+    ).toBeVisible();
+    await expect(
+      person.getByRole("button", { name: "Talk to a person" }),
+    ).toBeVisible();
+    expect(
+      // Only the widget: the example host page around it isn't Lumen's.
+      (await new AxeBuilder({ page: person }).include("lumen-chat").analyze())
+        .violations,
+    ).toEqual([]);
+    await person.context().close();
+  } finally {
+    await admin.put("/api/admin/handover", {
+      data: before.settings,
+      headers: { "X-CSRF-Token": csrf },
+    });
+  }
+});
+
 test("someone who isn't an agent is told the console isn't for them", async ({
   page,
 }) => {
@@ -203,4 +271,61 @@ test("someone who isn't an agent is told the console isn't for them", async ({
   await expect(
     page.getByText("The agent console is for support agents"),
   ).toBeVisible();
+});
+
+test("the portal's Handover page saves business hours and the support email and lists the agents (task 10.4)", async ({
+  browser,
+}) => {
+  const before = await adminCall<{ settings: Record<string, unknown> }>(
+    "get",
+    "/api/admin/handover",
+  );
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await page.goto(`${APP}/login`);
+    await page.getByLabel("Email").fill(ADMIN);
+    await page.getByLabel("Password").fill(PASSWORD);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page
+      .getByRole("navigation", { name: "Portal" })
+      .getByRole("link", { name: "Handover" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Handover", level: 1 }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("list", { name: "Agents" }).getByText(AGENT_NAME),
+    ).toBeVisible();
+
+    await page.getByLabel("Always open").click();
+    await page.getByLabel("Time zone").fill("Asia/Kolkata");
+    await page.getByLabel("Saturday", { exact: true }).click();
+    await page.getByLabel("Support email").fill("help@example.com");
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.getByRole("button", { name: "Save handover settings" }).click();
+    await expect(page.getByText("Handover settings saved.")).toBeVisible();
+
+    const saved = await adminCall<{
+      settings: { hours: unknown; support_email: string };
+    }>("get", "/api/admin/handover");
+    expect(saved.settings.support_email).toBe("help@example.com");
+    expect(saved.settings.hours).toEqual({
+      timezone: "Asia/Kolkata",
+      days: {
+        mon: "09:00-17:00",
+        tue: "09:00-17:00",
+        wed: "09:00-17:00",
+        thu: "09:00-17:00",
+        fri: "09:00-17:00",
+        sat: "09:00-17:00",
+      },
+    });
+  } finally {
+    await admin.put("/api/admin/handover", {
+      data: before.settings,
+      headers: { "X-CSRF-Token": csrf },
+    });
+    await context.close();
+  }
 });

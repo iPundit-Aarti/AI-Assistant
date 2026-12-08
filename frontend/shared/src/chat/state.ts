@@ -6,6 +6,8 @@
 import type { Schema } from "../api";
 import type { SseEvent } from "./sse";
 
+type HandoverInfo = Schema<"HandoverInfo">;
+
 /** A cited source, as the `citations` event and saved answers carry it. */
 export interface Citation {
   n: number;
@@ -58,10 +60,21 @@ export interface Handover {
   agentName: string | null;
 }
 
+/** Task 10.4: what the chat shows around talking to a person. */
+export interface Desk {
+  /** Waiting information and whether the "leave a message" form can send (from the API). */
+  info: HandoverInfo | null;
+  /** Asking found nobody who can join now: `outside_hours` or `no_agent`. */
+  nobody: string | null;
+  /** A message for support was sent; answers go to this address. */
+  sentTo: string | null;
+}
+
 export interface ChatState {
   messages: ChatMessage[];
   running: boolean;
   handover: Handover;
+  desk: Desk;
 }
 
 export type ChatAction =
@@ -76,13 +89,22 @@ export type ChatAction =
   | { type: "failed"; error: string }
   | { type: "feedback"; messageId: string; value: number }
   | { type: "handover"; state: string; agentName?: string | null }
+  | {
+      type: "desk";
+      state?: string;
+      info?: HandoverInfo | null;
+      nobody?: string | null;
+      sentTo?: string | null;
+    }
   | { type: "incoming"; message: ChatMessage };
 
 export const BOT: Handover = { state: "bot", agentName: null };
+export const NO_DESK: Desk = { info: null, nobody: null, sentTo: null };
 export const emptyChat: ChatState = {
   messages: [],
   running: false,
   handover: BOT,
+  desk: NO_DESK,
 };
 
 function message(
@@ -323,7 +345,29 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
               ? (action.agentName ?? state.handover.agentName)
               : null,
         },
+        // A new state: "nobody available" and "message sent" no longer apply.
+        desk:
+          action.state === state.handover.state
+            ? state.desk
+            : { ...state.desk, nobody: null, sentTo: null },
       };
+    case "desk": {
+      const changed =
+        action.state !== undefined && action.state !== state.handover.state;
+      return {
+        ...state,
+        handover: changed
+          ? { state: action.state ?? state.handover.state, agentName: null }
+          : state.handover,
+        desk: {
+          info: action.info === undefined ? state.desk.info : action.info,
+          nobody:
+            action.nobody === undefined ? state.desk.nobody : action.nobody,
+          sentTo:
+            action.sentTo === undefined ? state.desk.sentTo : action.sentTo,
+        },
+      };
+    }
     case "incoming": {
       // Only an agent's replies: the person's own messages and the assistant's answers
       // come through the answer stream.

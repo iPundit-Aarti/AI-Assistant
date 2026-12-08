@@ -14,12 +14,15 @@ import { useState } from "react";
 export function ConfirmDelete({
   title,
   description,
+  label = "Delete",
   disabledReason,
   pending,
   onConfirm,
 }: {
   title: string;
   description: string;
+  /** The buttons' word (task 10.4: "Remove" for agents). */
+  label?: string;
   disabledReason?: string;
   pending: boolean;
   onConfirm: (close: () => void) => void;
@@ -34,7 +37,7 @@ export function ConfirmDelete({
         title={disabledReason}
         onClick={() => setOpen(true)}
       >
-        Delete
+        {label}
       </Button>
       <DialogContent>
         <DialogHeader>
@@ -50,7 +53,7 @@ export function ConfirmDelete({
             loading={pending}
             onClick={() => onConfirm(() => setOpen(false))}
           >
-            Delete
+            {label}
           </Button>
         </DialogFooter>
       </DialogContent>

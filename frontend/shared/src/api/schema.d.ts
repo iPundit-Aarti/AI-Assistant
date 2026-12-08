@@ -353,7 +353,8 @@ export interface paths {
      * Ask For Person
      * @description Ask for a person (the "Talk to a person" button or an accepted offer):
      *     `bot → waiting_for_agent`. 409 when handover is off here or the conversation isn't
-     *     with the assistant.
+     *     with the assistant. When nobody can join now (task 10.4), the state stays `bot` and
+     *     `nobody_available` says why.
      */
     post: operations["ask_for_person_api_conversations__conversation_id__handover_post"];
     delete?: never;
@@ -376,6 +377,29 @@ export interface paths {
      * @description Stop waiting for a person: `waiting_for_agent → bot`. 409 when not waiting.
      */
     post: operations["cancel_person_api_conversations__conversation_id__handover_cancel_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/handover/message": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Leave A Message
+     * @description The "leave a message" form (task 10.4, §15.3): email the message to the support
+     *     address, `Reply-To` the given email. A person who was waiting goes back to the
+     *     assistant. 409 when the form isn't set up or a person is already answering, 429 after
+     *     too many messages, 502 when the email server refuses (nothing changes then).
+     */
+    post: operations["leave_a_message_api_conversations__conversation_id__handover_message_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1962,6 +1986,75 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/handover": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Handover
+     * @description The handover settings in effect, and whether email, hours and agents are ready.
+     */
+    get: operations["get_handover_api_admin_handover_get"];
+    /**
+     * Update Handover
+     * @description Save the handover settings (all of them).
+     */
+    put: operations["update_handover_api_admin_handover_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/handover/agents": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Agents
+     * @description The people who answer in the agent console, by name.
+     */
+    get: operations["list_agents_api_admin_handover_agents_get"];
+    put?: never;
+    /**
+     * Add Agent
+     * @description Make an existing, active person an agent (they start as Away).
+     */
+    post: operations["add_agent_api_admin_handover_agents_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/handover/agents/{user_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Remove Agent
+     * @description Stop someone being an agent. Conversations they are answering stay with them
+     *     until they return or close them.
+     */
+    delete: operations["remove_agent_api_admin_handover_agents__user_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2096,6 +2189,11 @@ export interface components {
       /** Sources */
       sources: components["schemas"]["AgentSourceOut"][];
     };
+    /** AgentIn */
+    AgentIn: {
+      /** Email */
+      email: string;
+    };
     /** AgentMessageOut */
     AgentMessageOut: {
       /**
@@ -2132,6 +2230,20 @@ export interface components {
     AgentNotesOut: {
       /** Notes */
       notes: string;
+    };
+    /** AgentOut */
+    AgentOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Email */
+      email: string;
+      /** Display Name */
+      display_name: string | null;
+      /** Agent Status */
+      agent_status: string;
     };
     /** AgentQueueOut */
     AgentQueueOut: {
@@ -2350,6 +2462,23 @@ export interface components {
       /** Reason */
       reason: string;
     };
+    /**
+     * BusinessHours
+     * @description When people from support work (task 10.4, DESIGN §15.3 `handover.hours`): one
+     *     "HH:MM-HH:MM" range per open day, in `timezone`. A day that isn't listed is closed;
+     *     the end time is excluded and must come after the start (no ranges past midnight).
+     */
+    BusinessHours: {
+      /**
+       * Timezone
+       * @default UTC
+       */
+      timezone: string;
+      /** Days */
+      days?: {
+        [key: string]: string;
+      };
+    };
     /** ChatFileOut */
     ChatFileOut: {
       /**
@@ -2475,6 +2604,7 @@ export interface components {
       messages: components["schemas"]["MessageOut"][];
       /** Agent Name */
       agent_name?: string | null;
+      handover?: components["schemas"]["HandoverInfo"] | null;
     };
     /** ConversationOut */
     ConversationOut: {
@@ -2968,12 +3098,83 @@ export interface components {
       detail?: components["schemas"]["ValidationError"][];
     };
     /**
+     * HandoverInfo
+     * @description What the chat shows about talking to a person (task 10.4, DESIGN §17.2).
+     */
+    HandoverInfo: {
+      /** Waiting Since */
+      waiting_since: string | null;
+      /** Usual Wait Minutes */
+      usual_wait_minutes: number | null;
+      /** Wait Alert Seconds */
+      wait_alert_seconds: number;
+      /** Can Leave Message */
+      can_leave_message: boolean;
+      /** Contact Email */
+      contact_email: string | null;
+    };
+    /**
      * HandoverOut
-     * @description The conversation's state after asking for or cancelling a person.
+     * @description The conversation's state after asking for or cancelling a person, or leaving a
+     *     message. `nobody_available`: asking found nobody who can join now (outside business
+     *     hours, or no agent Available, task 10.4); the person stays with the assistant and the
+     *     chat offers the "leave a message" form (when `info.can_leave_message`).
      */
     HandoverOut: {
       /** State */
       state: string;
+      /** Nobody Available */
+      nobody_available?: ("outside_hours" | "no_agent") | null;
+      info: components["schemas"]["HandoverInfo"];
+    };
+    /** HandoverPage */
+    HandoverPage: {
+      settings: components["schemas"]["HandoverSettings"];
+      /** Email Ready */
+      email_ready: boolean;
+      /** Open Now */
+      open_now: boolean;
+      /** Agents Available */
+      agents_available: boolean;
+    };
+    /** HandoverSettings */
+    HandoverSettings: {
+      /**
+       * Enabled
+       * @default true
+       */
+      enabled: boolean;
+      /**
+       * Time Limit Minutes
+       * @default 10
+       */
+      time_limit_minutes: number;
+      /**
+       * Low Confidence Count
+       * @default 2
+       */
+      low_confidence_count: number;
+      /**
+       * Thumbs Down Count
+       * @default 2
+       */
+      thumbs_down_count: number;
+      /**
+       * Auto
+       * @default false
+       */
+      auto: boolean;
+      /**
+       * Wait Alert Seconds
+       * @default 120
+       */
+      wait_alert_seconds: number;
+      hours?: components["schemas"]["BusinessHours"] | null;
+      /**
+       * Support Email
+       * @default
+       */
+      support_email: string;
     };
     /** HealthResponse */
     HealthResponse: {
@@ -3108,6 +3309,17 @@ export interface components {
       created_at: string;
       /** Finished At */
       finished_at: string | null;
+    };
+    /**
+     * LeaveMessageIn
+     * @description The "leave a message" form (task 10.4): where support should answer, and the
+     *     message.
+     */
+    LeaveMessageIn: {
+      /** Email */
+      email: string;
+      /** Message */
+      message: string;
     };
     /** LoginRequest */
     LoginRequest: {
@@ -4879,6 +5091,41 @@ export interface operations {
       cookie?: never;
     };
     requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HandoverOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  leave_a_message_api_conversations__conversation_id__handover_message_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LeaveMessageIn"];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {
@@ -7852,6 +8099,141 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["NewSecret"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_handover_api_admin_handover_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HandoverPage"];
+        };
+      };
+    };
+  };
+  update_handover_api_admin_handover_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HandoverSettings"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HandoverPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_agents_api_admin_handover_agents_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentOut"][];
+        };
+      };
+    };
+  };
+  add_agent_api_admin_handover_agents_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AgentIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_agent_api_admin_handover_agents__user_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {

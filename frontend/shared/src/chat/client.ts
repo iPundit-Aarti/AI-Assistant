@@ -12,6 +12,8 @@ export type ConversationDetail = Schema<"ConversationDetail">;
 export type CitationPreview = Schema<"CitationOut">;
 export type ChatFile = Schema<"ChatFileOut">;
 export type Assistant = Schema<"AssistantOut">;
+export type HandoverInfo = Schema<"HandoverInfo">;
+export type HandoverAnswer = Schema<"HandoverOut">;
 
 const UNREACHABLE =
   "Lumen can't be reached. Check your connection, then try again.";
@@ -52,14 +54,37 @@ export function deleteConversation(id: string): Promise<unknown> {
   );
 }
 
-/** Ask for a person (task 10.2): the conversation's state afterwards. */
-export async function askForPerson(id: string): Promise<string> {
-  const answer = await call(
+/** Ask for a person (task 10.2). Task 10.4: `nobody_available` when nobody can join now
+ *  (the state stays `bot`), with the waiting information and the form's set-up. */
+export function askForPerson(id: string): Promise<HandoverAnswer> {
+  return call(
     api.POST("/api/conversations/{conversation_id}/handover", {
       params: { path: { conversation_id: id } },
     }),
   );
-  return answer.state;
+}
+
+/** Stop waiting for a person (task 10.4). */
+export function cancelPerson(id: string): Promise<HandoverAnswer> {
+  return call(
+    api.POST("/api/conversations/{conversation_id}/handover/cancel", {
+      params: { path: { conversation_id: id } },
+    }),
+  );
+}
+
+/** The "leave a message" form (task 10.4): support answers by email. */
+export function leaveMessage(
+  id: string,
+  email: string,
+  message: string,
+): Promise<HandoverAnswer> {
+  return call(
+    api.POST("/api/conversations/{conversation_id}/handover/message", {
+      params: { path: { conversation_id: id } },
+      body: { email, message },
+    }),
+  );
 }
 
 export function stopAnswer(id: string): Promise<unknown> {

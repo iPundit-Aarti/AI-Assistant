@@ -27,9 +27,15 @@ NOT_FOUND = "Sorry, I couldn't find that in the documents."  # no sources: low c
 
 @pytest.fixture
 def user(env: dict[str, Any]) -> TestClient:
-    """A signed-in person; no documents, so every answer has low confidence."""
+    """A signed-in person; no documents, so every answer has low confidence. An agent is
+    Available (task 10.4: with nobody available, a person can only leave a message)."""
     forget()
     add_model(env["dsn"], reply=NOT_FOUND)
+    query(
+        env["dsn"],
+        "UPDATE users SET is_agent = true, agent_status = 'available' WHERE email = $1",
+        "admin@example.com",
+    )
     return sign_in(env["client"], "user@example.com")
 
 
@@ -65,7 +71,7 @@ def test_asking_for_a_person_and_cancelling(user: TestClient, env: dict[str, Any
     conversation_id = new_conversation(user)
     response = user.post(f"/api/conversations/{conversation_id}/handover")
     assert response.status_code == 200, response.text
-    assert response.json() == {"state": "waiting_for_agent"}
+    assert response.json()["state"] == "waiting_for_agent"
     assert state_of(env, conversation_id) == "waiting_for_agent"
 
     # Asking again while waiting is an invalid transition.
@@ -75,7 +81,7 @@ def test_asking_for_a_person_and_cancelling(user: TestClient, env: dict[str, Any
 
     cancelled = user.post(f"/api/conversations/{conversation_id}/handover/cancel")
     assert cancelled.status_code == 200, cancelled.text
-    assert cancelled.json() == {"state": "bot"}
+    assert cancelled.json()["state"] == "bot"
     assert user.post(f"/api/conversations/{conversation_id}/handover/cancel").status_code == 409
 
     assert handover_events(env, conversation_id) == [
@@ -209,6 +215,12 @@ def test_the_request_human_tool_asks_for_a_person(env: dict[str, Any]) -> None:
         env["dsn"],
         "UPDATE model_profiles SET capabilities = $1",
         json.dumps({"chat": True, "tools": True, "context_window": 32768}),
+    )
+    # Task 10.4: a person can only be asked for while an agent is Available.
+    query(
+        env["dsn"],
+        "UPDATE users SET is_agent = true, agent_status = 'available' WHERE email = $1",
+        "admin@example.com",
     )
     client = sign_in(env["client"], "user@example.com")
     conversation_id = new_conversation(client)

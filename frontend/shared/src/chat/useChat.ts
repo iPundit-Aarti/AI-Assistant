@@ -6,15 +6,23 @@
  * Talking to a person (task 10.3): `requestHuman` asks for one. While a person is asked
  * for or answering, the chat follows the conversation's live updates: the agent's
  * replies (with their name) and state changes, until it is back with the assistant.
+ *
+ * Task 10.4: asking may find nobody who can join (outside business hours, no agent
+ * Available); `state.desk` then says why, and `leaveMessage` sends the "leave a message"
+ * form to support. `cancelHuman` stops waiting.
  */
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 import { ApiError, type LiveEvent, openLive } from "../api";
 import {
+  type HandoverAnswer,
+  type HandoverInfo,
   type PageContext,
   askForPerson,
+  cancelPerson,
   createConversation,
   getConversation,
+  leaveMessage as sendLeftMessage,
   sendFeedback,
   stopAnswer,
   streamAnswer,
@@ -26,6 +34,7 @@ import {
   type ChatState,
   type Handover,
   type MessageFile,
+  NO_DESK,
   chatReducer,
   fromLive,
   fromSaved,
@@ -52,6 +61,8 @@ export interface ChatOptions {
   getContext?: () => PageContext | null;
   /** Who handles a saved conversation (its state and agent's name, task 10.3). */
   handover?: Handover;
+  /** A saved conversation's waiting information (task 10.4). */
+  handoverInfo?: HandoverInfo | null;
 }
 
 export interface ChatController {
@@ -65,6 +76,10 @@ export interface ChatController {
   feedback: (messageId: string, value: 1 | -1, note?: string) => Promise<void>;
   /** Ask for a person (task 10.3). */
   requestHuman: () => Promise<void>;
+  /** Stop waiting for a person (task 10.4). */
+  cancelHuman: () => Promise<void>;
+  /** Send the "leave a message" form to support (task 10.4); throws if it wasn't sent. */
+  leaveMessage: (email: string, message: string) => Promise<void>;
 }
 
 function errorText(error: unknown): string {
@@ -73,11 +88,23 @@ function errorText(error: unknown): string {
     : "Something went wrong. Please try again.";
 }
 
+/** The reducer action for an answer about talking to a person. */
+function deskAction(answer: HandoverAnswer, sentTo: string | null) {
+  return {
+    type: "desk" as const,
+    state: answer.state,
+    info: answer.info,
+    nobody: answer.nobody_available ?? null,
+    sentTo,
+  };
+}
+
 export function useChat(options: ChatOptions): ChatController {
   const [state, dispatch] = useReducer(chatReducer, {
     messages: options.messages,
     running: false,
     handover: options.handover ?? BOT,
+    desk: { ...NO_DESK, info: options.handoverInfo ?? null },
   });
   const [conversationId, setConversationId] = useState(options.conversationId);
   const idRef = useRef(options.conversationId);
@@ -164,9 +191,25 @@ export function useChat(options: ChatOptions): ChatController {
     } catch {
       return; // the error was shown as a toast
     }
-    const changed = await askForPerson(id).catch(() => null);
-    if (changed) dispatch({ type: "handover", state: changed });
+    const answer = await askForPerson(id).catch(() => null);
+    if (answer) dispatch(deskAction(answer, null));
   }, [ensureConversation]);
+
+  const cancelHuman = useCallback(async () => {
+    const id = idRef.current;
+    if (!id) return;
+    const answer = await cancelPerson(id).catch(() => null);
+    if (answer) dispatch(deskAction(answer, null));
+  }, []);
+
+  const leaveMessage = useCallback(
+    async (email: string, message: string) => {
+      const id = await ensureConversation();
+      const answer = await sendLeftMessage(id, email, message);
+      dispatch(deskAction(answer, email));
+    },
+    [ensureConversation],
+  );
 
   // Follow live updates while a person is asked for or answering.
   const following =
@@ -199,6 +242,8 @@ export function useChat(options: ChatOptions): ChatController {
             state: detail.state,
             agentName: detail.agent_name ?? null,
           });
+          if (detail.handover)
+            dispatch({ type: "desk", info: detail.handover });
         })
         .catch(() => undefined);
     };
@@ -211,6 +256,8 @@ export function useChat(options: ChatOptions): ChatController {
     conversationId,
     state,
     requestHuman,
+    cancelHuman,
+    leaveMessage,
     ensureConversation,
     send,
     regenerate,

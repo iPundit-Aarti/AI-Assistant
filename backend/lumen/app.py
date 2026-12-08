@@ -20,6 +20,7 @@ from lumen.api import (
     admin_datasets,
     admin_documents,
     admin_general,
+    admin_handover,
     admin_jobs,
     admin_models,
     admin_people,
@@ -124,6 +125,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         admin_general,
         admin_audit,
         admin_widgets,
+        admin_handover,
     ):
         app.include_router(router.router)
 

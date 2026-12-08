@@ -32,7 +32,8 @@ import {
 } from "../ui";
 import { type Assistant, uploadChatFile } from "./client";
 import { GrowingTextarea } from "./grow";
-import { HandoverBar, MessageView, fileSize } from "./messages";
+import { HandoverBar } from "./handover";
+import { MessageView, fileSize } from "./messages";
 import type { ChatMessage, Citation, MessageFile } from "./state";
 import type { ChatController } from "./useChat";
 
@@ -304,7 +305,16 @@ export function ChatThread({
   container,
   className,
 }: ChatThreadProps) {
-  const { state, send, stop, regenerate, feedback, ensureConversation } = chat;
+  const {
+    state,
+    send,
+    stop,
+    regenerate,
+    feedback,
+    ensureConversation,
+    cancelHuman,
+    leaveMessage,
+  } = chat;
   const attachments = useMemo(
     () => attachmentAdapter(ensureConversation),
     [ensureConversation],
@@ -375,7 +385,10 @@ export function ChatThread({
               <HandoverBar
                 state={state.handover.state}
                 agentName={state.handover.agentName}
+                desk={state.desk}
                 onRequestHuman={onRequestHuman}
+                onCancel={() => void cancelHuman()}
+                onLeaveMessage={leaveMessage}
               />
             </div>
           )}

@@ -5,6 +5,8 @@ export {
   type CitationPreview,
   type Conversation,
   type ConversationDetail,
+  type HandoverAnswer,
+  type HandoverInfo,
   type PageContext,
   createConversation,
   deleteConversation,
@@ -16,10 +18,15 @@ export {
 } from "./client";
 export { citationNumber, markCitations } from "./cite";
 export {
+  HandoverBar,
+  LeaveMessageForm,
+  nobodyText,
+  waitText,
+} from "./handover";
+export {
   AnswerText,
   ConfirmToolCard,
   FeedbackDialog,
-  HandoverBar,
   LowConfidenceHint,
   MessageView,
   OfferHumanCard,
@@ -36,6 +43,7 @@ export {
   type ChatMessage,
   type ChatState,
   type Citation,
+  type Desk,
   type Handover,
   type MessageFile,
   chatReducer,

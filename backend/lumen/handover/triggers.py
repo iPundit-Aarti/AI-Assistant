@@ -19,6 +19,11 @@ button). With `handover.auto` on it asks for one straight away instead
 (`bot → waiting_for_agent`). A person asking explicitly (the button, the API, the
 `request_human` tool) always asks straight away.
 
+Task 10.4: a person can only be asked for when someone can join (`desk.nobody_available`:
+inside business hours and an agent is Available). Otherwise asking raises
+`NobodyAvailable` (the chat offers the "leave a message" form instead), and an automatic
+rule only offers a person.
+
 `decide` is pure (the clock is a parameter, so tests use a fake one); the other functions
 read the facts from the database and act on the result.
 """
@@ -31,9 +36,11 @@ from datetime import UTC, datetime, timedelta
 
 import asyncpg
 
+from lumen import audit
 from lumen.chat.answer import LOW_CONFIDENCE as LOW_SCORE
 from lumen.chat.widget_settings import load_widget_chat
 from lumen.config import HandoverSettings
+from lumen.handover.desk import nobody_available
 from lumen.handover.states import (
     BOT,
     LOW_CONFIDENCE,
@@ -44,8 +51,10 @@ from lumen.handover.states import (
     WAITING,
     HandoverConversationNotFound,
     HandoverUnavailable,
+    NobodyAvailable,
     StateChange,
     change_state,
+    check_transition,
     record_offer,
 )
 
@@ -168,8 +177,9 @@ async def act(
     conversation_id: uuid.UUID,
     reason: str,
 ) -> Outcome:
-    """Offer a person for `reason`, or with `handover.auto` ask for one straight away."""
-    if settings.auto:
+    """Offer a person for `reason`, or with `handover.auto` ask for one straight away (only
+    when someone can join; otherwise it is offered, and accepting shows the form)."""
+    if settings.auto and await nobody_available(conn, settings, datetime.now(UTC)) is None:
         await change_state(conn, conversation_id, WAITING, event="requested", reason=reason)
         return Outcome(reason, started=True)
     await record_offer(conn, conversation_id, reason)
@@ -212,12 +222,29 @@ async def request(
     settings: HandoverSettings,
     conversation_id: uuid.UUID,
     user_id: uuid.UUID,
+    *,
+    now: datetime | None = None,
 ) -> StateChange:
     """The person asks for a person (the button, an accepted offer, `request_human`):
     `bot → waiting_for_agent`. HandoverUnavailable when handover is off here;
-    InvalidTransition when the conversation isn't with the assistant."""
+    InvalidTransition when the conversation isn't with the assistant; NobodyAvailable
+    (recorded in the audit log) outside business hours or with no agent Available."""
     if not await available(conn, settings, conversation_id):
         raise HandoverUnavailable("Talking to a person isn't available here.")
+    state = await conn.fetchval("SELECT state FROM conversations WHERE id = $1", conversation_id)
+    if state is None:
+        raise HandoverConversationNotFound("Conversation not found.")
+    check_transition(state, WAITING, "requested", USER_REQUEST)
+    why = await nobody_available(conn, settings, now or datetime.now(UTC))
+    if why is not None:
+        await audit.write(
+            conn,
+            user_id,
+            "handover.nobody_available",
+            target=f"conversation:{conversation_id}",
+            details={"reason": why},
+        )
+        raise NobodyAvailable(why)
     return await change_state(
         conn, conversation_id, WAITING, event="requested", reason=USER_REQUEST, actor_id=user_id
     )

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from typing import Literal
 
 import asyncpg
 
@@ -65,6 +66,18 @@ class HandoverUnavailable(LumenError):
 
     code = "handover_unavailable"
     status = 409
+
+
+class NobodyAvailable(LumenError):
+    """Nobody can join now (task 10.4, §15.3): outside business hours, or no agent is
+    Available. The person stays with the assistant and may leave a message instead."""
+
+    code = "nobody_available"
+    status = 409
+
+    def __init__(self, reason: Literal["outside_hours", "no_agent"]) -> None:
+        super().__init__("No one from support is available right now.")
+        self.reason = reason
 
 
 class HandoverConversationNotFound(LumenError):

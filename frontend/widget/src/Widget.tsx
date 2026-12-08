@@ -224,7 +224,9 @@ function Header({
   onClose: (() => void) | null;
 }) {
   return (
-    <header
+    // A <div>, not <header>: inside the host's page a <header> is a second "banner"
+    // landmark next to the host's own (axe landmark-no-duplicate-banner).
+    <div
       data-lumen="header"
       className="flex shrink-0 items-center gap-1 border-b border-border bg-surface-raised py-1.5 pr-1.5 pl-4"
     >
@@ -245,7 +247,7 @@ function Header({
           <X aria-hidden="true" />
         </IconButton>
       )}
-    </header>
+    </div>
   );
 }
 

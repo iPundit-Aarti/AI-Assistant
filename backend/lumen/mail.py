@@ -1,6 +1,6 @@
 """Outgoing email (DESIGN §15.2, §17.3 Settings): the SMTP settings edited in the portal
-(task 6.2) and `send_mail`, used by the portal's test button and later by the
-out-of-hours form (task 10.4).
+(task 6.2) and `send_mail`, used by the portal's test button and by the "leave a
+message" form for support (task 10.4).
 
 The settings live in the `settings` table under `portal.email`; the password is encrypted
 with the `secrets` data key (§19.3) and never returned or logged.
@@ -47,6 +47,12 @@ def _json(value: Any) -> dict[str, Any]:
 
 async def _stored(conn: asyncpg.Connection) -> dict[str, Any]:
     return _json(await conn.fetchval("SELECT value FROM settings WHERE key = $1", EMAIL_KEY))
+
+
+async def smtp_ready(conn: asyncpg.Connection) -> bool:
+    """True if email is turned on with a server and a sender (no password needed)."""
+    stored = await _stored(conn)
+    return bool(stored.get("enabled") and stored.get("host") and stored.get("from_address"))
 
 
 async def load_smtp(conn: asyncpg.Connection, box: Box) -> SmtpConfig:
@@ -128,13 +134,18 @@ def _send(config: SmtpConfig, message: EmailMessage) -> None:
         smtp.send_message(message)
 
 
-async def send_mail(config: SmtpConfig, to: str, subject: str, body: str) -> None:
-    """Send a plain-text email; MailError if email isn't set up or the server refuses."""
+async def send_mail(
+    config: SmtpConfig, to: str, subject: str, body: str, *, reply_to: str | None = None
+) -> None:
+    """Send a plain-text email; MailError if email isn't set up or the server refuses.
+    `reply_to`: where answers go (the person who left a message for support)."""
     if not config.enabled or not config.host or not config.from_address:
         raise MailError("Email isn't set up. Turn it on and enter the server and sender.")
     message = EmailMessage()
     message["From"] = config.from_address
     message["To"] = to
+    if reply_to:
+        message["Reply-To"] = reply_to
     message["Subject"] = subject
     message.set_content(body)
     try:

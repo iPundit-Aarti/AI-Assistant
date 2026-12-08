@@ -17,6 +17,9 @@ PORTAL_CREDENTIALS_KEY = "portal.provider_credentials"
 # Retention periods (DESIGN §19.4, §22), edited on the portal's Settings page (task 6.2). Kept
 # apart from `portal.search_ingest`, which the re-embedding job rewrites.
 PORTAL_RETENTION_KEY = "portal.retention"
+# Handover settings (DESIGN §15, §17.3 Handover), edited on the portal's Handover page
+# (task 10.4): switch, triggers, business hours, wait alert and support email.
+PORTAL_HANDOVER_KEY = "portal.handover"
 
 
 def _json_value(value: Any) -> dict[str, Any]:
@@ -37,12 +40,19 @@ async def read_retention(conn: asyncpg.Connection) -> dict[str, Any]:
     return _json_value(value)
 
 
+async def read_handover(conn: asyncpg.Connection) -> dict[str, Any]:
+    """The handover settings saved in the portal (only the ones changed there)."""
+    value = await conn.fetchval("SELECT value FROM settings WHERE key = $1", PORTAL_HANDOVER_KEY)
+    return _json_value(value)
+
+
 async def load_runtime_settings(conn: asyncpg.Connection, base: Settings) -> Settings:
     """Apply portal settings beneath environment variables and decrypt hosted credentials."""
     saved = await read_portal_settings(conn)
     saved["retention"] = await read_retention(conn)
+    saved["handover"] = await read_handover(conn)
     data = base.model_dump(mode="python")
-    for section in ("search", "ingest", "retention"):
+    for section in ("search", "ingest", "retention", "handover"):
         values = saved.get(section, {})
         if not isinstance(values, dict):
             raise ValueError(f"saved portal {section} settings are invalid")
