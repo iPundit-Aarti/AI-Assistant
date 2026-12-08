@@ -18,7 +18,10 @@ const INFO = {
   contact_email: "priya@example.com" as string | null,
 };
 
-function desk(changes: Partial<Desk> = {}, info: Partial<typeof INFO> = {}): Desk {
+function desk(
+  changes: Partial<Desk> = {},
+  info: Partial<typeof INFO> = {},
+): Desk {
   return { info: { ...INFO, ...info }, nobody: null, sentTo: null, ...changes };
 }
 
@@ -66,7 +69,10 @@ describe("check: outside business hours the person gets the form", () => {
     expect(email).toHaveValue("priya@example.com");
     const send = screen.getByRole("button", { name: "Send message" });
     expect(send).toBeDisabled(); // no message yet
-    await user.type(screen.getByLabelText("Your message"), "My laptop won't start.");
+    await user.type(
+      screen.getByLabelText("Your message"),
+      "My laptop won't start.",
+    );
     await user.click(send);
     expect(onLeaveMessage).toHaveBeenCalledWith(
       "priya@example.com",
@@ -147,7 +153,9 @@ describe("waiting for a person", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Connecting you with a person. Usual wait about 2 minutes.",
     );
-    expect(screen.queryByRole("button", { name: "Leave a message" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Leave a message" }),
+    ).toBeNull();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onCancel).toHaveBeenCalled();
   });
@@ -172,7 +180,9 @@ describe("waiting for a person", () => {
     expect(screen.getByRole("status")).toHaveTextContent("still busy");
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     await user.click(screen.getByRole("button", { name: "Leave a message" }));
-    expect(screen.getByLabelText("Your email")).toHaveValue("priya@example.com");
+    expect(screen.getByLabelText("Your email")).toHaveValue(
+      "priya@example.com",
+    );
   });
 
   it("names the person who is answering", () => {
