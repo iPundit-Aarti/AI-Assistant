@@ -13,6 +13,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  apiUrl,
   buttonVariants,
 } from "@lumen/shared";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -44,7 +45,7 @@ function exportUrl(filters: AuditFilters): string {
       params.set(key, String(value));
   }
   const query = params.toString();
-  return `/api/admin/audit/export${query ? `?${query}` : ""}`;
+  return apiUrl(`/api/admin/audit/export${query ? `?${query}` : ""}`);
 }
 
 export function AuditPage() {

@@ -8,6 +8,7 @@ import {
   FileDrop,
   Progress,
   StatusChip,
+  apiUrl,
   getCsrfToken,
 } from "@lumen/shared";
 import { useQueryClient } from "@tanstack/react-query";
@@ -43,7 +44,7 @@ function send(
     const form = new FormData();
     form.append("files", entry.file, entry.path);
     const request = new XMLHttpRequest();
-    request.open("POST", `/api/admin/sources/${sourceId}/upload`);
+    request.open("POST", apiUrl(`/api/admin/sources/${sourceId}/upload`));
     request.setRequestHeader("X-CSRF-Token", getCsrfToken() ?? "");
     request.upload.onprogress = (event) => {
       if (event.lengthComputable)

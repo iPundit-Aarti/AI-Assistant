@@ -133,3 +133,36 @@ def test_frontend_is_served_with_spa_fallback_and_safe_cache_headers(
     assert "script-src 'self'" in csp
     assert "object-src 'none'" in csp
     assert "frame-ancestors 'none'" in csp
+
+
+def test_the_page_gets_the_base_path_of_the_public_url(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Lumen under the company portal's `/chatbot` (pilot, 2026-12-08): every page of the
+    app gets `<base href="/chatbot/">`, so `./assets/...`, the router and the API calls
+    stay under the path. At a site's root it stays `/`."""
+    page = '<!doctype html><html><head><base href="/" /><script src="./assets/a.js"></script>'
+    (tmp_path / "index.html").write_text(page)
+    monkeypatch.setattr(app_module, "WEB_ROOT", tmp_path, raising=False)
+
+    prefixed = Settings.model_validate(
+        {"server": {"public_url": "https://portal.example/chatbot/"}}
+    )
+    with TestClient(create_app(prefixed, start_worker=False)) as client:
+        deep_link = client.get("/portal/sources")
+        index = client.get("/index.html")
+    assert '<base href="/chatbot/" />' in deep_link.text
+    assert '<base href="/" />' not in deep_link.text
+    assert index.text == deep_link.text
+    assert deep_link.headers["cache-control"] == "no-cache"
+    assert "base-uri 'self'" in deep_link.headers["content-security-policy"]
+
+    with TestClient(create_app(Settings(), start_worker=False)) as client:
+        assert '<base href="/" />' in client.get("/chat").text
+
+
+def test_a_page_without_a_base_tag_gets_one() -> None:
+    page = "<!doctype html><html><head><title>Lumen</title></head></html>"
+    assert '<head>\n    <base href="/chatbot/" />' in app_module.page_with_base(page, "/chatbot")
+    # The path is escaped, never trusted as HTML.
+    assert '<base href="/a&quot;b/" />' in app_module.page_with_base(page, '/a"b')

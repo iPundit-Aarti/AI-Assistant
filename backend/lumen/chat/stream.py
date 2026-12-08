@@ -76,9 +76,12 @@ class RunningAnswers:
         stop.set()
         return True
 
-    def finish(self, conversation_id: uuid.UUID) -> None:
-        """The answer has ended (finished, stopped or failed)."""
-        self._stops.pop(conversation_id, None)
+    def finish(self, conversation_id: uuid.UUID, stop: asyncio.Event) -> None:
+        """The answer with this stop signal has ended (finished, stopped or failed). Only
+        that answer is removed: by then the person may already have started the next one
+        in the same conversation (the title is written after the answer has ended)."""
+        if self._stops.get(conversation_id) is stop:
+            del self._stops[conversation_id]
 
 
 def event_for(event: TurnEvent) -> list[str]:

@@ -28,6 +28,7 @@ REQUIREMENTS=""
 DOMAIN=""
 PROFILE=small
 BIND=""
+PATH_PREFIX=""
 TLS_CERT=""
 TLS_KEY=""
 ADMIN_EMAIL=""
@@ -46,6 +47,10 @@ Options:
   --profile NAME        size profile: small (4 vCPU, 16 GB) or standard (8 vCPU, 32 GB);
                         default small
   --bind ADDRESS        listen for HTTPS on this IP address only (default: all addresses)
+  --path-prefix PATH    Lumen is published under this path of another site, e.g. /chatbot
+                        behind the company portal's reverse proxy: Caddy then also accepts
+                        addresses starting with PATH (and removes it); set server.public_url
+                        to the address people open, e.g. https://portal.example.com/chatbot
   --tls-cert FILE       the site's certificate (PEM, full chain) ...
   --tls-key FILE        ... and its private key (PEM); without them Caddy makes its own
                         internal certificate authority ("tls internal")
@@ -88,6 +93,7 @@ parse_options() {
       --domain) needs_value "$1" "${2:-}"; DOMAIN=$2; shift 2 ;;
       --profile) needs_value "$1" "${2:-}"; PROFILE=$2; shift 2 ;;
       --bind) needs_value "$1" "${2:-}"; BIND=$2; shift 2 ;;
+      --path-prefix) needs_value "$1" "${2:-}"; PATH_PREFIX=${2%/}; shift 2 ;;
       --tls-cert) needs_value "$1" "${2:-}"; TLS_CERT=$2; shift 2 ;;
       --tls-key) needs_value "$1" "${2:-}"; TLS_KEY=$2; shift 2 ;;
       --admin-email) needs_value "$1" "${2:-}"; ADMIN_EMAIL=$2; shift 2 ;;
@@ -111,6 +117,9 @@ parse_options() {
   if [[ -n $BIND && ! $BIND =~ ^[0-9A-Fa-f:.]+$ ]]; then
     die_usage "--bind must be an IP address"
   fi
+  if [[ -n $PATH_PREFIX && ! $PATH_PREFIX =~ ^(/[A-Za-z0-9._-]+)+$ ]]; then
+    die_usage "--path-prefix must be a path like /chatbot"
+  fi
   if [[ -n $TLS_CERT && -z $TLS_KEY ]]; then
     die_usage "--tls-cert needs --tls-key"
   fi
@@ -133,6 +142,11 @@ render_caddyfile() {
       *'{{BIND}}'*)
         if [[ -n $BIND ]]; then
           printf '%s\n' "${line/'{{BIND}}'/bind $BIND}"
+        fi
+        ;;
+      *'{{PATH_PREFIX}}'*)
+        if [[ -n $PATH_PREFIX ]]; then
+          printf '%s\n' "${line/'{{PATH_PREFIX}}'/uri strip_prefix $PATH_PREFIX}"
         fi
         ;;
       *)
@@ -288,7 +302,7 @@ init_lumen() {
 server:
   host: 127.0.0.1
   port: 8600
-  public_url: https://$DOMAIN
+  public_url: https://$DOMAIN$PATH_PREFIX
 EOF
   echo "Config: $CONFIG"
 }

@@ -27,6 +27,7 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { Copy } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 
+import { assistantQuery } from "../../chat/queries";
 import { ConfirmDelete } from "../ai-models/ConfirmDelete";
 import {
   type AssistantSettings,
@@ -439,8 +440,11 @@ function EmbedCode({ widget }: { widget: Widget }) {
   const [tokenUrl, setTokenUrl] = useState(
     widget.allow_anonymous ? "" : "/api/lumen-token",
   );
+  // Lumen's public address (`server.public_url`), which may differ from the address
+  // this admin uses (a portal's `https://portal.example.com/chatbot`).
+  const assistant = useQuery(assistantQuery);
   const code = embedCode({
-    lumenUrl: window.location.origin,
+    lumenUrl: assistant.data?.public_url ?? window.location.origin,
     widgetId: widget.id,
     tokenUrl,
     mode,

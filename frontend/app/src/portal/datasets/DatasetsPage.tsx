@@ -20,6 +20,7 @@ import {
   TableRow,
   Textarea,
   api,
+  apiUrl,
   call,
   getCsrfToken,
 } from "@lumen/shared";
@@ -404,11 +405,14 @@ async function importFile(
 ): Promise<DatasetImport> {
   const form = new FormData();
   form.append("file", file, file.name);
-  const response = await fetch(`/api/admin/datasets/${datasetId}/import`, {
-    method: "POST",
-    body: form,
-    headers: { "X-CSRF-Token": getCsrfToken() ?? "" },
-  });
+  const response = await fetch(
+    apiUrl(`/api/admin/datasets/${datasetId}/import`),
+    {
+      method: "POST",
+      body: form,
+      headers: { "X-CSRF-Token": getCsrfToken() ?? "" },
+    },
+  );
   const body = (await response.json()) as Record<string, unknown>;
   if (!response.ok) {
     throw new ApiError(

@@ -144,6 +144,32 @@ describe("the widget's use of the client (task 7.2)", () => {
     expect(apiUrl("/api/me")).toBe("https://lumen.example.com/api/me");
   });
 
+  it("keeps a path in Lumen's address (behind a portal's /chatbot)", async () => {
+    setApiBase("https://portal.example.com/chatbot/");
+    fetchMock.mockResolvedValueOnce(reply(201, { id: "c1" }));
+    await api.POST("/api/conversations", { body: { remember: true } });
+    const request = fetchMock.mock.calls[0]?.[0] as Request;
+    expect(request.url).toBe(
+      "https://portal.example.com/chatbot/api/conversations",
+    );
+    expect(apiUrl("/api/live")).toBe(
+      "https://portal.example.com/chatbot/api/live",
+    );
+  });
+
+  it("stays quiet about a 401 from /api/me behind a path too", async () => {
+    setApiBase("https://portal.example.com/chatbot");
+    const handler = vi.fn();
+    onUnauthorized(handler);
+    fetchMock.mockResolvedValueOnce(
+      reply(401, { code: "unauthorized", message: "Sign in." }),
+    );
+    await expect(call(api.GET("/api/me"))).rejects.toBeInstanceOf(ApiError);
+    expect(handler).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    onUnauthorized(null);
+  });
+
   it("keeps the page's own address and no bearer token otherwise", async () => {
     fetchMock.mockResolvedValueOnce(reply(200, []));
     await api.GET("/api/admin/sources");

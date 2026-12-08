@@ -426,13 +426,16 @@ def _stream(
                             yield chunk
                         if isinstance(event, AnswerDone):
                             done = event
+                    # The answer has ended: the next question may start now, while the
+                    # helper model writes the title (slow on a local model; 2.9 Check).
+                    running.finish(conversation_id, stop_signal)
                     if done is not None and not done.stopped and not regenerate:
                         await add_title(conn, ctx, conversation_id, text, done.text)
                 except Exception as error:  # noqa: BLE001 (ends the stream with an error event)
                     log.warning("answer_failed", error=type(error).__name__)
                     yield error_event(error)
         finally:
-            running.finish(conversation_id)
+            running.finish(conversation_id, stop_signal)
 
     return StreamingResponse(
         body(),

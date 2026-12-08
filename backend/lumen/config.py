@@ -13,6 +13,7 @@ import os
 import re
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PrivateAttr, field_validator
 from pydantic_settings import (
@@ -42,6 +43,15 @@ class ServerSettings(Section):
     host: str = "127.0.0.1"
     port: int = 8600
     public_url: str = "http://127.0.0.1:8600"
+
+    @property
+    def base_path(self) -> str:
+        """The path part of `public_url` without a trailing slash: "/chatbot" when Lumen is
+        published under a path of another site (the company portal's reverse proxy,
+        pilot 2026-12-08), "" at a site's root. The browser-facing addresses (the page's
+        `<base>`, sign-in redirects, the sign-in flow cookie) start with it; the API
+        itself is still served from "/" (the proxy, or Lumen's Caddy, removes the path)."""
+        return urlsplit(self.public_url).path.rstrip("/")
 
 
 class DatabaseSettings(Section):

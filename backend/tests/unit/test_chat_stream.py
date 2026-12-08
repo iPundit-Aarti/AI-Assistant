@@ -28,9 +28,24 @@ def test_only_one_answer_per_conversation_at_a_time() -> None:
         running.start(conversation_id)
     assert running.stop(conversation_id) is True
     assert stop.is_set()
-    running.finish(conversation_id)
+    running.finish(conversation_id, stop)
     assert running.stop(conversation_id) is False
     running.start(conversation_id)  # free again
+
+
+def test_finishing_an_old_answer_leaves_the_next_one_running() -> None:
+    """The title is written after an answer has ended (2.9 Check): by then the next
+    question may already be running, and the old answer's cleanup must not free it."""
+    running = RunningAnswers()
+    conversation_id = uuid.uuid4()
+    first = running.start(conversation_id)
+    running.finish(conversation_id, first)  # the answer is done; its title is being written
+    second = running.start(conversation_id)  # the next question is not refused
+    running.finish(conversation_id, first)  # the first answer's stream closes at last
+    with pytest.raises(AnswerRunning):
+        running.start(conversation_id)  # the second answer still counts as running
+    assert running.stop(conversation_id) is True
+    assert second.is_set()
 
 
 async def test_check_stop_cancels_a_slow_stream_within_one_second() -> None:

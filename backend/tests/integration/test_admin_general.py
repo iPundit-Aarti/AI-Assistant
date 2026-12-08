@@ -48,6 +48,7 @@ def test_check_changing_the_assistant_name_changes_the_greeting(
     user = sign_in(env["client"], "user@example.com")
     before = user.get("/api/assistant")
     assert before.status_code == 200, before.text
+    public_url = env["client"].app.state.settings.server.public_url.rstrip("/")
     assert before.json() == {
         "assistant_name": "Lumen",
         "company_name": "your company",
@@ -56,6 +57,8 @@ def test_check_changing_the_assistant_name_changes_the_greeting(
         # Task 7.3: the web app has no widget look and always offers handover.
         "look": None,
         "handover_enabled": True,
+        # The embed code's Lumen address (pilot under a portal path, 2026-12-08).
+        "public_url": public_url,
     }
 
     admin = sign_in(env["client"], "admin@example.com")
