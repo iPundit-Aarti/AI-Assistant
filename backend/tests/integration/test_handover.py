@@ -216,6 +216,12 @@ def test_the_request_human_tool_asks_for_a_person(env: dict[str, Any]) -> None:
         "UPDATE model_profiles SET capabilities = $1",
         json.dumps({"chat": True, "tools": True, "context_window": 32768}),
     )
+    # Task 10.4: a person can only be asked for while an agent is Available.
+    query(
+        env["dsn"],
+        "UPDATE users SET is_agent = true, agent_status = 'available' WHERE email = $1",
+        "admin@example.com",
+    )
     client = sign_in(env["client"], "user@example.com")
     conversation_id = new_conversation(client)
     stream = send(client, conversation_id, "Please use request_human, I need a person.")

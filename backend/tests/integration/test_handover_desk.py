@@ -202,7 +202,7 @@ def test_check_outside_business_hours_the_form_is_offered_and_support_gets_the_e
     assert mail.message["From"] == "lumen@example.com"
     assert mail.message["Reply-To"] == "user@example.com"
     assert "user@example.com" in mail.message["Subject"]
-    text = mail.message.get_content()
+    text = mail.message.get_content().replace("\r\n", "\n")  # SMTP sends CRLF line ends
     assert "My laptop won't start.\nIt shows a blue screen." in text
     assert conversation_id in text
 
