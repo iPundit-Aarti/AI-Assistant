@@ -255,7 +255,7 @@ def test_a_widget_session_never_reaches_the_console(user: TestClient, env: dict[
     made = make_widget(sign_in(env["client"], AGENT))
     client = signed_out(env["client"])
     response = start(client, made, host_token(made, sub=AGENT))
-    assert response.status_code == 200, response.text
+    assert response.status_code == 201, response.text
     refused = client.get("/api/agent/queue", headers=as_widget(response.json()["token"]))
     assert refused.status_code == 403
 

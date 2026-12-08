@@ -310,7 +310,7 @@ def widget_session(env: dict[str, Any]) -> tuple[str, str]:
     made = make_widget(sign_in(env["client"], OTHER))
     client = signed_out(env["client"])
     response = start(client, made, host_token(made))
-    assert response.status_code == 200, response.text
+    assert response.status_code == 201, response.text
     token = str(response.json()["token"])
     created = client.post("/api/conversations", json={}, headers=as_widget(token, SITE))
     assert created.status_code == 201, created.text
