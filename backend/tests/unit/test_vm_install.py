@@ -265,3 +265,29 @@ def test_caddyfile_with_the_companys_certificate_on_every_address() -> None:
     assert "tls /etc/caddy/lumen/cert.pem /etc/caddy/lumen/key.pem" in result.stdout
     assert "bind" not in result.stdout
     assert "{{" not in result.stdout
+
+
+@needs_bash
+def test_caddyfile_also_accepts_lumen_under_a_portal_path() -> None:
+    """Pilot 2026-12-08: the company portal publishes Lumen under `/chatbot`. Caddy removes
+    the path when the portal's proxy passes it on, and addresses without it still work."""
+    result = _run_installer(
+        "--print-caddyfile", "--domain", "chatbot.example.com", "--path-prefix", "/chatbot/"
+    )
+    assert result.returncode == 0, result.stderr
+    assert "uri strip_prefix /chatbot\n" in result.stdout
+    assert result.stdout.index("uri strip_prefix") < result.stdout.index("reverse_proxy")
+    assert "{{" not in result.stdout
+
+    without = _run_installer("--print-caddyfile", "--domain", "chatbot.example.com")
+    assert "strip_prefix" not in without.stdout
+
+
+@needs_bash
+@pytest.mark.parametrize("prefix", ["chatbot", "/chat bot", "/a/../b;", "//x"])
+def test_installer_refuses_a_wrong_path_prefix(prefix: str) -> None:
+    result = _run_installer(
+        "--print-caddyfile", "--domain", "chatbot.example.com", "--path-prefix", prefix
+    )
+    assert result.returncode == 2
+    assert "--path-prefix must be a path like /chatbot" in result.stderr

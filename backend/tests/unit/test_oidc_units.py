@@ -71,3 +71,20 @@ def test_turning_on_needs_an_issuer_and_a_client_id() -> None:
         OidcSettingsIn.model_validate(base(client_id=""))
     off = OidcSettingsIn.model_validate(base(enabled=False, issuer="", client_id=""))
     assert off.enabled is False
+
+
+def test_sign_in_redirects_and_the_flow_cookie_keep_the_base_path() -> None:
+    """Lumen under the company portal's `/chatbot` (pilot, 2026-12-08)."""
+    from lumen.api.auth_oidc import _flow_cookie_path, _to_login
+    from lumen.config import Settings
+
+    prefixed = Settings.model_validate({"server": {"public_url": "https://portal.example/chatbot"}})
+    assert prefixed.server.base_path == "/chatbot"
+    assert _flow_cookie_path(prefixed) == "/chatbot/api/auth/oidc"
+    assert _to_login(prefixed, "oidc_denied").headers["location"] == (
+        "/chatbot/login?error=oidc_denied"
+    )
+    root = Settings.model_validate({"server": {"public_url": "https://lumen.example/"}})
+    assert root.server.base_path == ""
+    assert _flow_cookie_path(root) == "/api/auth/oidc"
+    assert _to_login(root, "oidc_denied").headers["location"] == "/login?error=oidc_denied"

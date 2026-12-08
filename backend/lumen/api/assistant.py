@@ -5,7 +5,11 @@ Settings page.
 In a widget session (task 7.3) the widget's own settings come first: its greeting and
 suggested questions (when set), its look (accent colour, window title) and whether
 "Talk to a person" is offered (never when `handover.enabled` is off, task 10.2). The
-widget reads them each time it loads."""
+widget reads them each time it loads.
+
+`public_url` is Lumen's address as people's browsers reach it (`server.public_url`,
+possibly with a path such as a portal's `/chatbot`); the portal's widget page uses it for
+the embed code instead of the address the admin happens to use."""
 
 from __future__ import annotations
 
@@ -38,6 +42,7 @@ class AssistantOut(BaseModel):
     suggested_questions: list[str]  # offered on the empty chat screen (task 6.1)
     look: WidgetLookOut | None = None  # widget sessions only (task 7.3)
     handover_enabled: bool = True  # False: don't offer "Talk to a person" (task 7.3)
+    public_url: str  # Lumen's public address, no trailing slash (for the embed code)
 
 
 @router.get("/assistant")
@@ -56,6 +61,7 @@ async def get_assistant(
             greeting=greeting_text(persona),
             suggested_questions=list(persona.suggested_questions),
             handover_enabled=settings.handover.enabled,
+            public_url=settings.server.public_url.rstrip("/"),
         )
     if widget.greeting:
         persona = replace(persona, greeting=widget.greeting)
@@ -66,4 +72,5 @@ async def get_assistant(
         suggested_questions=list(widget.suggested_questions or persona.suggested_questions),
         look=WidgetLookOut(accent_color=widget.accent_color, title=widget.title),
         handover_enabled=settings.handover.enabled and widget.handover_enabled,
+        public_url=settings.server.public_url.rstrip("/"),
     )

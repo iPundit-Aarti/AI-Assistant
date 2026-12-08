@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import html
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import asyncpg
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from lumen.api import (
     admin_access,
@@ -48,6 +50,9 @@ from lumen.jobs.worker import run_worker
 POOL_SIZE = 10  # connections for API requests (as lumen_app)
 ADMIN_POOL_SIZE = 4  # connections for admin requests (as lumen_admin)
 WEB_ROOT = Path(__file__).parent / "web"
+# The page's <base> (written into index.html by the frontend build, `frontend/app/index.html`).
+BASE_TAG = re.compile(r"<base\s[^>]*>", re.IGNORECASE)
+
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
     "form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -124,7 +129,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     @app.get("/{path:path}", include_in_schema=False)
-    async def serve_frontend(path: str = "") -> FileResponse:
+    async def serve_frontend(path: str = "") -> Response:
         """Serve packaged portal files and fall back to the SPA entry point."""
         if path == "api" or path.startswith("api/"):
             raise HTTPException(status_code=404)
@@ -134,7 +139,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         if not requested.is_relative_to(root):
             raise HTTPException(status_code=404)
 
-        if requested.is_file():
+        if requested.is_file() and requested != root / "index.html":
             file = requested
             cache_control = (
                 "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
@@ -145,7 +150,13 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
             file = root / "index.html"
             if not file.is_file():
                 raise HTTPException(status_code=404, detail="Portal assets are not installed.")
-            cache_control = "no-cache"
+            return HTMLResponse(
+                page_with_base(file.read_text(encoding="utf-8"), settings.server.base_path),
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+                },
+            )
 
         return FileResponse(
             file,
@@ -156,6 +167,16 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         )
 
     return app
+
+
+def page_with_base(page: str, base_path: str) -> str:
+    """index.html with `<base href="{base_path}/">`, so its relative addresses (the build
+    uses `./assets/...`) and the app's router and API calls work when Lumen is published
+    under a path such as the company portal's `/chatbot` (pilot, 2026-12-08)."""
+    tag = f'<base href="{html.escape(base_path, quote=True)}/" />'
+    if BASE_TAG.search(page):
+        return BASE_TAG.sub(lambda _: tag, page, count=1)
+    return page.replace("<head>", f"<head>\n    {tag}", 1)
 
 
 def app_from_environment() -> FastAPI:

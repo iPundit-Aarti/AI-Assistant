@@ -41,11 +41,16 @@ let unauthorizedHandler: (() => void) | null = null;
 // The widget (task 7.2) runs on another site: it calls Lumen's own address with its
 // widget session as a bearer token instead of the cookie and CSRF token.
 let apiBase: string | null = null;
+// The path part of `apiBase` ("/chatbot" behind a portal's path, else ""): removed again
+// when an answer's path is compared with QUIET_PATHS.
+let apiBasePath = "";
 let bearerToken: string | null = null;
 
-/** Call Lumen at `url` (the widget's script address) instead of this page's address. */
+/** Call Lumen at `url` (the widget's script address) instead of this page's address.
+ *  The address may have a path (`https://portal.example.com/chatbot`). */
 export function setApiBase(url: string | null): void {
-  apiBase = url && url.endsWith("/") ? url.slice(0, -1) : url;
+  apiBase = url ? url.replace(/\/+$/, "") : url;
+  apiBasePath = apiBase ? new URL(apiBase).pathname.replace(/\/+$/, "") : "";
 }
 
 /** The full address of an API path, for requests made outside `api`. */
@@ -103,7 +108,10 @@ const csrf: Middleware = {
     return sent;
   },
   onResponse({ request, response }) {
-    answeredPath.set(response, new URL(request.url).pathname);
+    let path = new URL(request.url).pathname;
+    if (apiBasePath && path.startsWith(`${apiBasePath}/`))
+      path = path.slice(apiBasePath.length);
+    answeredPath.set(response, path);
     return response;
   },
 };

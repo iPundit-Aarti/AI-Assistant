@@ -246,8 +246,13 @@ const routeTree = rootRoute.addChildren([
   ...devRoutes,
 ]);
 
-export function makeRouter(queryClient: QueryClient) {
-  const router = createRouter({ routeTree, context: { queryClient } });
+/** The app's router; `basepath` is the path Lumen is published under ("" at the root). */
+export function makeRouter(queryClient: QueryClient, basepath = "") {
+  const router = createRouter({
+    routeTree,
+    context: { queryClient },
+    basepath: basepath || "/",
+  });
   // A request finding the session ended (401) sends the person to sign in.
   onUnauthorized(() => {
     queryClient.setQueryData(meQuery.queryKey, null);

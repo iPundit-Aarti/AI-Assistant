@@ -2239,6 +2239,8 @@ export interface components {
        * @default true
        */
       handover_enabled: boolean;
+      /** Public Url */
+      public_url: string;
     };
     /** AssistantSettingsOut */
     AssistantSettingsOut: {

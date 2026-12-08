@@ -5,6 +5,7 @@ import {
   Label,
   Toaster,
   api,
+  apiUrl,
   call,
 } from "@lumen/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -39,9 +40,11 @@ export function LoginPage() {
     queryFn: () => call(api.GET("/api/auth/options")),
     retry: false,
   });
-  const oidcStart = `/api/auth/oidc/start?${new URLSearchParams({
-    next: safeRedirect(redirect),
-  }).toString()}`;
+  const oidcStart = apiUrl(
+    `/api/auth/oidc/start?${new URLSearchParams({
+      next: safeRedirect(redirect),
+    }).toString()}`,
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(

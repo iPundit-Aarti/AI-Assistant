@@ -1,9 +1,12 @@
 # Lumen's site. Managed by Lumen: written by deploy/vm/install.sh (task 2.9), which keeps a
 # copy of any earlier Caddyfile next to this file. Caddy terminates HTTPS and forwards
-# everything to lumen-api on this machine (DESIGN §21.2).
+# everything to lumen-api on this machine (DESIGN §21.2). With --path-prefix, addresses
+# under that path (e.g. /chatbot/portal) reach Lumen without it, as if a portal's reverse
+# proxy had removed it; addresses without it still work.
 {{DOMAIN}} {
 	{{BIND}}
 	{{TLS}}
 	encode zstd gzip
+	{{PATH_PREFIX}}
 	reverse_proxy 127.0.0.1:8600
 }

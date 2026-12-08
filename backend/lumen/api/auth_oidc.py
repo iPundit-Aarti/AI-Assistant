@@ -23,6 +23,7 @@ from lumen.api.deps import SignedIn, admin_connection, db_connection, require_ad
 from lumen.auth import oidc
 from lumen.auth.idp_users import sign_in_person
 from lumen.auth.sessions import COOKIE, cookie_is_secure, create_session
+from lumen.config import Settings
 from lumen.errors import LumenError
 
 router = APIRouter(prefix="/api", tags=["auth"])
@@ -49,9 +50,14 @@ class OidcSettingsOut(BaseModel):
     redirect_uri: str  # register this address at the login provider
 
 
-def _to_login(error: str) -> RedirectResponse:
-    response = RedirectResponse(f"/login?error={error}", status_code=302)
-    response.delete_cookie(oidc.FLOW_COOKIE, path=oidc.FLOW_COOKIE_PATH)
+def _flow_cookie_path(settings: Settings) -> str:
+    """The sign-in flow cookie's path as the browser sees it (with any base path)."""
+    return settings.server.base_path + oidc.FLOW_COOKIE_PATH
+
+
+def _to_login(settings: Settings, error: str) -> RedirectResponse:
+    response = RedirectResponse(f"{settings.server.base_path}/login?error={error}", status_code=302)
+    response.delete_cookie(oidc.FLOW_COOKIE, path=_flow_cookie_path(settings))
     return response
 
 
@@ -67,13 +73,13 @@ async def start(request: Request, conn: Conn, next: str | None = None) -> Redire
     settings = settings_of(request)
     config = await oidc.load_config(conn, settings)
     if not config.enabled:
-        return _to_login("oidc_disabled")
+        return _to_login(settings, "oidc_disabled")
     try:
         metadata = await oidc.discover(config.issuer)
         url, flow = oidc.start(config, metadata, oidc.callback_url(settings), next)
     except oidc.OidcFailed as failed:
         log.warning("oidc sign-in could not start", reason=failed.code)
-        return _to_login(failed.code)
+        return _to_login(settings, failed.code)
     response = RedirectResponse(url, status_code=302)
     response.set_cookie(
         oidc.FLOW_COOKIE,
@@ -82,7 +88,7 @@ async def start(request: Request, conn: Conn, next: str | None = None) -> Redire
         httponly=True,
         secure=cookie_is_secure(settings),
         samesite="lax",  # sent on the provider's top-level redirect back to us
-        path=oidc.FLOW_COOKIE_PATH,
+        path=_flow_cookie_path(settings),
     )
     return response
 
@@ -115,7 +121,7 @@ async def callback(
         await audit.write(
             conn, None, "auth.login_failed", details={"method": "oidc", "reason": failed.code}
         )
-        return _to_login(failed.code)
+        return _to_login(settings, failed.code)
 
     async with conn.transaction():
         token, _ = await create_session(conn, person.user_id, settings)
@@ -130,8 +136,11 @@ async def callback(
                 "groups_removed": person.groups_removed,
             },
         )
-    response = RedirectResponse(oidc.safe_next(flow.next), status_code=302)
-    response.delete_cookie(oidc.FLOW_COOKIE, path=oidc.FLOW_COOKIE_PATH)
+    # `next` is a page of the app; the browser needs it with the base path in front.
+    response = RedirectResponse(
+        settings.server.base_path + oidc.safe_next(flow.next), status_code=302
+    )
+    response.delete_cookie(oidc.FLOW_COOKIE, path=_flow_cookie_path(settings))
     response.set_cookie(
         COOKIE,
         token,
