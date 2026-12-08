@@ -6,10 +6,11 @@ Started by playwright.config.ts (only when LUMEN_TEST_DATABASE_URL is set):
 
 Creates a new database from LUMEN_TEST_DATABASE_URL (a Postgres superuser login, as for
 the backend's integration tests), runs the migrations, adds an admin and a non-admin
-account, and serves the API on 127.0.0.1:8699 with the worker (task 2.5: uploads are
-processed with the real Docling and Presidio; the fake embedder avoids loading the
-embedding model). Files and the master key live in a temporary folder. The database is
-dropped when the server stops; leftovers of killed runs are dropped at the next start.
+account and a support agent ("Alex Agent", task 10.3), and serves the API on
+127.0.0.1:8699 with the worker (task 2.5: uploads are processed with the real Docling and
+Presidio; the fake embedder avoids loading the embedding model). Files and the master
+key live in a temporary folder. The database is dropped when the server stops; leftovers
+of killed runs are dropped at the next start.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ ADMIN_URL = os.environ["LUMEN_TEST_DATABASE_URL"].replace("postgresql+asyncpg://
 PORT = int(os.environ.get("LUMEN_E2E_PORT", "8699"))
 PASSWORD = "e2e password 1234"  # noqa: S105 (test accounts on a throwaway database)
 ACCOUNTS = {"e2e-admin@example.com": True, "e2e-user@example.com": False}
+AGENT = ("e2e-agent@example.com", "Alex Agent")  # the agent console's account (task 10.3)
 PREFIX = "lumen_e2e_"
 
 
@@ -75,6 +77,14 @@ async def add_accounts(dsn: str) -> None:
                 hash_password(PASSWORD),
                 admin,
             )
+        await conn.execute(
+            "INSERT INTO users (id, email, display_name, password_hash, is_agent) "
+            "VALUES ($1, $2, $3, $4, true)",
+            uuid7(),
+            AGENT[0],
+            AGENT[1],
+            hash_password(PASSWORD),
+        )
     finally:
         await conn.close()
 

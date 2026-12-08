@@ -57,6 +57,7 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("status IN ('active','suspended','deleted')", name="users_status_check"),
+        CheckConstraint("agent_status IN ('available','away')", name="users_agent_status_check"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
@@ -67,6 +68,8 @@ class User(Base):
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="active")
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     is_agent: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # available | away: an agent's status in the agent console (task 10.3)
+    agent_status: Mapped[str] = mapped_column(Text, nullable=False, server_default="away")
     # person, or anonymous: a widget's anonymous visitor, principals {public} (task 7.2)
     kind: Mapped[str] = mapped_column(Text, nullable=False, server_default="person")
     created_at: Mapped[datetime] = _now()
@@ -475,6 +478,8 @@ class Conversation(Base):
     state: Mapped[str] = mapped_column(Text, nullable=False, server_default="bot")
     agent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     remember: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    # the agents' notes, encrypted with the `messages` data key (task 10.3)
+    agent_notes_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     started_at: Mapped[datetime] = _now()
     last_message_at: Mapped[datetime] = _now()
 

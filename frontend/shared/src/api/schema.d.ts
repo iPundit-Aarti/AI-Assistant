@@ -442,6 +442,206 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agent/queue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Queue
+     * @description The agent's status, the waiting conversations (oldest first) and their own.
+     */
+    get: operations["queue_api_agent_queue_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set Status
+     * @description Set yourself Available or Away.
+     */
+    put: operations["set_status_api_agent_status_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent/conversations/{conversation_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read
+     * @description A waiting conversation or one of yours: transcript, sources used, notes.
+     */
+    get: operations["read_api_agent_conversations__conversation_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent/conversations/{conversation_id}/accept": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Accept
+     * @description Pick a waiting conversation; 409 `already_taken` when another agent was first.
+     */
+    post: operations["accept_api_agent_conversations__conversation_id__accept_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent/conversations/{conversation_id}/reply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reply
+     * @description Send a reply to the person (only in a conversation you handle).
+     */
+    post: operations["reply_api_agent_conversations__conversation_id__reply_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent/conversations/{conversation_id}/return": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Give Back
+     * @description Return the conversation to the assistant.
+     */
+    post: operations["give_back_api_agent_conversations__conversation_id__return_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent/conversations/{conversation_id}/close": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Close
+     * @description Close the conversation (yours, or one waiting in the queue).
+     */
+    post: operations["close_api_agent_conversations__conversation_id__close_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent/conversations/{conversation_id}/notes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Save Notes
+     * @description Replace the conversation's shared notes (stored encrypted).
+     */
+    put: operations["save_notes_api_agent_conversations__conversation_id__notes_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent/conversations/{conversation_id}/summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Summary
+     * @description A short AI summary of the conversation.
+     */
+    post: operations["summary_api_agent_conversations__conversation_id__summary_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent/conversations/{conversation_id}/suggest": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Suggest
+     * @description A draft reply for the agent to edit; it is never sent by itself.
+     */
+    post: operations["suggest_api_agent_conversations__conversation_id__suggest_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/admin/sources": {
     parameters: {
       query?: never;
@@ -1849,6 +2049,161 @@ export interface components {
       /** Rerank Score */
       rerank_score: number | null;
     };
+    /** AgentAssignedOut */
+    AgentAssignedOut: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string;
+      /** Title */
+      title: string | null;
+      /** Channel */
+      channel: string;
+      /** Person */
+      person: string;
+      /**
+       * Last Message At
+       * Format: date-time
+       */
+      last_message_at: string;
+    };
+    /** AgentConversationOut */
+    AgentConversationOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Title */
+      title: string | null;
+      /** Channel */
+      channel: string;
+      /** State */
+      state: string;
+      /** Person */
+      person: string;
+      /** Reason */
+      reason: string | null;
+      /** Mine */
+      mine: boolean;
+      /** Agent Name */
+      agent_name: string | null;
+      /** Notes */
+      notes: string;
+      /** Messages */
+      messages: components["schemas"]["AgentMessageOut"][];
+      /** Sources */
+      sources: components["schemas"]["AgentSourceOut"][];
+    };
+    /** AgentMessageOut */
+    AgentMessageOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Role */
+      role: string;
+      /** Text */
+      text: string;
+      /** Author Name */
+      author_name: string | null;
+      /** Citations */
+      citations: {
+        [key: string]: unknown;
+      }[];
+      /** Low Confidence */
+      low_confidence: boolean;
+      /** Feedback */
+      feedback: number | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** AgentNotesIn */
+    AgentNotesIn: {
+      /** Notes */
+      notes: string;
+    };
+    /** AgentNotesOut */
+    AgentNotesOut: {
+      /** Notes */
+      notes: string;
+    };
+    /** AgentQueueOut */
+    AgentQueueOut: {
+      /** Status */
+      status: string;
+      /** Wait Alert Seconds */
+      wait_alert_seconds: number;
+      /** Waiting */
+      waiting: components["schemas"]["AgentWaitingOut"][];
+      /** Mine */
+      mine: components["schemas"]["AgentAssignedOut"][];
+    };
+    /** AgentReplyIn */
+    AgentReplyIn: {
+      /** Text */
+      text: string;
+    };
+    /** AgentSourceOut */
+    AgentSourceOut: {
+      /** Document Id */
+      document_id: string;
+      /** Title */
+      title: string;
+      /** Url */
+      url: string | null;
+    };
+    /** AgentStateOut */
+    AgentStateOut: {
+      /** State */
+      state: string;
+    };
+    /** AgentStatusIn */
+    AgentStatusIn: {
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "available" | "away";
+    };
+    /** AgentStatusOut */
+    AgentStatusOut: {
+      /** Status */
+      status: string;
+    };
+    /** AgentTextOut */
+    AgentTextOut: {
+      /** Text */
+      text: string;
+    };
+    /** AgentWaitingOut */
+    AgentWaitingOut: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string;
+      /** Title */
+      title: string | null;
+      /** Channel */
+      channel: string;
+      /** Person */
+      person: string;
+      /** Reason */
+      reason: string | null;
+      /**
+       * Waiting Since
+       * Format: date-time
+       */
+      waiting_since: string;
+      /** Waited Seconds */
+      waited_seconds: number;
+    };
     /** AssistantIn */
     AssistantIn: {
       /** Assistant Name */
@@ -2116,6 +2471,8 @@ export interface components {
       last_message_at: string;
       /** Messages */
       messages: components["schemas"]["MessageOut"][];
+      /** Agent Name */
+      agent_name?: string | null;
     };
     /** ConversationOut */
     ConversationOut: {
@@ -2809,6 +3166,8 @@ export interface components {
       attachments?: {
         [key: string]: unknown;
       }[];
+      /** Author Name */
+      author_name?: string | null;
     };
     /** ModelTestOut */
     ModelTestOut: {
@@ -3672,6 +4031,11 @@ export interface components {
       display_name: string | null;
       /** Is Admin */
       is_admin: boolean;
+      /**
+       * Is Agent
+       * @default false
+       */
+      is_agent: boolean;
     };
     /** ValidationError */
     ValidationError: {
@@ -4605,6 +4969,315 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["WidgetSessionOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  queue_api_agent_queue_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentQueueOut"];
+        };
+      };
+    };
+  };
+  set_status_api_agent_status_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AgentStatusIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentStatusOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  read_api_agent_conversations__conversation_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentConversationOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  accept_api_agent_conversations__conversation_id__accept_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentStateOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reply_api_agent_conversations__conversation_id__reply_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AgentReplyIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentMessageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  give_back_api_agent_conversations__conversation_id__return_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentStateOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  close_api_agent_conversations__conversation_id__close_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentStateOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  save_notes_api_agent_conversations__conversation_id__notes_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AgentNotesIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentNotesOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  summary_api_agent_conversations__conversation_id__summary_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentTextOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  suggest_api_agent_conversations__conversation_id__suggest_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentTextOut"];
         };
       };
       /** @description Validation Error */

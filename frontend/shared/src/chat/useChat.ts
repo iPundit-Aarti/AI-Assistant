@@ -2,23 +2,33 @@
  * One conversation on screen (task 6.1): its messages, sending, regenerating, stopping
  * and feedback. A new chat has no conversation until the first message or file; it is
  * created then and reported through `onConversation`.
+ *
+ * Talking to a person (task 10.3): `requestHuman` asks for one. While a person is asked
+ * for or answering, the chat follows the conversation's live updates: the agent's
+ * replies (with their name) and state changes, until it is back with the assistant.
  */
-import { useCallback, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
-import { ApiError } from "../api";
+import { ApiError, type LiveEvent, openLive } from "../api";
 import {
   type PageContext,
+  askForPerson,
   createConversation,
+  getConversation,
   sendFeedback,
   stopAnswer,
   streamAnswer,
 } from "./client";
 import type { SseEvent } from "./sse";
 import {
+  BOT,
   type ChatMessage,
   type ChatState,
+  type Handover,
   type MessageFile,
   chatReducer,
+  fromLive,
+  fromSaved,
 } from "./state";
 
 const CUT_OFF = "The answer was cut off. Try again.";
@@ -40,6 +50,8 @@ export interface ChatOptions {
   onAnswered?: (id: string) => void;
   /** The host page's hint sent with each question (the widget's `setContext`). */
   getContext?: () => PageContext | null;
+  /** Who handles a saved conversation (its state and agent's name, task 10.3). */
+  handover?: Handover;
 }
 
 export interface ChatController {
@@ -51,6 +63,8 @@ export interface ChatController {
   regenerate: () => Promise<void>;
   stop: () => Promise<void>;
   feedback: (messageId: string, value: 1 | -1, note?: string) => Promise<void>;
+  /** Ask for a person (task 10.3). */
+  requestHuman: () => Promise<void>;
 }
 
 function errorText(error: unknown): string {
@@ -63,6 +77,7 @@ export function useChat(options: ChatOptions): ChatController {
   const [state, dispatch] = useReducer(chatReducer, {
     messages: options.messages,
     running: false,
+    handover: options.handover ?? BOT,
   });
   const [conversationId, setConversationId] = useState(options.conversationId);
   const idRef = useRef(options.conversationId);
@@ -142,9 +157,60 @@ export function useChat(options: ChatOptions): ChatController {
     [],
   );
 
+  const requestHuman = useCallback(async () => {
+    let id: string;
+    try {
+      id = await ensureConversation();
+    } catch {
+      return; // the error was shown as a toast
+    }
+    const changed = await askForPerson(id).catch(() => null);
+    if (changed) dispatch({ type: "handover", state: changed });
+  }, [ensureConversation]);
+
+  // Follow live updates while a person is asked for or answering.
+  const following =
+    conversationId !== null &&
+    (state.handover.state === "waiting_for_agent" ||
+      state.handover.state === "with_agent");
+  useEffect(() => {
+    if (!following || !conversationId) return;
+    const onEvent = (event: LiveEvent) => {
+      if (event.type === "queue.changed") return;
+      if (event.conversation_id !== conversationId) return;
+      if (event.type === "message.new") {
+        dispatch({ type: "incoming", message: fromLive(event.message) });
+      } else {
+        dispatch({
+          type: "handover",
+          state: event.state,
+          agentName: event.agent_name ?? null,
+        });
+      }
+    };
+    // Each time the socket opens, read what may have changed before it was listening.
+    const onOpen = () => {
+      void getConversation(conversationId)
+        .then((detail) => {
+          for (const saved of detail.messages)
+            dispatch({ type: "incoming", message: fromSaved(saved) });
+          dispatch({
+            type: "handover",
+            state: detail.state,
+            agentName: detail.agent_name ?? null,
+          });
+        })
+        .catch(() => undefined);
+    };
+    const live = openLive({ onEvent, onOpen });
+    live.follow(conversationId);
+    return () => live.close();
+  }, [following, conversationId]);
+
   return {
     conversationId,
     state,
+    requestHuman,
     ensureConversation,
     send,
     regenerate,

@@ -1,10 +1,13 @@
 // Serves the example host page (examples/host-page/index.html) with the built widget at
 // /widget/lumen.js, and passes /api to Lumen (LUMEN_API_URL, default
 // http://127.0.0.1:8600) so the page and Lumen share one address and the sign-in cookie
-// works, as when Lumen serves the widget itself (task 7.1). Run `pnpm build` first.
+// works, as when Lumen serves the widget itself (task 7.1). Live updates
+// (`/api/live`, a WebSocket) pass through too, with the page's own Host header, so Lumen
+// sees the same site as the page (task 10.3). Run `pnpm build` first.
 //   pnpm host-page            → http://127.0.0.1:5180
 import { readFile } from "node:fs/promises";
 import http from "node:http";
+import net from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -64,6 +67,29 @@ const server = http.createServer(async (request, response) => {
   } catch {
     response.writeHead(404).end(`Missing ${file[0]}: run pnpm build first.`);
   }
+});
+
+// Live updates: pass the WebSocket through to Lumen unchanged.
+server.on("upgrade", (request, socket, head) => {
+  const path = new URL(request.url ?? "/", "http://localhost").pathname;
+  if (path !== "/api/live") {
+    socket.destroy();
+    return;
+  }
+  const upstream = net.connect(Number(api.port || 80), api.hostname, () => {
+    const lines = [
+      `${request.method} ${request.url} HTTP/${request.httpVersion}`,
+    ];
+    for (let i = 0; i < request.rawHeaders.length; i += 2) {
+      lines.push(`${request.rawHeaders[i]}: ${request.rawHeaders[i + 1]}`);
+    }
+    upstream.write(`${lines.join("\r\n")}\r\n\r\n`);
+    if (head?.length) upstream.write(head);
+    upstream.pipe(socket);
+    socket.pipe(upstream);
+  });
+  upstream.on("error", () => socket.destroy());
+  socket.on("error", () => upstream.destroy());
 });
 
 server.listen(port, "127.0.0.1", () => {

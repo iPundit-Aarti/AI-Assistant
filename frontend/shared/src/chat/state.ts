@@ -33,8 +33,11 @@ export interface ToolConfirmation {
 
 export interface ChatMessage {
   id: string;
-  role: "user" | "assistant";
+  /** `agent`: a person from support answered (task 10.3). */
+  role: "user" | "assistant" | "agent";
   text: string;
+  /** An agent's message: the agent's name. */
+  authorName: string | null;
   citations: Citation[];
   files: MessageFile[];
   feedback: number | null;
@@ -48,9 +51,17 @@ export interface ChatMessage {
   offerHuman: string | null;
 }
 
+/** Who handles the conversation (task 10.3): the assistant (`bot`), nobody yet
+ *  (`waiting_for_agent`), a person (`with_agent`, with their name) or nobody (`closed`). */
+export interface Handover {
+  state: string;
+  agentName: string | null;
+}
+
 export interface ChatState {
   messages: ChatMessage[];
   running: boolean;
+  handover: Handover;
 }
 
 export type ChatAction =
@@ -63,15 +74,23 @@ export type ChatAction =
   | { type: "regenerating"; pendingId: string }
   | { type: "event"; event: SseEvent }
   | { type: "failed"; error: string }
-  | { type: "feedback"; messageId: string; value: number };
+  | { type: "feedback"; messageId: string; value: number }
+  | { type: "handover"; state: string; agentName?: string | null }
+  | { type: "incoming"; message: ChatMessage };
 
-export const emptyChat: ChatState = { messages: [], running: false };
+export const BOT: Handover = { state: "bot", agentName: null };
+export const emptyChat: ChatState = {
+  messages: [],
+  running: false,
+  handover: BOT,
+};
 
 function message(
   fields: Pick<ChatMessage, "id" | "role"> & Partial<ChatMessage>,
 ): ChatMessage {
   return {
     text: "",
+    authorName: null,
     citations: [],
     files: [],
     feedback: null,
@@ -85,12 +104,17 @@ function message(
   };
 }
 
+function roleOf(role: string): ChatMessage["role"] {
+  return role === "user" || role === "agent" ? role : "assistant";
+}
+
 /** A message saved on the server, as the chat shows it. */
 export function fromSaved(saved: Schema<"MessageOut">): ChatMessage {
   return message({
     id: saved.id,
-    role: saved.role === "user" ? "user" : "assistant",
+    role: roleOf(saved.role),
     text: saved.text,
+    authorName: saved.author_name ?? null,
     citations: saved.citations as unknown as Citation[],
     files: (saved.attachments ?? []).map((file) => ({
       id: String(file.file_id ?? ""),
@@ -100,6 +124,21 @@ export function fromSaved(saved: Schema<"MessageOut">): ChatMessage {
     })),
     feedback: saved.feedback ?? null,
     lowConfidence: saved.low_confidence ?? false,
+  });
+}
+
+/** A message that arrived through live updates (an agent's reply, task 10.3). */
+export function fromLive(live: {
+  id: string;
+  role: string;
+  text: string;
+  author_name?: string | null;
+}): ChatMessage {
+  return message({
+    id: live.id,
+    role: roleOf(live.role),
+    text: live.text,
+    authorName: live.author_name ?? null,
   });
 }
 
@@ -115,7 +154,11 @@ function updateAnswer(
   }
   const changed = change(last);
   const messages = state.messages.slice(0, -1);
-  return { messages: changed ? [...messages, changed] : messages, running };
+  return {
+    ...state,
+    messages: changed ? [...messages, changed] : messages,
+    running,
+  };
 }
 
 function record(data: unknown): Record<string, unknown> {
@@ -172,6 +215,11 @@ function applyEvent(state: ChatState, { event, data }: SseEvent): ChatState {
       }));
     case "forwarded":
       return updateAnswer(state, () => null, false);
+    case "handover": // a person was asked for (auto rule or request_human, task 10.2)
+      return {
+        ...state,
+        handover: { state: "waiting_for_agent", agentName: null },
+      };
     case "done":
       return updateAnswer(
         state,
@@ -206,9 +254,10 @@ function applyEvent(state: ChatState, { event, data }: SseEvent): ChatState {
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case "loaded":
-      return { messages: action.messages, running: false };
+      return { ...state, messages: action.messages, running: false };
     case "asked":
       return {
+        ...state,
         running: true,
         messages: [
           ...state.messages,
@@ -232,6 +281,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           ? state.messages.slice(0, -1)
           : state.messages;
       return {
+        ...state,
         running: true,
         messages: [
           ...kept,
@@ -263,5 +313,35 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           m.id === action.messageId ? { ...m, feedback: action.value } : m,
         ),
       };
+    case "handover":
+      return {
+        ...state,
+        handover: {
+          state: action.state,
+          agentName:
+            action.state === "with_agent"
+              ? (action.agentName ?? state.handover.agentName)
+              : null,
+        },
+      };
+    case "incoming": {
+      // Only an agent's replies: the person's own messages and the assistant's answers
+      // come through the answer stream.
+      const known = state.messages.some((m) => m.id === action.message.id);
+      if (known || action.message.role !== "agent") return state;
+      const last = state.messages.at(-1);
+      const messages =
+        last?.status === "streaming"
+          ? [...state.messages.slice(0, -1), action.message, last]
+          : [...state.messages, action.message];
+      return {
+        ...state,
+        messages,
+        handover: {
+          state: "with_agent",
+          agentName: action.message.authorName ?? state.handover.agentName,
+        },
+      };
+    }
   }
 }

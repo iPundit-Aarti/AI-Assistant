@@ -52,6 +52,16 @@ export function deleteConversation(id: string): Promise<unknown> {
   );
 }
 
+/** Ask for a person (task 10.2): the conversation's state afterwards. */
+export async function askForPerson(id: string): Promise<string> {
+  const answer = await call(
+    api.POST("/api/conversations/{conversation_id}/handover", {
+      params: { path: { conversation_id: id } },
+    }),
+  );
+  return answer.state;
+}
+
 export function stopAnswer(id: string): Promise<unknown> {
   return call(
     api.POST("/api/conversations/{conversation_id}/stop", {

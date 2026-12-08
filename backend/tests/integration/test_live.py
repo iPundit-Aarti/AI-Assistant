@@ -4,10 +4,11 @@
   under 300 ms (two app instances sharing only the database, so events must pass through
   Postgres `LISTEN/NOTIFY`);
 
-plus: sign-in by session cookie only, other sites refused, a person follows only their own
-conversations, agents follow waiting or assigned ones and the queue, the NOTIFY payload
-holds IDs only, and an ended session closes the socket. Real Postgres and the real app
-(fixtures from test_admin_api)."""
+plus: sign-in by session cookie (this site only) or by a widget session sent as the first
+request (task 10.3, from the widget's own site only), other sites refused, a person
+follows only their own conversations, agents follow waiting or assigned ones and the
+queue, the NOTIFY payload holds IDs only, and an ended session closes the socket. Real
+Postgres and the real app (fixtures from test_admin_api)."""
 
 # The `env` fixture is imported and used as an argument.
 # ruff: noqa: F811
@@ -33,6 +34,7 @@ from lumen.handover import events
 
 from .test_admin_api import env, query, sign_in  # noqa: F401 (fixture)
 from .test_personal_tools import use_model
+from .test_widget_session import SITE, as_widget, host_token, make_widget, signed_out, start
 
 USER, OTHER = "user@example.com", "admin@example.com"
 BASE_URL = "http://127.0.0.1:8600"
@@ -88,11 +90,14 @@ def notify(dsn: str, kind: str, conversation_id: str | None = None) -> None:
 
 
 def refused(client: TestClient, **headers: str) -> int:
-    """The close code when opening /api/live is refused."""
+    """The close code when opening /api/live is refused. Without a cookie session the
+    first request must be `auth` (a widget session, task 10.3); anything else is refused
+    at once."""
     with (
         pytest.raises(WebSocketDisconnect) as error,
         connect(client, **headers) as ws,
     ):
+        ws.send_json({"type": "ping"})
         ws.receive_json()
     return int(error.value.code)
 
@@ -295,3 +300,68 @@ def test_the_notify_payload_holds_ids_only(env: dict[str, Any]) -> None:
         assert set(events.parse(payload) or {}) <= {"kind", "conversation_id", "message_id"}
     assert events.parse("not json") is None
     assert events.parse('{"kind": "something.else"}') is None
+
+
+# --- Widget sessions (task 10.3) ---------------------------------------------------------------
+
+
+def widget_session(env: dict[str, Any]) -> tuple[str, str]:
+    """A widget for SITE and a widget session for the user there: (token, conversation)."""
+    made = make_widget(sign_in(env["client"], OTHER))
+    client = signed_out(env["client"])
+    response = start(client, made, host_token(made))
+    assert response.status_code == 201, response.text
+    token = str(response.json()["token"])
+    created = client.post("/api/conversations", json={}, headers=as_widget(token, SITE))
+    assert created.status_code == 201, created.text
+    return token, str(created.json()["id"])
+
+
+def test_a_widget_session_signs_in_with_its_first_request(env: dict[str, Any]) -> None:
+    token, conversation_id = widget_session(env)
+    with env["client"].websocket_connect(WS_URL, headers={"origin": SITE}) as ws:
+        ws.send_json({"type": "auth", "token": token})
+        assert ws.receive_json() == {"type": "signed_in"}
+        assert subscribe(ws, conversation_id) == {
+            "type": "subscribed",
+            "conversation_id": conversation_id,
+        }
+        ws.send_json({"type": "subscribe", "queue": True})
+        assert ws.receive_json() == {"type": "error", "code": "agents_only"}
+
+
+def test_a_widget_session_works_only_from_its_own_site(env: dict[str, Any]) -> None:
+    token, _ = widget_session(env)
+    with (
+        pytest.raises(WebSocketDisconnect) as error,
+        env["client"].websocket_connect(WS_URL, headers={"origin": "https://evil.example"}) as ws,
+    ):
+        ws.send_json({"type": "auth", "token": token})
+        ws.receive_json()
+    assert error.value.code == 1008
+
+
+def test_a_wrong_token_or_no_auth_in_time_is_refused(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with (
+        pytest.raises(WebSocketDisconnect) as error,
+        env["client"].websocket_connect(WS_URL, headers={"origin": SITE}) as ws,
+    ):
+        ws.send_json({"type": "auth", "token": "not-a-session"})
+        ws.receive_json()
+    assert error.value.code == 1008
+    monkeypatch.setattr(live_api, "AUTH_SECONDS", 0.2)
+    with (
+        pytest.raises(WebSocketDisconnect) as error,
+        env["client"].websocket_connect(WS_URL, headers={"origin": SITE}) as ws,
+    ):
+        ws.receive_json()
+    assert error.value.code == 1008
+
+
+def test_a_cookie_from_another_site_never_counts(env: dict[str, Any]) -> None:
+    """A page on another site can't use the person's Lumen cookie: without a widget
+    session the socket is refused."""
+    client = sign_in(env["client"], USER)
+    assert refused(client, origin="https://intranet.example.com") == 1008

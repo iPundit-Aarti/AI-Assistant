@@ -1,10 +1,11 @@
 """Live updates (task 10.1, DESIGN §15.4): the WebSocket hub of one API process.
 
-Events: `message.new`, `conversation.state`, `queue.changed` (`agent.typing` comes with
-the agent console, task 10.3). Whoever changes something calls `events.publish(conn, ...)`,
-which sends a Postgres `NOTIFY lumen_live` with IDs only. Every API process `LISTEN`s
-(the sending one too), reads the details from the database and sends them to its own
-sockets, so one or several API processes work the same way.
+Events: `message.new`, `conversation.state` (with the agent's name once a person handles
+it, task 10.3), `queue.changed`; `agent.typing` isn't sent yet. Whoever changes something
+calls `events.publish(conn, ...)`, which sends a Postgres `NOTIFY lumen_live` with IDs
+only. Every API process `LISTEN`s (the sending one too), reads the details from the
+database and sends them to its own sockets, so one or several API processes work the same
+way.
 
 Security critical: who may follow a conversation is checked when a socket subscribes and
 again for every event (§5.4: a person follows only their own conversations; an agent only
@@ -26,6 +27,7 @@ import structlog
 from lumen.chat.store import get_message
 from lumen.config import Settings
 from lumen.crypto.box import load_box
+from lumen.handover.console import handling_agent_name
 from lumen.handover.events import CHANNEL, CONVERSATION_STATE, MESSAGE_NEW, QUEUE_CHANGED, parse
 
 log = structlog.get_logger(__name__)
@@ -188,11 +190,14 @@ class Hub:
         access: ConversationAccess,
     ) -> dict[str, Any] | None:
         if event["kind"] == CONVERSATION_STATE:
-            return {
+            data: dict[str, Any] = {
                 "type": CONVERSATION_STATE,
                 "conversation_id": str(conversation_id),
                 "state": access.state,
             }
+            if access.state == "with_agent":  # who the person is talking to (task 10.3)
+                data["agent_name"] = await handling_agent_name(conn, conversation_id)
+            return data
         if "message_id" not in event:
             return None
         box = await load_box(conn, self.settings)
@@ -209,6 +214,7 @@ class Hub:
                 "citations": message.citations,
                 "confidence": message.confidence,
                 "attachments": message.attachments,
+                "author_name": message.author_name,  # an agent's reply (task 10.3)
                 "created_at": message.created_at.isoformat(),
             },
         }

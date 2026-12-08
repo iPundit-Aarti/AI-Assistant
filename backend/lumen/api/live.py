@@ -1,10 +1,19 @@
 """`GET /api/live`: the live-updates WebSocket (task 10.1, DESIGN §15.4). Security critical.
 
-Signed in by the session cookie (the widget token comes with task 7.2). A browser on
-another site is refused (its `Origin` must be this server). While open, the session is
-checked again every `SESSION_CHECK_SECONDS`; when it ends, the socket is closed.
+Two ways to sign in:
+- the session cookie, only from this server's own pages (`Origin` must be this server, so
+  another site can't use a signed-in person's cookie);
+- a widget session (task 7.2; added in task 10.3): browsers can't send an
+  `Authorization` header on a WebSocket, and a token in the URL could end up in logs, so
+  the first request is `{"type": "auth", "token": "…"}` within `AUTH_SECONDS`; the
+  socket's `Origin` must be the site that started the widget session. A cookie never
+  counts on a socket from another site.
+Anything else closes the socket (1008). While open, the session is checked again every
+`SESSION_CHECK_SECONDS`; when it ends, the socket is closed.
 
 The browser sends small JSON requests and gets a reply to each:
+
+    auth, token                   → signed_in (only as the first request, widget only)
 
     subscribe, conversation_id    → subscribed, conversation_id
     unsubscribe, conversation_id  → unsubscribed, conversation_id
@@ -31,6 +40,7 @@ import asyncpg
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from lumen.auth.sessions import COOKIE, SignedIn, load_session, session_is_valid
+from lumen.auth.widgets import normalise_origin
 from lumen.config import Settings
 from lumen.handover.live import (
     MAX_SUBSCRIPTIONS,
@@ -44,6 +54,8 @@ router = APIRouter(prefix="/api", tags=["live"])
 
 POLICY_VIOLATION = 1008  # WebSocket close code: not signed in, another site, session ended
 SESSION_CHECK_SECONDS = 60.0
+AUTH_SECONDS = 5.0  # how long a socket without a cookie session may take to send `auth`
+MAX_TOKEN_CHARACTERS = 200
 READY_SECONDS = 5.0  # how long a subscription waits for the hub to be listening
 MAX_REQUEST_CHARACTERS = 1000
 
@@ -66,24 +78,24 @@ async def live(websocket: WebSocket) -> None:
     settings: Settings = websocket.app.state.settings
     pool: asyncpg.Pool = websocket.app.state.db
     hub: Hub = websocket.app.state.live
-    if not origin_allowed(websocket.headers.get("origin"), websocket.headers.get("host"), settings):
-        await websocket.close(code=POLICY_VIOLATION)
-        return
-    token = websocket.cookies.get(COOKIE)
+    origin = websocket.headers.get("origin")
+    same_site = origin_allowed(origin, websocket.headers.get("host"), settings)
+    token = websocket.cookies.get(COOKIE) if same_site else None
     user: SignedIn | None = None
-    is_agent = False
     if token:
         async with pool.acquire() as conn:
             user = await load_session(conn, token, settings)
-            if user is not None:
-                is_agent = bool(
-                    await conn.fetchval("SELECT is_agent FROM users WHERE id = $1", user.id)
-                )
-    if user is None:
-        await websocket.close(code=POLICY_VIOLATION)
-        return
-
     await websocket.accept()
+    if user is None:
+        user = await _widget_sign_in(websocket, pool, settings, origin)
+        if user is None:
+            with contextlib.suppress(RuntimeError):  # unless the browser already left
+                await websocket.close(code=POLICY_VIOLATION)
+            return
+        await websocket.send_json({"type": "signed_in"})
+
+    # Agents use only the web app (a widget session never reaches the agent queue).
+    is_agent = user.is_agent and user.kind == "web"
     subscriber = Subscriber(user.id, is_agent, websocket.send_json)
     hub.add(subscriber)
     checker = asyncio.create_task(_close_when_session_ends(websocket, pool, user, settings))
@@ -101,6 +113,29 @@ async def live(websocket: WebSocket) -> None:
         checker.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await checker
+
+
+async def _widget_sign_in(
+    websocket: WebSocket, pool: asyncpg.Pool, settings: Settings, origin: str | None
+) -> SignedIn | None:
+    """The widget session named by the first request (`auth`), or None: no such request
+    in time, not a valid widget session, or a socket from another site than the one that
+    started the session."""
+    try:
+        text = await asyncio.wait_for(websocket.receive_text(), AUTH_SECONDS)
+        request = json.loads(text) if len(text) <= MAX_REQUEST_CHARACTERS else None
+    except (TimeoutError, json.JSONDecodeError, WebSocketDisconnect, RuntimeError, KeyError):
+        return None
+    if not isinstance(request, dict) or request.get("type") != "auth":
+        return None
+    token = request.get("token")
+    if not isinstance(token, str) or not token or len(token) > MAX_TOKEN_CHARACTERS:
+        return None
+    async with pool.acquire() as conn:
+        user = await load_session(conn, token, settings, kind="widget")
+    if user is None or (origin is not None and normalise_origin(origin) != user.origin):
+        return None
+    return user
 
 
 async def _close_when_session_ends(
