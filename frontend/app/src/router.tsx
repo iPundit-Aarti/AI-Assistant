@@ -1,7 +1,8 @@
 // Routes (task 2.4): /login, /portal/* (signed-in admins), /chat (everyone signed in,
-// task 6.1) and /dev/ui (component gallery, development builds only). "/" opens the
-// portal for admins and the chat for everyone else. The agent console (/agent) and
-// personal settings (/me) come with later tasks (DESIGN §1).
+// task 6.1), /agent (the agent console, task 10.3) and /dev/ui (component gallery,
+// development builds only). "/" opens the portal for admins, the agent console for
+// agents and the chat for everyone else. Personal settings (/me) come with a later task
+// (DESIGN §1).
 import { onUnauthorized } from "@lumen/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -14,6 +15,7 @@ import {
 } from "@tanstack/react-router";
 
 import { meQuery } from "./auth";
+import { AgentPage } from "./agent/AgentPage";
 import { ChatLayout, ConversationPage, NewChatPage } from "./chat/ChatPage";
 import { LoginPage } from "./pages/LoginPage";
 import { PortalLayout } from "./portal/PortalLayout";
@@ -45,7 +47,9 @@ const indexRoute = createRoute({
   beforeLoad: async ({ context }) => {
     const me = await context.queryClient.ensureQueryData(meQuery);
     if (!me) throw redirect({ to: "/login", search: {} });
-    throw redirect({ to: me.user.is_admin ? "/portal" : "/chat" });
+    throw redirect({
+      to: me.user.is_admin ? "/portal" : me.user.is_agent ? "/agent" : "/chat",
+    });
   },
 });
 
@@ -86,6 +90,22 @@ const chatRoute = createRoute({
     return { me };
   },
   component: ChatLayout,
+});
+
+const agentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/agent",
+  validateSearch: (search: Record<string, unknown>): { c?: string } => ({
+    c: typeof search.c === "string" ? search.c : undefined,
+  }),
+  // Signed-out people are sent to sign in, then back here.
+  beforeLoad: async ({ context, location }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery);
+    if (!me)
+      throw redirect({ to: "/login", search: { redirect: location.href } });
+    return { me };
+  },
+  component: AgentPage,
 });
 
 const newChatRoute = createRoute({
@@ -205,6 +225,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   chatRoute.addChildren([newChatRoute, conversationRoute]),
+  agentRoute,
   portalRoute.addChildren([
     portalHomeRoute,
     sourcesRoute,

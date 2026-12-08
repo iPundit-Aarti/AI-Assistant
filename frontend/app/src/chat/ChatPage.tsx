@@ -2,7 +2,8 @@
  * The chat screen (task 6.1, DESIGN §17.2): the conversation list on the left
  * (collapsible), the thread in the centre (at most 760 px wide), the source panel on the
  * right when a citation is opened. For every signed-in person; admins also get a link
- * to the portal.
+ * to the portal, agents to the agent console (task 10.3). "Talk to a person" asks for
+ * a person (task 10.3).
  */
 import {
   Button,
@@ -13,6 +14,7 @@ import {
   SourcePanel,
   Toaster,
   type ChatMessage,
+  type Handover,
   fromSaved,
   useChat,
 } from "@lumen/shared";
@@ -74,6 +76,11 @@ export function ChatLayout() {
           {assistant.data?.assistant_name ?? "Lumen"}
         </p>
         <div className="ml-auto flex items-center gap-3">
+          {me.user.is_agent && (
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/agent">Agent console</Link>
+            </Button>
+          )}
           {me.user.is_admin && (
             <Button asChild variant="ghost" size="sm">
               <Link to="/portal">Portal</Link>
@@ -149,6 +156,10 @@ export function ConversationPage() {
       key={conversationId}
       conversationId={conversationId}
       initial={conversation.data.messages.map(fromSaved)}
+      handover={{
+        state: conversation.data.state,
+        agentName: conversation.data.agent_name ?? null,
+      }}
     />
   );
 }
@@ -156,9 +167,11 @@ export function ConversationPage() {
 function ChatScreen({
   conversationId,
   initial,
+  handover,
 }: {
   conversationId: string | null;
   initial: ChatMessage[];
+  handover?: Handover;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -201,7 +214,10 @@ function ChatScreen({
     messages: initial,
     onConversation,
     onAnswered,
+    handover,
   });
+  const { requestHuman } = chat;
+  const onRequestHuman = useCallback(() => void requestHuman(), [requestHuman]);
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -209,6 +225,11 @@ function ChatScreen({
         chat={chat}
         assistant={assistant.data}
         onOpenCitation={setSource}
+        onRequestHuman={
+          assistant.data?.handover_enabled === false
+            ? undefined
+            : onRequestHuman
+        }
         className="min-w-0 flex-1"
       />
       {source && (

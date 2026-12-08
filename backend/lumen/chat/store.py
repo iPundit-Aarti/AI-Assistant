@@ -62,6 +62,7 @@ class StoredMessage:
     feedback: int | None
     created_at: datetime
     attachments: list[dict[str, Any]]
+    author_name: str | None = None  # an agent's message: the agent's name (task 10.3)
 
 
 @dataclass(frozen=True)
@@ -208,6 +209,28 @@ async def save_answer(
     return message_id
 
 
+async def save_agent_message(
+    conn: asyncpg.Connection,
+    box: Box,
+    conversation_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    text: str,
+) -> uuid.UUID:
+    """Save an agent's reply (encrypted, role `agent`, task 10.3); returns its ID."""
+    message_id = uuid7()
+    await conn.execute(
+        "INSERT INTO messages (id, conversation_id, role, author_id, content_enc) "
+        "VALUES ($1, $2, 'agent', $3, $4)",
+        message_id,
+        conversation_id,
+        agent_id,
+        box.encrypt("messages", text.encode("utf-8")),
+    )
+    await _touch(conn, conversation_id)
+    await publish(conn, MESSAGE_NEW, conversation_id, message_id)  # live updates (§15.4)
+    return message_id
+
+
 async def save_trace(
     conn: asyncpg.Connection,
     message_id: uuid.UUID,
@@ -293,23 +316,10 @@ async def list_messages(
     """Every message of a conversation, oldest first, decrypted. Check the conversation
     belongs to the person first (`get_conversation`)."""
     rows = await conn.fetch(
-        "SELECT id, role, content_enc, citations, confidence, feedback, created_at, "
-        "attachments FROM messages WHERE conversation_id = $1 ORDER BY created_at, id",
+        f"{MESSAGE_SELECT} WHERE m.conversation_id = $1 ORDER BY m.created_at, m.id",
         conversation_id,
     )
-    return [
-        StoredMessage(
-            id=row["id"],
-            role=row["role"],
-            text=box.decrypt("messages", row["content_enc"]).decode("utf-8"),
-            citations=_json_list(row["citations"]),
-            confidence=row["confidence"],
-            feedback=row["feedback"],
-            created_at=row["created_at"],
-            attachments=_json_list(row["attachments"]),
-        )
-        for row in rows
-    ]
+    return [_stored(box, row) for row in rows]
 
 
 async def get_message(
@@ -318,13 +328,30 @@ async def get_message(
     """One message of a conversation, decrypted, or None. Check who may see the
     conversation first."""
     row = await conn.fetchrow(
-        "SELECT id, role, content_enc, citations, confidence, feedback, created_at, "
-        "attachments FROM messages WHERE id = $1 AND conversation_id = $2",
+        f"{MESSAGE_SELECT} WHERE m.id = $1 AND m.conversation_id = $2",
         message_id,
         conversation_id,
     )
-    if row is None:
-        return None
+    return None if row is None else _stored(box, row)
+
+
+# An agent's messages carry the agent's name (task 10.3): the display name, else a
+# neutral word, never their email address (the person may be outside the company).
+AGENT_FALLBACK_NAME = "Support"
+MESSAGE_SELECT = """
+    SELECT m.id, m.role, m.content_enc, m.citations, m.confidence, m.feedback,
+           m.created_at, m.attachments, u.display_name AS author_display_name
+    FROM messages m LEFT JOIN users u ON u.id = m.author_id
+"""
+
+
+def agent_name(display_name: str | None) -> str:
+    """How an agent is named to the person: their display name, else "Support"."""
+    return (display_name or "").strip() or AGENT_FALLBACK_NAME
+
+
+def _stored(box: Box, row: asyncpg.Record) -> StoredMessage:
+    author = agent_name(row["author_display_name"]) if row["role"] == "agent" else None
     return StoredMessage(
         id=row["id"],
         role=row["role"],
@@ -334,6 +361,7 @@ async def get_message(
         feedback=row["feedback"],
         created_at=row["created_at"],
         attachments=_json_list(row["attachments"]),
+        author_name=author,
     )
 
 

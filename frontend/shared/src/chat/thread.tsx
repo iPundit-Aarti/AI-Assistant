@@ -32,7 +32,7 @@ import {
 } from "../ui";
 import { type Assistant, uploadChatFile } from "./client";
 import { GrowingTextarea } from "./grow";
-import { MessageView, fileSize } from "./messages";
+import { HandoverBar, MessageView, fileSize } from "./messages";
 import type { ChatMessage, Citation, MessageFile } from "./state";
 import type { ChatController } from "./useChat";
 
@@ -41,7 +41,7 @@ const MAX_FILES = 5; // per message, as the server allows
 function convertMessage(message: ChatMessage): ThreadMessageLike {
   return {
     id: message.id,
-    role: message.role,
+    role: message.role === "user" ? "user" : "assistant", // an agent's reply too
     content: message.text,
     status:
       message.role === "user"
@@ -369,7 +369,16 @@ export function ChatThread({
             </div>
           )}
         </ThreadPrimitive.Viewport>
-        <div className="border-t border-border bg-surface px-4 pt-3 pb-2">
+        <div className="flex flex-col gap-2 border-t border-border bg-surface px-4 pt-3 pb-2">
+          {state.messages.length > 0 && (
+            <div className="mx-auto flex w-full max-w-[760px]">
+              <HandoverBar
+                state={state.handover.state}
+                agentName={state.handover.agentName}
+                onRequestHuman={onRequestHuman}
+              />
+            </div>
+          )}
           <Composer onStop={() => void stop()} container={container} />
         </div>
       </ThreadPrimitive.Root>

@@ -138,7 +138,7 @@ async def change_state(
             await conn.execute(
                 "UPDATE conversations SET state = $2 WHERE id = $1", conversation_id, new
             )
-        await _add_event(conn, conversation_id, event, reason, actor_id, note)
+        await add_event(conn, conversation_id, event, reason, actor_id, note)
         await audit.write(
             conn,
             actor_id,
@@ -157,7 +157,7 @@ async def record_offer(conn: asyncpg.Connection, conversation_id: uuid.UUID, rea
     if reason not in REASONS:
         raise InvalidTransition(f"Unknown handover reason: {reason}.")
     async with conn.transaction():
-        await _add_event(conn, conversation_id, "offered", reason, None, None)
+        await add_event(conn, conversation_id, "offered", reason, None, None)
         await audit.write(
             conn,
             None,
@@ -167,7 +167,7 @@ async def record_offer(conn: asyncpg.Connection, conversation_id: uuid.UUID, rea
         )
 
 
-async def _add_event(
+async def add_event(
     conn: asyncpg.Connection,
     conversation_id: uuid.UUID,
     event: str,
@@ -175,6 +175,7 @@ async def _add_event(
     actor_id: uuid.UUID | None,
     note: str | None,
 ) -> None:
+    """Add a `handover_events` row (no message text: notes and replies are kept elsewhere)."""
     await conn.execute(
         "INSERT INTO handover_events (conversation_id, event, reason, actor_id, note) "
         "VALUES ($1, $2, $3, $4, $5)",

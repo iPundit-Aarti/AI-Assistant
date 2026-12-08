@@ -79,6 +79,11 @@ export function PortalLayout() {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-end gap-3 border-b border-border px-6 py-3">
+          {me.user.is_agent && (
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/agent">Agent console</Link>
+            </Button>
+          )}
           <Button asChild variant="ghost" size="sm">
             <Link to="/chat">Open the chat</Link>
           </Button>

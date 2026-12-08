@@ -120,6 +120,7 @@ def test_signing_in_sets_a_safe_cookie_and_me_shows_the_user(client: TestClient,
         "email": "Admin@Example.com",
         "display_name": None,
         "is_admin": True,
+        "is_agent": False,  # task 10.3
     }
     assert len(body["csrf_token"]) >= 40
     cookie = response.headers["set-cookie"]

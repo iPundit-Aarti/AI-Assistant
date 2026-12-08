@@ -26,6 +26,7 @@ from lumen.api import (
     admin_settings,
     admin_sources,
     admin_widgets,
+    agent,
     assistant,
     auth,
     auth_oidc,
@@ -102,6 +103,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     app.include_router(citations.router)
     app.include_router(live.router)
     app.include_router(widget.router)
+    app.include_router(agent.router)
     for router in (
         admin_sources,
         admin_connectors,

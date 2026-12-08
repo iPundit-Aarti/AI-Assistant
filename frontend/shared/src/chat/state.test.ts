@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { type ChatState, chatReducer, emptyChat, fromSaved } from "./state";
+import {
+  type ChatState,
+  chatReducer,
+  emptyChat,
+  fromLive,
+  fromSaved,
+} from "./state";
 
 function asking(text = "How much leave?"): ChatState {
   return chatReducer(emptyChat, {
@@ -178,5 +184,62 @@ describe("chatReducer", () => {
       { id: "f1", name: "door.png", mime: "image/png", size: 10 },
     ]);
     expect(state.running).toBe(false);
+  });
+
+  // Talking to a person (task 10.3).
+  it("shows an agent's reply with their name and notes who handles it", () => {
+    const waiting = chatReducer(streamed(["done", { text: "20 days." }]), {
+      type: "handover",
+      state: "waiting_for_agent",
+    });
+    expect(waiting.handover).toEqual({
+      state: "waiting_for_agent",
+      agentName: null,
+    });
+    const reply = fromLive({
+      id: "m9",
+      role: "agent",
+      text: "Hi, I'm Alex.",
+      author_name: "Alex Agent",
+    });
+    const state = chatReducer(waiting, { type: "incoming", message: reply });
+    expect(state.messages.at(-1)).toMatchObject({
+      role: "agent",
+      text: "Hi, I'm Alex.",
+      authorName: "Alex Agent",
+    });
+    expect(state.handover).toEqual({
+      state: "with_agent",
+      agentName: "Alex Agent",
+    });
+    // The same message again (after a reconnect) isn't added twice.
+    expect(
+      chatReducer(state, { type: "incoming", message: reply }).messages,
+    ).toHaveLength(state.messages.length);
+  });
+
+  it("ignores the person's own messages and answers from live updates", () => {
+    const state = chatReducer(asking(), {
+      type: "incoming",
+      message: fromLive({ id: "q1-saved", role: "user", text: "How much?" }),
+    });
+    expect(state.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("goes back to the assistant when the agent returns the conversation", () => {
+    const withAgent = chatReducer(emptyChat, {
+      type: "handover",
+      state: "with_agent",
+      agentName: "Alex Agent",
+    });
+    expect(withAgent.handover.agentName).toBe("Alex Agent");
+    const back = chatReducer(withAgent, { type: "handover", state: "bot" });
+    expect(back.handover).toEqual({ state: "bot", agentName: null });
+  });
+
+  it("notes a person was asked for during an answer", () => {
+    const state = streamed(["handover", { state: "waiting_for_agent" }]);
+    expect(state.handover.state).toBe("waiting_for_agent");
+    expect(state.running).toBe(true); // the answer still finishes
   });
 });

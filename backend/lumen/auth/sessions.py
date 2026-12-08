@@ -48,6 +48,7 @@ class SignedIn:
     widget_id: uuid.UUID | None = None  # widget sessions: the widget
     origin: str | None = None  # widget sessions: the site that started it
     anonymous: bool = False  # a widget's anonymous visitor (users.kind)
+    is_agent: bool = False  # may answer handovers in the agent console (task 10.3)
 
 
 def new_token() -> str:
@@ -110,7 +111,8 @@ async def load_session(
     row = await conn.fetchrow(
         """
         SELECT s.user_id, s.data, s.last_seen_at, s.expires_at, now() AS now,
-               u.email, u.display_name, u.is_admin, u.status, u.kind AS user_kind,
+               u.email, u.display_name, u.is_admin, u.is_agent, u.status,
+               u.kind AS user_kind,
                s.kind <> 'widget' OR EXISTS (
                  SELECT FROM widgets w WHERE w.id::text = s.data->>'widget_id'
                ) AS widget_exists
@@ -147,6 +149,7 @@ async def load_session(
         widget_id=uuid.UUID(widget_id) if widget_id else None,
         origin=data.get("origin"),
         anonymous=row["user_kind"] != "person",
+        is_agent=row["is_agent"],
     )
 
 

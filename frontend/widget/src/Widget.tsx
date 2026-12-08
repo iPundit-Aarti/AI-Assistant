@@ -341,7 +341,7 @@ function ChatSession({
   const getContext = useCallback(() => bridge.context, [bridge]);
   const chat = useChat({ conversationId: null, messages: [], getContext });
   const [source, setSource] = useState<Citation | null>(null);
-  const { send, conversationId } = chat;
+  const { send, conversationId, requestHuman } = chat;
 
   useEffect(
     () =>
@@ -351,10 +351,10 @@ function ChatSession({
     [bridge, send],
   );
 
-  const onRequestHuman = useCallback(
-    () => emit("lumen-handover", { conversationId }),
-    [emit, conversationId],
-  );
+  // Ask Lumen for a person (task 10.3), and tell the host page.
+  const onRequestHuman = useCallback(() => {
+    void requestHuman().then(() => emit("lumen-handover", { conversationId }));
+  }, [emit, requestHuman, conversationId]);
   // The portal can switch "Talk to a person" off for this widget (task 7.3).
   const handover = assistant?.handover_enabled !== false;
 

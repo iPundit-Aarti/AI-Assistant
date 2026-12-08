@@ -57,6 +57,7 @@ class UserOut(BaseModel):
     email: str
     display_name: str | None
     is_admin: bool
+    is_agent: bool = False  # the agent console is theirs (task 10.3)
 
 
 class SessionOut(BaseModel):
@@ -85,7 +86,7 @@ async def login(
     """Sign in with email and password; sets the session cookie."""
     settings, limiter, address = settings_of(request), _limiter(request), _address(request)
     row = await conn.fetchrow(
-        "SELECT id, email, display_name, is_admin, password_hash, status FROM users "
+        "SELECT id, email, display_name, is_admin, is_agent, password_hash, status FROM users "
         "WHERE email = $1",
         body.email.strip(),
     )
@@ -124,6 +125,7 @@ async def login(
         email=row["email"],
         display_name=row["display_name"],
         is_admin=row["is_admin"],
+        is_agent=row["is_agent"],
     )
     return SessionOut(user=user, csrf_token=csrf)
 
@@ -154,6 +156,7 @@ async def me(user: Annotated[SignedIn, Depends(require_user)]) -> SessionOut:
             email=user.email,
             display_name=user.display_name,
             is_admin=user.is_admin,
+            is_agent=user.is_agent,
         ),
         csrf_token=user.csrf_token,
     )

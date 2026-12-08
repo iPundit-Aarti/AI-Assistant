@@ -58,6 +58,11 @@ export function setBearerToken(token: string | null): void {
   bearerToken = token;
 }
 
+/** The widget session's token, for live updates (sent as their first request). */
+export function getBearerToken(): string | null {
+  return bearerToken;
+}
+
 /** The sign-in headers for requests made outside `api`: the bearer token, or else the
  *  CSRF token. */
 export function authHeaders(): Record<string, string> {

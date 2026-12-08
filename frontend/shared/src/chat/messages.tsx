@@ -1,8 +1,9 @@
 /*
  * One message in the thread (DESIGN §17.2): the person's question with its files, or an
  * answer that streams as plain text growing in place (Markdown, citation chips), with
- * copy, regenerate and thumbs up/down under it. Also the low-confidence hint and the
- * placeholders for tool confirmation (task 8.1) and the handover offer (task 10.2).
+ * copy, regenerate and thumbs up/down under it; or a reply from a person in support,
+ * with their name (task 10.3). Also the low-confidence hint, the placeholder for tool
+ * confirmation (task 8.1), the handover offer and the "Talk to a person" bar (task 10.3).
  */
 import {
   Check,
@@ -357,6 +358,7 @@ export interface MessageViewProps {
 
 export function MessageView(props: MessageViewProps) {
   const { message } = props;
+  if (message.role === "agent") return <AgentMessage message={message} />;
   if (message.role === "user") {
     return (
       <div className="flex flex-col items-end gap-2">
@@ -368,6 +370,60 @@ export function MessageView(props: MessageViewProps) {
     );
   }
   return <AnswerView {...props} />;
+}
+
+/** A reply from a person in support: their name, then their words (plain text). */
+function AgentMessage({ message }: { message: ChatMessage }) {
+  const name = message.authorName ?? "Support";
+  return (
+    <div className="flex flex-col gap-1" data-testid="agent-message">
+      <p className="flex items-center gap-1.5 text-small font-medium text-muted">
+        <UserRound className="size-4" aria-hidden="true" />
+        {name}
+      </p>
+      <div className="whitespace-pre-wrap break-words">{message.text}</div>
+    </div>
+  );
+}
+
+/** Under the thread (task 10.3): "Talk to a person" while the assistant answers, else
+ *  who handles the conversation. The waiting message, cancelling and out-of-hours come
+ *  with task 10.4. */
+export function HandoverBar({
+  state,
+  agentName,
+  onRequestHuman,
+}: {
+  state: string;
+  agentName: string | null;
+  onRequestHuman?: () => void;
+}) {
+  if (state === "with_agent") {
+    return (
+      <p className="text-small text-muted" role="status">
+        You’re talking to {agentName ?? "a person from support"}.
+      </p>
+    );
+  }
+  if (state === "waiting_for_agent") {
+    return (
+      <p className="text-small text-muted" role="status">
+        A person will join this conversation soon.
+      </p>
+    );
+  }
+  if (state !== "bot" || !onRequestHuman) return null;
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="self-start"
+      onClick={onRequestHuman}
+    >
+      <UserRound aria-hidden="true" />
+      Talk to a person
+    </Button>
+  );
 }
 
 function AnswerView({

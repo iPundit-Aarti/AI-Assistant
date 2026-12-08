@@ -53,6 +53,7 @@ from lumen.chat.widget_settings import load_widget_chat
 from lumen.config import Settings
 from lumen.crypto.box import load_box
 from lumen.handover import triggers
+from lumen.handover.console import handling_agent_name
 from lumen.llm.gateway import Gateway
 from lumen.llm.store import load_profile, load_providers, record_usage
 from lumen.llm.types import Usage
@@ -92,10 +93,12 @@ class MessageOut(BaseModel):
     feedback: int | None
     created_at: datetime
     attachments: list[dict[str, Any]] = Field(default_factory=list)
+    author_name: str | None = None  # an agent's reply: the agent's name (task 10.3)
 
 
 class ConversationDetail(ConversationOut):
     messages: list[MessageOut]
+    agent_name: str | None = None  # with a person: who it is (task 10.3)
 
 
 class NewConversation(BaseModel):
@@ -211,6 +214,7 @@ async def read(
     messages = await list_messages(conn, box, conversation_id)
     return ConversationDetail(
         **_out(row).model_dump(),
+        agent_name=await handling_agent_name(conn, conversation_id),
         messages=[
             MessageOut(
                 id=m.id,
@@ -222,6 +226,7 @@ async def read(
                 feedback=m.feedback,
                 created_at=m.created_at,
                 attachments=m.attachments,
+                author_name=m.author_name,
             )
             for m in messages
         ],
