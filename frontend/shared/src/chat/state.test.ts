@@ -242,4 +242,49 @@ describe("chatReducer", () => {
     expect(state.handover.state).toBe("waiting_for_agent");
     expect(state.running).toBe(true); // the answer still finishes
   });
+
+  // Task 10.4: nobody available, waiting information, a message left for support.
+  const INFO = {
+    waiting_since: null,
+    usual_wait_minutes: 2,
+    wait_alert_seconds: 120,
+    can_leave_message: true,
+    contact_email: "priya@example.com",
+  };
+
+  it("says why nobody can join and keeps the conversation with the assistant", () => {
+    const state = chatReducer(emptyChat, {
+      type: "desk",
+      state: "bot",
+      info: INFO,
+      nobody: "outside_hours",
+      sentTo: null,
+    });
+    expect(state.handover.state).toBe("bot");
+    expect(state.desk).toEqual({
+      info: INFO,
+      nobody: "outside_hours",
+      sentTo: null,
+    });
+  });
+
+  it("forgets 'nobody available' and 'message sent' when the state changes", () => {
+    const left = chatReducer(emptyChat, {
+      type: "desk",
+      state: "bot",
+      info: INFO,
+      nobody: null,
+      sentTo: "priya@example.com",
+    });
+    // The same state again (the live update of our own change) keeps the note.
+    expect(
+      chatReducer(left, { type: "handover", state: "bot" }).desk.sentTo,
+    ).toBe("priya@example.com");
+    const waiting = chatReducer(left, {
+      type: "handover",
+      state: "waiting_for_agent",
+    });
+    expect(waiting.desk.sentTo).toBeNull();
+    expect(waiting.desk.info).toEqual(INFO);
+  });
 });

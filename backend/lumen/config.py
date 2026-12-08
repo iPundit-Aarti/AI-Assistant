@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PrivateAttr, field_validator
 from pydantic_settings import (
@@ -137,13 +138,61 @@ class JobsSettings(Section):
     process_memory_mb: int = 6144  # per pool process, Linux only; 0 = no limit
 
 
+Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+_TIME_RANGE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$")
+_EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
+
+class BusinessHours(Section):
+    """When people from support work (task 10.4, DESIGN §15.3 `handover.hours`): one
+    "HH:MM-HH:MM" range per open day, in `timezone`. A day that isn't listed is closed;
+    the end time is excluded and must come after the start (no ranges past midnight)."""
+
+    timezone: str = "UTC"
+    days: dict[Weekday, str] = Field(default_factory=dict)
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(f"unknown time zone: {value}") from None
+        return value
+
+    @field_validator("days")
+    @classmethod
+    def _time_ranges(cls, value: dict[Weekday, str]) -> dict[Weekday, str]:
+        for day, hours in value.items():
+            match = _TIME_RANGE.match(hours)
+            if match is None:
+                raise ValueError(f"{day}: write the hours as HH:MM-HH:MM, e.g. 09:00-17:30")
+            start = int(match[1]) * 60 + int(match[2])
+            end = int(match[3]) * 60 + int(match[4])
+            if end <= start:
+                raise ValueError(f"{day}: the end must come after the start")
+        return value
+
+
 class HandoverSettings(Section):
     enabled: bool = True
-    time_limit_minutes: int = 10
-    low_confidence_count: int = 2
-    thumbs_down_count: int = 2
+    time_limit_minutes: int = Field(default=10, ge=0, le=1440)
+    low_confidence_count: int = Field(default=2, ge=0, le=20)
+    thumbs_down_count: int = Field(default=2, ge=0, le=20)
     auto: bool = False
-    wait_alert_seconds: int = 120
+    wait_alert_seconds: int = Field(default=120, ge=0, le=86400)
+    # Task 10.4: None = always open. Outside these hours, or with no agent Available, a
+    # person can leave a message, emailed to `support_email` (SMTP set in the portal).
+    hours: BusinessHours | None = None
+    support_email: Annotated[str, Field(max_length=254)] = ""
+
+    @field_validator("support_email")
+    @classmethod
+    def _address(cls, value: str) -> str:
+        value = value.strip()
+        if value and not re.match(_EMAIL, value):
+            raise ValueError("the support email must be an address like help@example.com")
+        return value
 
 
 class MemorySettings(Section):

@@ -15,6 +15,7 @@ import {
   Toaster,
   type ChatMessage,
   type Handover,
+  type HandoverInfo,
   fromSaved,
   useChat,
 } from "@lumen/shared";
@@ -160,6 +161,7 @@ export function ConversationPage() {
         state: conversation.data.state,
         agentName: conversation.data.agent_name ?? null,
       }}
+      handoverInfo={conversation.data.handover ?? null}
     />
   );
 }
@@ -168,10 +170,12 @@ function ChatScreen({
   conversationId,
   initial,
   handover,
+  handoverInfo,
 }: {
   conversationId: string | null;
   initial: ChatMessage[];
   handover?: Handover;
+  handoverInfo?: HandoverInfo | null;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -215,6 +219,7 @@ function ChatScreen({
     onConversation,
     onAnswered,
     handover,
+    handoverInfo,
   });
   const { requestHuman } = chat;
   const onRequestHuman = useCallback(() => void requestHuman(), [requestHuman]);

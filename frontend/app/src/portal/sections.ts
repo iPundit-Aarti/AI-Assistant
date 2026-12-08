@@ -62,8 +62,8 @@ export const SECTIONS: Section[] = [
     label: "Handover",
     to: "/portal/handover",
     icon: MessageSquareShare,
-    available: false,
-  },
+    available: true,
+  }, // task 10.4
   { label: "Quality", to: "/portal/quality", icon: Gauge, available: false },
   { label: "Audit", to: "/portal/audit", icon: History, available: true }, // task 6.2
   {

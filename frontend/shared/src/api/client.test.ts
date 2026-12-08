@@ -157,6 +157,29 @@ describe("the widget's use of the client (task 7.2)", () => {
     );
   });
 
+  it("sends a re-addressed request's body whole, not as a stream (works over HTTP/1.1)", async () => {
+    // Copying a request with `new Request(url, request)` makes its body a stream, and
+    // Chromium sends streamed bodies only over HTTP/2: the widget's POSTs failed with
+    // ERR_ALPN_NEGOTIATION_FAILED (found by the 10.3 Check in task 10.4).
+    setApiBase("https://lumen.example.com");
+    setBearerToken("session-1");
+    fetchMock.mockResolvedValueOnce(reply(201, { id: "c1" }));
+    await api.POST("/api/conversations", { body: { remember: true } });
+    const request = fetchMock.mock.calls[0]?.[0] as Request;
+    expect(request.method).toBe("POST");
+    expect(request.headers.get("Content-Type")).toBe("application/json");
+    expect(await request.text()).toBe('{"remember":true}');
+  });
+
+  it("re-addresses a GET without a body", async () => {
+    setApiBase("https://lumen.example.com");
+    fetchMock.mockResolvedValueOnce(reply(200, []));
+    await api.GET("/api/conversations");
+    const request = fetchMock.mock.calls[0]?.[0] as Request;
+    expect(request.url).toBe("https://lumen.example.com/api/conversations");
+    expect(request.body).toBeNull();
+  });
+
   it("stays quiet about a 401 from /api/me behind a path too", async () => {
     setApiBase("https://portal.example.com/chatbot");
     const handler = vi.fn();

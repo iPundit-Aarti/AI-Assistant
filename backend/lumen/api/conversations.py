@@ -52,8 +52,10 @@ from lumen.chat.turn import AnswerDone, TurnContext, run_turn
 from lumen.chat.widget_settings import load_widget_chat
 from lumen.config import Settings
 from lumen.crypto.box import load_box
-from lumen.handover import triggers
+from lumen.handover import desk, triggers
 from lumen.handover.console import handling_agent_name
+from lumen.handover.leave import leave_message
+from lumen.handover.states import NobodyAvailable
 from lumen.llm.gateway import Gateway
 from lumen.llm.store import load_profile, load_providers, record_usage
 from lumen.llm.types import Usage
@@ -71,6 +73,9 @@ MAX_MESSAGE_CHARACTERS = 20_000
 # The page hint from the host page (task 7.1): a page or form name and a record ID.
 MAX_PAGE_CHARACTERS = 200
 MAX_RECORD_ID_CHARACTERS = 100
+# The "leave a message" form (task 10.4).
+MAX_LEFT_MESSAGE_CHARACTERS = 4000
+Address = Annotated[str, Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
 
 
 class ConversationOut(BaseModel):
@@ -96,9 +101,20 @@ class MessageOut(BaseModel):
     author_name: str | None = None  # an agent's reply: the agent's name (task 10.3)
 
 
+class HandoverInfo(BaseModel):
+    """What the chat shows about talking to a person (task 10.4, DESIGN §17.2)."""
+
+    waiting_since: datetime | None  # when the person asked, while they wait
+    usual_wait_minutes: int | None  # "Usual wait about N minutes"; None without history
+    wait_alert_seconds: int  # waiting longer than this: the message changes, form offered
+    can_leave_message: bool  # the "leave a message" form can send its email
+    contact_email: str | None  # prefilled in the form; None for a widget's visitor
+
+
 class ConversationDetail(ConversationOut):
     messages: list[MessageOut]
     agent_name: str | None = None  # with a person: who it is (task 10.3)
+    handover: HandoverInfo | None = None  # task 10.4
 
 
 class NewConversation(BaseModel):
@@ -154,9 +170,47 @@ class FeedbackOut(BaseModel):
 
 
 class HandoverOut(BaseModel):
-    """The conversation's state after asking for or cancelling a person."""
+    """The conversation's state after asking for or cancelling a person, or leaving a
+    message. `nobody_available`: asking found nobody who can join now (outside business
+    hours, or no agent Available, task 10.4); the person stays with the assistant and the
+    chat offers the "leave a message" form (when `info.can_leave_message`)."""
 
     state: str
+    nobody_available: Literal["outside_hours", "no_agent"] | None = None
+    info: HandoverInfo
+
+
+class LeaveMessageIn(BaseModel):
+    """The "leave a message" form (task 10.4): where support should answer, and the
+    message."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: Address
+    message: str = Field(min_length=1, max_length=MAX_LEFT_MESSAGE_CHARACTERS)
+
+    @field_validator("message")
+    @classmethod
+    def _words(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("write a message")
+        return value
+
+
+async def handover_info(
+    conn: asyncpg.Connection, settings: Settings, conversation_id: uuid.UUID, user_id: uuid.UUID
+) -> HandoverInfo:
+    """The waiting information and the form's set-up for this conversation."""
+    person = await conn.fetchrow("SELECT email, kind FROM users WHERE id = $1", user_id)
+    visitor = person is None or person["kind"] == "anonymous"
+    return HandoverInfo(
+        waiting_since=await desk.waiting_since(conn, conversation_id),
+        usual_wait_minutes=await desk.usual_wait_minutes(conn),
+        wait_alert_seconds=settings.handover.wait_alert_seconds,
+        can_leave_message=await desk.can_leave_message(conn, settings.handover),
+        contact_email=None if visitor else str(person["email"]),
+    )
 
 
 class Stopped(BaseModel):
@@ -210,11 +264,13 @@ async def read(
 ) -> ConversationDetail:
     """One of the person's conversations with its messages."""
     row = await get_conversation(conn, conversation_id, user.id)
-    box = await load_box(conn, settings_of(request))
+    settings = await load_runtime_settings(conn, settings_of(request))
+    box = await load_box(conn, settings)
     messages = await list_messages(conn, box, conversation_id)
     return ConversationDetail(
         **_out(row).model_dump(),
         agent_name=await handling_agent_name(conn, conversation_id),
+        handover=await handover_info(conn, settings, conversation_id, user.id),
         messages=[
             MessageOut(
                 id=m.id,
@@ -360,7 +416,8 @@ async def feedback(
     conversation_id = await set_feedback(conn, message_id, user.id, body.value, body.note)
     outcome = None
     if body.value == -1:
-        outcome = await triggers.after_feedback(conn, settings.handover, conversation_id)
+        runtime = await load_runtime_settings(conn, settings)  # the portal's handover page
+        outcome = await triggers.after_feedback(conn, runtime.handover, conversation_id)
     state = await conn.fetchval("SELECT state FROM conversations WHERE id = $1", conversation_id)
     return FeedbackOut(
         offer_human=outcome.reason if outcome and not outcome.started else None, state=state
@@ -376,18 +433,61 @@ async def ask_for_person(
 ) -> HandoverOut:
     """Ask for a person (the "Talk to a person" button or an accepted offer):
     `bot → waiting_for_agent`. 409 when handover is off here or the conversation isn't
-    with the assistant."""
+    with the assistant. When nobody can join now (task 10.4), the state stays `bot` and
+    `nobody_available` says why."""
     await get_conversation(conn, conversation_id, user.id)
-    change = await triggers.request(conn, settings.handover, conversation_id, user.id)
-    return HandoverOut(state=change.new)
+    runtime = await load_runtime_settings(conn, settings)
+    try:
+        change = await triggers.request(conn, runtime.handover, conversation_id, user.id)
+    except NobodyAvailable as nobody:
+        return HandoverOut(
+            state=await _state(conn, conversation_id),
+            nobody_available=nobody.reason,
+            info=await handover_info(conn, runtime, conversation_id, user.id),
+        )
+    return HandoverOut(
+        state=change.new, info=await handover_info(conn, runtime, conversation_id, user.id)
+    )
 
 
 @router.post("/conversations/{conversation_id}/handover/cancel", response_model=HandoverOut)
-async def cancel_person(conversation_id: uuid.UUID, user: User, conn: Conn) -> HandoverOut:
+async def cancel_person(
+    conversation_id: uuid.UUID, user: User, conn: Conn, settings: AppSettings
+) -> HandoverOut:
     """Stop waiting for a person: `waiting_for_agent → bot`. 409 when not waiting."""
     await get_conversation(conn, conversation_id, user.id)
     change = await triggers.cancel(conn, conversation_id, user.id)
-    return HandoverOut(state=change.new)
+    runtime = await load_runtime_settings(conn, settings)
+    return HandoverOut(
+        state=change.new, info=await handover_info(conn, runtime, conversation_id, user.id)
+    )
+
+
+@router.post("/conversations/{conversation_id}/handover/message", response_model=HandoverOut)
+async def leave_a_message(
+    conversation_id: uuid.UUID,
+    body: LeaveMessageIn,
+    user: User,
+    conn: Conn,
+    settings: AppSettings,
+) -> HandoverOut:
+    """The "leave a message" form (task 10.4, §15.3): email the message to the support
+    address, `Reply-To` the given email. A person who was waiting goes back to the
+    assistant. 409 when the form isn't set up or a person is already answering, 429 after
+    too many messages, 502 when the email server refuses (nothing changes then)."""
+    await get_conversation(conn, conversation_id, user.id)
+    runtime = await load_runtime_settings(conn, settings)
+    state = await leave_message(conn, runtime, conversation_id, user.id, body.email, body.message)
+    return HandoverOut(
+        state=state, info=await handover_info(conn, runtime, conversation_id, user.id)
+    )
+
+
+async def _state(conn: asyncpg.Connection, conversation_id: uuid.UUID) -> str:
+    state: str = await conn.fetchval(
+        "SELECT state FROM conversations WHERE id = $1", conversation_id
+    )
+    return state
 
 
 def _stream(

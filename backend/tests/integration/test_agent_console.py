@@ -37,7 +37,8 @@ MODEL_TEXT = "You get 20 days of leave."
 @pytest.fixture
 def user(env: dict[str, Any]) -> TestClient:
     """A signed-in person; the admin account is an agent called Alex Agent, and a second
-    agent exists."""
+    agent is Available (task 10.4: with nobody available, a person can only leave a
+    message)."""
     forget()
     add_model(env["dsn"], reply=MODEL_TEXT)
     query(
@@ -47,8 +48,8 @@ def user(env: dict[str, Any]) -> TestClient:
     )
     query(
         env["dsn"],
-        "INSERT INTO users (id, email, password_hash, is_agent, display_name) "
-        "VALUES ($1, $2, $3, true, 'Sam Second')",
+        "INSERT INTO users (id, email, password_hash, is_agent, agent_status, display_name) "
+        "VALUES ($1, $2, $3, true, 'available', 'Sam Second')",
         uuid7(),
         SECOND_AGENT,
         hash_password(PASSWORD),

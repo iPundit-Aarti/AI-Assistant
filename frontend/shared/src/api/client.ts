@@ -94,11 +94,23 @@ export function onUnauthorized(handler: (() => void) | null): void {
 const answeredPath = new WeakMap<Response, string>();
 
 const csrf: Middleware = {
-  onRequest({ request }) {
+  async onRequest({ request }) {
     let sent = request;
     if (apiBase) {
+      // Read the body first: `new Request(url, request)` would send it as a stream,
+      // which Chromium allows only over HTTP/2 (ERR_ALPN_NEGOTIATION_FAILED over
+      // HTTP/1.1, as behind many proxies).
       const url = new URL(request.url);
-      sent = new Request(apiBase + url.pathname + url.search, request);
+      const body = SAFE_METHODS.has(request.method)
+        ? null
+        : await request.arrayBuffer();
+      sent = new Request(apiBase + url.pathname + url.search, {
+        method: request.method,
+        headers: request.headers,
+        body: body && body.byteLength > 0 ? body : null,
+        credentials: request.credentials,
+        signal: request.signal,
+      });
     }
     if (bearerToken) {
       sent.headers.set("Authorization", `Bearer ${bearerToken}`);

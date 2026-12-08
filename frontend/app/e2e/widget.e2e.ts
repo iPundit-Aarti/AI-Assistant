@@ -85,7 +85,10 @@ test("a widget is added, its secret shown once, and the preview follows the acce
     .poll(() => background(page, "widget-preview-launcher"))
     .toBe("rgb(185, 28, 28)");
   await expect(page.getByText(secret)).toHaveCount(0);
-  await expect(page.getByLabel("Embed code")).toContainText('widget-id="');
+  // The section and its code block are both named "Embed code" (task 7.3).
+  await expect(page.getByRole("region", { name: "Embed code" })).toContainText(
+    'widget-id="',
+  );
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 

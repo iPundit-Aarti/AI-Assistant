@@ -434,3 +434,19 @@ export const widgetQuery = (widgetId: string) =>
         }),
       ),
   });
+
+// --- Handover (task 10.4) ----------------------------------------------------------------
+
+export type HandoverPage = Schema<"HandoverPage">;
+export type HandoverSettings = Schema<"HandoverSettings">;
+export type Agent = Schema<"AgentOut">;
+
+export const handoverQuery = queryOptions({
+  queryKey: ["handover"],
+  queryFn: () => call(api.GET("/api/admin/handover")),
+});
+
+export const agentsQuery = queryOptions({
+  queryKey: ["handover", "agents"],
+  queryFn: () => call(api.GET("/api/admin/handover/agents")),
+});

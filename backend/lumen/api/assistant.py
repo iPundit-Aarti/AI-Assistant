@@ -24,6 +24,7 @@ from lumen.api.deps import SignedIn, db_connection, require_user, settings_of
 from lumen.chat.prompt import greeting_text, load_persona
 from lumen.chat.widget_settings import load_widget_chat
 from lumen.config import Settings
+from lumen.runtime_settings import load_runtime_settings
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -53,6 +54,7 @@ async def get_assistant(
 ) -> AssistantOut:
     """The assistant's name and greeting, with the widget's own settings in a widget."""
     persona = await load_persona(conn)
+    settings = await load_runtime_settings(conn, settings)  # the portal's Handover page
     widget = await load_widget_chat(conn, user.widget_id) if user.widget_id else None
     if widget is None:
         return AssistantOut(

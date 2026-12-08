@@ -13,7 +13,7 @@ import asyncpg
 
 from lumen.config import HandoverSettings
 from lumen.handover import triggers
-from lumen.handover.states import HandoverUnavailable, InvalidTransition
+from lumen.handover.states import HandoverUnavailable, InvalidTransition, NobodyAvailable
 
 REQUEST_HUMAN = "request_human"
 
@@ -53,6 +53,14 @@ async def request_human(
         await triggers.request(conn, settings, conversation_id, user_id)
     except HandoverUnavailable:
         return ToolOutput("Talking to a person isn't available here.", ok=False)
+    except NobodyAvailable:
+        # Task 10.4: outside business hours or no agent Available.
+        return ToolOutput(
+            "No one from the support team is available right now. Tell the user they can "
+            "press Talk to a person below the chat to leave a message for the support team, "
+            "or try again later.",
+            ok=False,
+        )
     except InvalidTransition:
         return ToolOutput(
             "A person has already been asked for, or is already handling this conversation.",
