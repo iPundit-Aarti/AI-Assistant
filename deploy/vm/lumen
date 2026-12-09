@@ -13,5 +13,6 @@ exec runuser -u lumen -- env \
   HOME=/var/lib/lumen \
   LUMEN_CONFIG=/etc/lumen/lumen.yaml \
   HF_HOME=/var/lib/lumen/models/hf-home \
+  HF_HUB_OFFLINE=1 \
   PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring \
   /opt/lumen/venv/bin/lumen "$@"

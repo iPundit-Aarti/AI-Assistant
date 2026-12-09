@@ -13,6 +13,8 @@ WorkingDirectory=/var/lib/lumen
 Environment=HOME=/var/lib/lumen
 Environment=LUMEN_CONFIG=/etc/lumen/lumen.yaml
 Environment=HF_HOME=/var/lib/lumen/models/hf-home
+# Models are downloaded by `lumen init`; never check Hugging Face while running.
+Environment=HF_HUB_OFFLINE=1
 Environment=PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring
 ExecStart=/opt/lumen/venv/bin/lumen worker
 Restart=on-failure
