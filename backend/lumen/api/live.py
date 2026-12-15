@@ -23,8 +23,14 @@ The browser sends small JSON requests and gets a reply to each:
 (`{"type": "subscribe", "conversation_id": "…"}` and so on.)
 
 Refusals are `{"type": "error", "code": "not_found" | "agents_only" | "bad_request" |
-"too_many" | "unavailable"}`; someone else's conversation is `not_found`, like in the
-REST API. Events (`message.new`, `conversation.state`, `queue.changed`) come from the hub.
+"too_many" | "unavailable" | "slow_down"}`; someone else's conversation is `not_found`,
+like in the REST API. Events (`message.new`, `conversation.state`, `queue.changed`) come
+from the hub.
+
+Limits (task 11.2): one person may have `security.live_sockets_per_person` sockets open in
+this process; one more is closed at once (1013, try again later; the browser reconnects
+later by itself). A socket may send `security.live_requests_per_minute` requests; beyond
+that each one gets `slow_down` and is not carried out.
 """
 
 from __future__ import annotations
@@ -39,6 +45,7 @@ from urllib.parse import urlsplit
 import asyncpg
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from lumen.auth.limits import RateLimit, take
 from lumen.auth.sessions import COOKIE, SignedIn, load_session, session_is_valid
 from lumen.auth.widgets import normalise_origin
 from lumen.config import Settings
@@ -53,6 +60,7 @@ from lumen.handover.live import (
 router = APIRouter(prefix="/api", tags=["live"])
 
 POLICY_VIOLATION = 1008  # WebSocket close code: not signed in, another site, session ended
+TRY_AGAIN_LATER = 1013  # WebSocket close code: this person has too many sockets open
 SESSION_CHECK_SECONDS = 60.0
 AUTH_SECONDS = 5.0  # how long a socket without a cookie session may take to send `auth`
 MAX_TOKEN_CHARACTERS = 200
@@ -94,14 +102,23 @@ async def live(websocket: WebSocket) -> None:
             return
         await websocket.send_json({"type": "signed_in"})
 
+    most: int = websocket.app.state.live_sockets_per_person
+    if most and hub.sockets_of(user.id) >= most:
+        with contextlib.suppress(RuntimeError):
+            await websocket.close(code=TRY_AGAIN_LATER)
+        return
     # Agents use only the web app (a widget session never reaches the agent queue).
     is_agent = user.is_agent and user.kind == "web"
     subscriber = Subscriber(user.id, is_agent, websocket.send_json)
     hub.add(subscriber)
     checker = asyncio.create_task(_close_when_session_ends(websocket, pool, user, settings))
+    requests = RateLimit(websocket.app.state.live_requests_per_minute, 60)
     try:
         while True:
             text = await websocket.receive_text()
+            if take([requests], "socket"):
+                await subscriber.send(_error("slow_down"))
+                continue
             reply = await _answer(text, subscriber, pool, hub)
             await subscriber.send(reply)
     except WebSocketDisconnect:

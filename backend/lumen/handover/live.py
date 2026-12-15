@@ -120,6 +120,10 @@ class Hub:
     def remove(self, subscriber: Subscriber) -> None:
         self.subscribers.discard(subscriber)
 
+    def sockets_of(self, user_id: uuid.UUID) -> int:
+        """How many sockets this person has open in this process (task 11.2)."""
+        return sum(1 for subscriber in self.subscribers if subscriber.user_id == user_id)
+
     async def _listen(self) -> None:
         """Keep a `LISTEN` connection open, reconnecting while the database is away (a
         failure is logged once, not at every retry)."""

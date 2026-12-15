@@ -116,6 +116,14 @@ def env(
             "storage": {"files_path": str(tmp_path / "files")},
             "search": {"embedder": "fake"},
             "ingest": {"pii_screener": "keyword_test"},
+            # No rate limits (task 11.2): suites like the access leak test ask hundreds of
+            # questions. tests/security sets small limits on the app where it checks them.
+            "security": {
+                "chat_per_minute": 0,
+                "chat_per_hour": 0,
+                "live_sockets_per_person": 0,
+                "live_requests_per_minute": 0,
+            },
         }
     )
 

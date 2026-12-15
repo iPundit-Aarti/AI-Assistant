@@ -106,7 +106,15 @@ def main() -> None:
                 "database": {"url": dsn, "worker_url": dsn, "admin_url": dsn},
                 "server": {"public_url": f"http://127.0.0.1:{PORT}"},
                 "storage": {"files_path": str(work / "files")},
-                "security": {"key_provider": "file", "secrets_path": str(work / "secrets")},
+                "security": {
+                    "key_provider": "file",
+                    "secrets_path": str(work / "secrets"),
+                    # One backend for every browser test: no rate limits (task 11.2).
+                    "chat_per_minute": 0,
+                    "chat_per_hour": 0,
+                    "live_sockets_per_person": 0,
+                    "live_requests_per_minute": 0,
+                },
                 "search": {"embedder": "fake"},
                 "jobs": {"process_document_workers": 1},
             }
