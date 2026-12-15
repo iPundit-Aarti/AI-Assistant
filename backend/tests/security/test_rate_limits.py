@@ -35,6 +35,15 @@ class Clock:
         return self.now
 
 
+def someone_else(client: TestClient) -> TestClient:
+    """Sign in a second person from the same address (like every employee behind the
+    portal's bridge). The new client shares `client`'s event loop: the app's database pools
+    belong to that loop, and a client without one would run each request on a new loop."""
+    other = TestClient(client.app, base_url=BASE_URL)
+    other.portal = client.portal
+    return sign_in(other, "admin@example.com")
+
+
 # --- The counter ------------------------------------------------------------------------------
 
 
@@ -110,8 +119,7 @@ def test_limits_count_per_person_not_per_address(env: dict[str, Any], user: Test
     mine = new_conversation(user)
     assert ask(user, mine, "How much leave?").status_code == 202
     assert ask(user, new_conversation(user), "And sick leave?").status_code == 429
-    # Someone else from the same address (like every employee behind the portal's bridge).
-    other = sign_in(TestClient(user.app, base_url=BASE_URL), "admin@example.com")
+    other = someone_else(user)
     assert ask(other, new_conversation(other), "How much leave?").status_code == 202
     poll(user, mine)
 
@@ -127,7 +135,7 @@ def ping(ws: Any) -> dict[str, Any]:
 
 def test_one_person_may_open_only_so_many_live_sockets(user: TestClient) -> None:
     user.app.state.live_sockets_per_person = 2  # type: ignore[attr-defined]
-    other = sign_in(TestClient(user.app, base_url=BASE_URL), "admin@example.com")
+    other = someone_else(user)
     with connect(user) as one, connect(user) as two:
         assert ping(one) == ping(two) == {"type": "pong"}
         with connect(user) as three:
