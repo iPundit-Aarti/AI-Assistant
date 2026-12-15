@@ -1,6 +1,7 @@
 """Conversations API (task 5.3, DESIGN §18, §18.1): the person's own conversations, sending
-a message (the answer streams back as Server-Sent Events), stop, regenerate and feedback;
-asking for a person and cancelling (task 10.2).
+a message (the answer streams back as Server-Sent Events), stop, regenerate, editing the
+last question (pilot request 2026-12-14) and feedback; asking for a person and cancelling
+(task 10.2).
 
 Every route works only on the signed-in person's own conversations; anything else is
 "not found" (§6.4, tested in the access leak suite, task 5.6). Message text is encrypted
@@ -38,6 +39,7 @@ from lumen.chat.prompt import PageContext, load_persona
 from lumen.chat.store import (
     ConversationRow,
     NothingToRegenerate,
+    check_editable,
     create_conversation,
     delete_conversation,
     get_conversation,
@@ -47,7 +49,14 @@ from lumen.chat.store import (
     set_feedback,
     update_conversation,
 )
-from lumen.chat.stream import RunningAnswers, add_title, error_payload, event_for, sse
+from lumen.chat.stream import (
+    AnswerRunning,
+    RunningAnswers,
+    add_title,
+    error_payload,
+    event_for,
+    sse,
+)
 from lumen.chat.turn import AnswerDone, TurnContext, run_turn
 from lumen.chat.widget_settings import load_widget_chat
 from lumen.config import Settings
@@ -147,6 +156,21 @@ class NewMessage(BaseModel):
     # False: answer 202 at once and write the answer in the background; the caller polls
     # GET /api/conversations/{id} (`answering`, `answer_error`). For server-to-server
     # callers that can't hold a long request (pilot fix 2026-12-09). Left out: stream.
+    wait: bool | None = None
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("the message is empty")
+        return value
+
+
+class EditedQuestion(BaseModel):
+    """The new text of the person's last question (the Edit button)."""
+
+    text: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARACTERS)
+    # As in NewMessage: False answers 202 at once and the caller polls; left out: stream.
     wait: bool | None = None
 
     @field_validator("text")
@@ -428,6 +452,29 @@ async def regenerate(
     return _event_stream(_start_answer(request, user, conversation_id, "", regenerate=True))
 
 
+@router.post(
+    "/conversations/{conversation_id}/edit",
+    responses={202: {"model": AnswerStarted, "description": "`wait: false`: answer started"}},
+)
+async def edit_last(
+    conversation_id: uuid.UUID, body: EditedQuestion, request: Request, user: User, conn: Conn
+) -> Response:
+    """Edit the person's last question and answer it again (pilot request 2026-12-14):
+    its text is replaced, the answers after it are removed, and the new answer streams
+    back as for a new message (or 202 with `wait: false`). Its files stay attached. 409
+    while an answer is being written, while a person from support is asked for or
+    answering, or when a person's reply came after the question."""
+    conversation = await get_conversation(conn, conversation_id, user.id)
+    if _running(request).is_running(conversation_id):
+        raise AnswerRunning("An answer is already being written in this conversation.")
+    await check_editable(conn, conversation)
+    events = _start_answer(request, user, conversation_id, body.text, regenerate=True, edited=True)
+    if body.wait is False:
+        started = AnswerStarted(conversation_id=conversation_id)
+        return JSONResponse(started.model_dump(mode="json"), status_code=202)
+    return _event_stream(events)
+
+
 @router.post("/conversations/{conversation_id}/stop", response_model=Stopped)
 async def stop(conversation_id: uuid.UUID, request: Request, user: User, conn: Conn) -> Stopped:
     """Stop the answer being written; `stopped` is false if none was running."""
@@ -525,6 +572,7 @@ def _start_answer(
     text: str,
     *,
     regenerate: bool,
+    edited: bool = False,
     file_ids: list[uuid.UUID] | None = None,
     page: PageContext | None = None,
 ) -> asyncio.Queue[str | None]:
@@ -552,6 +600,7 @@ def _start_answer(
                         text,
                         stop=stop_signal,
                         regenerate=regenerate,
+                        edited=edited,
                         file_ids=file_ids or (),
                         page=page,
                     ):

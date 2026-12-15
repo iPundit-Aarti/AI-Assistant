@@ -1,6 +1,6 @@
 /*
- * One conversation on screen (task 6.1): its messages, sending, regenerating, stopping
- * and feedback. A new chat has no conversation until the first message or file; it is
+ * One conversation on screen (task 6.1): its messages, sending, regenerating, editing
+ * the last question (pilot request 2026-12-14), stopping and feedback. A new chat has no conversation until the first message or file; it is
  * created then and reported through `onConversation`.
  *
  * Talking to a person (task 10.3): `requestHuman` asks for one. While a person is asked
@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 import { ApiError, type LiveEvent, openLive } from "../api";
+import { toast } from "../ui";
 import {
   type HandoverAnswer,
   type HandoverInfo,
@@ -72,6 +73,8 @@ export interface ChatController {
   ensureConversation: () => Promise<string>;
   send: (text: string, files?: MessageFile[]) => Promise<void>;
   regenerate: () => Promise<void>;
+  /** Give the last question new text and answer it again. */
+  edit: (text: string) => Promise<void>;
   stop: () => Promise<void>;
   feedback: (messageId: string, value: 1 | -1, note?: string) => Promise<void>;
   /** Ask for a person (task 10.3). */
@@ -126,8 +129,12 @@ export function useChat(options: ChatOptions): ChatController {
     }
   }, [onConversation]);
 
+  /** Stream one answer; returns the error that stopped it before it started, if any. */
   const run = useCallback(
-    async (id: string, request: Parameters<typeof streamAnswer>[1]) => {
+    async (
+      id: string,
+      request: Parameters<typeof streamAnswer>[1],
+    ): Promise<unknown> => {
       let ended = false;
       try {
         await streamAnswer(id, request, (event: SseEvent) => {
@@ -135,8 +142,10 @@ export function useChat(options: ChatOptions): ChatController {
           dispatch({ type: "event", event });
         });
         if (!ended) dispatch({ type: "failed", error: CUT_OFF });
+        return null;
       } catch (error) {
         dispatch({ type: "failed", error: errorText(error) });
+        return error;
       } finally {
         onAnswered?.(id);
       }
@@ -171,6 +180,33 @@ export function useChat(options: ChatOptions): ChatController {
     dispatch({ type: "regenerating", pendingId: localId() });
     await run(id, "regenerate");
   }, [run]);
+
+  const edit = useCallback(
+    async (text: string) => {
+      const id = idRef.current;
+      if (!id) return;
+      dispatch({ type: "editing", text, pendingId: localId() });
+      const error = await run(id, { edit: text });
+      // Refused (a person joined, or the text was not accepted): nothing was changed
+      // on the server, so show the conversation as it is saved.
+      if (
+        error instanceof ApiError &&
+        error.status >= 400 &&
+        error.status < 500
+      ) {
+        toast.error(error.message);
+        await getConversation(id)
+          .then((detail) =>
+            dispatch({
+              type: "loaded",
+              messages: detail.messages.map(fromSaved),
+            }),
+          )
+          .catch(() => undefined);
+      }
+    },
+    [run],
+  );
 
   const stop = useCallback(async () => {
     if (idRef.current) await stopAnswer(idRef.current).catch(() => undefined);
@@ -261,6 +297,7 @@ export function useChat(options: ChatOptions): ChatController {
     ensureConversation,
     send,
     regenerate,
+    edit,
     stop,
     feedback,
   };

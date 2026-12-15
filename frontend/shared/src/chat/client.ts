@@ -190,29 +190,40 @@ export async function uploadChatFile(
   return (await response.json()) as ChatFile;
 }
 
+/** What `streamAnswer` asks for: a new message, the last answer again, or the last
+ * question edited (`edit` = its new text) and answered again. */
+export type AnswerRequest =
+  | { text: string; fileIds: string[]; context?: PageContext | null }
+  | "regenerate"
+  | { edit: string };
+
+function answerCall(request: AnswerRequest): { path: string; body?: string } {
+  if (request === "regenerate") return { path: "regenerate" };
+  if ("edit" in request)
+    return { path: "edit", body: JSON.stringify({ text: request.edit }) };
+  return { path: "messages", body: JSON.stringify(messageBody(request)) };
+}
+
 /**
- * Send a message (or regenerate the last answer) and pass each stream event to
- * `onEvent` until the answer ends. Errors before the stream starts become an ApiError.
+ * Send a message (or regenerate the last answer, or edit the last question) and pass
+ * each stream event to `onEvent` until the answer ends. Errors before the stream
+ * starts become an ApiError.
  */
 export async function streamAnswer(
   conversationId: string,
-  request:
-    | { text: string; fileIds: string[]; context?: PageContext | null }
-    | "regenerate",
+  request: AnswerRequest,
   onEvent: (event: SseEvent) => void,
 ): Promise<void> {
-  const regenerate = request === "regenerate";
+  const { path, body } = answerCall(request);
   let response: Response;
   try {
     response = await fetch(
-      apiUrl(
-        `/api/conversations/${conversationId}/${regenerate ? "regenerate" : "messages"}`,
-      ),
+      apiUrl(`/api/conversations/${conversationId}/${path}`),
       {
         method: "POST",
-        headers: headers(!regenerate),
+        headers: headers(body !== undefined),
         credentials: "same-origin",
-        body: regenerate ? undefined : JSON.stringify(messageBody(request)),
+        body,
       },
     );
   } catch {

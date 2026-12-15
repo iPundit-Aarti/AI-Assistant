@@ -37,6 +37,14 @@ class NothingToRegenerate(LumenError):
     status = 409
 
 
+class CannotEdit(LumenError):
+    """The last question can't be edited now (a person is asked for or answering, or a
+    person's reply came after it)."""
+
+    code = "conflict"
+    status = 409
+
+
 @dataclass(frozen=True)
 class ConversationRow:
     """A conversation as the person's list shows it."""
@@ -484,3 +492,51 @@ async def prepare_regenerate(
     )
     file_ids = [uuid.UUID(str(a["file_id"])) for a in _json_list(row["attachments"])]
     return box.decrypt("messages", row["content_enc"]).decode("utf-8"), file_ids
+
+
+# --- Editing the last question (pilot request 2026-12-14) -----------------------------------
+
+HANDOVER_STATES = ("waiting_for_agent", "with_agent")
+
+
+async def check_editable(conn: asyncpg.Connection, conversation: ConversationRow) -> None:
+    """Raise unless the person's last question may be edited: there is one, nobody from
+    support is asked for or answering, and only answers from the assistant follow it."""
+    if conversation.state in HANDOVER_STATES:
+        raise CannotEdit("You can't edit a question while a person from support is involved.")
+    row = await conn.fetchrow(
+        "SELECT id, created_at FROM messages WHERE conversation_id = $1 AND role = 'user' "
+        "ORDER BY created_at DESC, id DESC LIMIT 1",
+        conversation.id,
+    )
+    if row is None:
+        raise NothingToRegenerate("There is no question to edit.")
+    others_after = await conn.fetchval(
+        "SELECT EXISTS (SELECT FROM messages WHERE conversation_id = $1 "
+        "AND role <> 'assistant' AND (created_at, id) > ($2, $3))",
+        conversation.id,
+        row["created_at"],
+        row["id"],
+    )
+    if others_after:
+        raise CannotEdit("Only your last question can be edited.")
+
+
+async def edit_last_question(
+    conn: asyncpg.Connection, box: Box, conversation_id: uuid.UUID, text: str
+) -> uuid.UUID:
+    """Replace the text of the person's last question (encrypted, its files kept) and
+    return its ID. The answers after it are removed by `prepare_regenerate`."""
+    message_id: uuid.UUID | None = await conn.fetchval(
+        "SELECT id FROM messages WHERE conversation_id = $1 AND role = 'user' "
+        "ORDER BY created_at DESC, id DESC LIMIT 1",
+        conversation_id,
+    )
+    if message_id is None:
+        raise NothingToRegenerate("There is no question to edit.")
+    await conn.execute(
+        "UPDATE messages SET content_enc = $2 WHERE id = $1",
+        message_id,
+        box.encrypt("messages", text.encode("utf-8")),
+    )
+    return message_id

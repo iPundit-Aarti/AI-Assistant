@@ -34,7 +34,12 @@ import { type Assistant, uploadChatFile } from "./client";
 import { GrowingTextarea } from "./grow";
 import { HandoverBar } from "./handover";
 import { MessageView, fileSize } from "./messages";
-import type { ChatMessage, Citation, MessageFile } from "./state";
+import {
+  type ChatMessage,
+  type Citation,
+  type MessageFile,
+  lastQuestionIndex,
+} from "./state";
 import type { ChatController } from "./useChat";
 
 const MAX_FILES = 5; // per message, as the server allows
@@ -310,6 +315,7 @@ export function ChatThread({
     send,
     stop,
     regenerate,
+    edit,
     feedback,
     ensureConversation,
     cancelHuman,
@@ -347,6 +353,16 @@ export function ChatThread({
   const lastAnswer = [...state.messages]
     .reverse()
     .find((m) => m.role === "assistant");
+  // Only the last question can be edited (pilot request 2026-12-14): not while an
+  // answer is written, nor once support is involved or a person replied after it.
+  const questionAt = lastQuestionIndex(state.messages);
+  const lastQuestion = state.messages[questionAt];
+  const editable =
+    chat.conversationId !== null &&
+    !state.running &&
+    state.handover.state !== "waiting_for_agent" &&
+    state.handover.state !== "with_agent" &&
+    !state.messages.slice(questionAt + 1).some((m) => m.role === "agent");
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
@@ -366,9 +382,11 @@ export function ChatThread({
                     <MessageView
                       message={ours}
                       isLastAnswer={ours === lastAnswer}
+                      canEdit={editable && ours === lastQuestion}
                       running={state.running}
                       onOpenCitation={onOpenCitation}
                       onRegenerate={() => void regenerate()}
+                      onEdit={(text) => void edit(text)}
                       onFeedback={feedback}
                       onRequestHuman={onRequestHuman}
                       container={container}
