@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -28,7 +28,10 @@ describe("AnswerText", () => {
     );
     expect(screen.getByText("20 days").tagName).toBe("STRONG");
     const chip = screen.getByRole("button", { name: "Source 1: Leave policy" });
-    await userEvent.click(chip);
+    // A plain click: userEvent's click also hovers and focuses the chip, and each starts
+    // the preview's open timer; Radix keeps only the last one, so the first one fires
+    // after the test file's window is gone ("window is not defined" on CI, 2026-12-15).
+    fireEvent.click(chip);
     expect(onOpen).toHaveBeenCalledWith(LEAVE);
     // [2] has no source: it stays text, not a chip
     expect(screen.queryByRole("button", { name: /Source 2/ })).toBeNull();
