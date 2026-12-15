@@ -78,3 +78,58 @@ async def test_without_a_stop_everything_streams() -> None:
 
     assert [v async for v in until_stopped(numbers(), asyncio.Event())] == [0, 1, 2]
     assert [v async for v in until_stopped(numbers(), None)] == [0, 1, 2]
+
+
+# --- Pilot fix 2026-12-09: answers in the background, read by polling ------------------------
+
+
+def test_a_running_answer_is_reported_until_it_finishes() -> None:
+    running = RunningAnswers()
+    conversation_id = uuid.uuid4()
+    assert running.is_running(conversation_id) is False
+    stop = running.start(conversation_id)
+    assert running.is_running(conversation_id) is True
+    running.finish(conversation_id, stop)
+    assert running.is_running(conversation_id) is False
+
+
+def test_a_failure_is_kept_until_the_next_question() -> None:
+    running = RunningAnswers()
+    conversation_id = uuid.uuid4()
+    stop = running.start(conversation_id)
+    running.fail(conversation_id, "The AI model didn't respond. Please try again.")
+    running.finish(conversation_id, stop)
+    assert running.last_error(conversation_id) == "The AI model didn't respond. Please try again."
+    running.start(conversation_id)
+    assert running.last_error(conversation_id) is None
+
+
+def test_only_the_newest_failures_are_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    from lumen.chat import stream
+
+    monkeypatch.setattr(stream, "MAX_ERRORS", 2)
+    running = RunningAnswers()
+    first, second, third = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    for conversation_id in (first, second, third):
+        running.fail(conversation_id, "failed")
+    assert running.last_error(first) is None
+    assert running.last_error(second) == running.last_error(third) == "failed"
+
+
+async def test_background_answers_are_kept_and_cancelled_when_the_app_stops() -> None:
+    running = RunningAnswers()
+    cancelled = asyncio.Event()
+
+    async def answer() -> None:
+        try:
+            await asyncio.sleep(30)  # a slow answer
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    task = asyncio.create_task(answer())
+    running.keep(task)
+    await asyncio.sleep(0)
+    await running.cancel_all()
+    assert cancelled.is_set()
+    assert task.done()

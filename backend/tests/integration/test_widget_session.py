@@ -474,3 +474,43 @@ def test_cors_follows_widget_changes(env: dict[str, Any], widget: dict[str, Any]
     assert (
         "access-control-allow-origin" not in preflight(client, "/api/conversations", SITE).headers
     )
+
+
+# --- Pilot fix 2026-12-09: a server-side bridge signs in for every question -------------------
+
+
+def test_ended_widget_sessions_are_removed_at_the_next_sign_in(
+    env: dict[str, Any], widget: dict[str, Any]
+) -> None:
+    client = env["client"]
+    assert start(client, widget, host_token(widget)).status_code == 201
+    query(env["dsn"], "UPDATE sessions SET expires_at = now() - interval '1 minute'")
+    web_before = query(env["dsn"], "SELECT count(*) AS n FROM sessions WHERE kind = 'web'")
+    assert start(client, widget, host_token(widget)).status_code == 201
+    assert len(query(env["dsn"], "SELECT id FROM sessions WHERE kind = 'widget'")) == 1
+    # Only widget sessions are removed here; web sessions are left alone.
+    web_after = query(env["dsn"], "SELECT count(*) AS n FROM sessions WHERE kind = 'web'")
+    assert web_after[0]["n"] == web_before[0]["n"]
+
+
+def test_a_bridge_signing_in_for_every_question_keeps_one_conversation(
+    env: dict[str, Any], widget: dict[str, Any]
+) -> None:
+    """The company portal's PHP: a new token and session for every question, only the
+    conversation ID kept, the answer polled (`wait: false`)."""
+    from .test_conversations_api import answer_later, poll
+
+    add_model(env["dsn"])
+    add_document_sync(env["dsn"], "Leave policy", EVERYONE_TEXT, ["everyone"])
+    client = env["client"]
+
+    first = start(client, widget, host_token(widget)).json()["token"]
+    created = client.post("/api/conversations", json={}, headers=as_widget(first))
+    conversation_id = created.json()["id"]
+    answer_later(client, conversation_id, "How much leave do I get?", **as_widget(first))
+    assert poll(client, conversation_id, **as_widget(first))["answer_error"] is None
+
+    second = start(client, widget, host_token(widget)).json()["token"]
+    answer_later(client, conversation_id, "And for part-time staff?", **as_widget(second))
+    detail = poll(client, conversation_id, **as_widget(second))
+    assert [m["role"] for m in detail["messages"]] == ["user", "assistant", "user", "assistant"]

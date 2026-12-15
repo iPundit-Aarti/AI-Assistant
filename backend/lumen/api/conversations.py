@@ -19,7 +19,7 @@ from typing import Annotated, Any, Literal
 import asyncpg
 import structlog
 from fastapi import APIRouter, Depends, FastAPI, File, Request, Response, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from lumen import audit
@@ -47,7 +47,7 @@ from lumen.chat.store import (
     set_feedback,
     update_conversation,
 )
-from lumen.chat.stream import RunningAnswers, add_title, error_event, event_for
+from lumen.chat.stream import RunningAnswers, add_title, error_payload, event_for, sse
 from lumen.chat.turn import AnswerDone, TurnContext, run_turn
 from lumen.chat.widget_settings import load_widget_chat
 from lumen.config import Settings
@@ -115,6 +115,10 @@ class ConversationDetail(ConversationOut):
     messages: list[MessageOut]
     agent_name: str | None = None  # with a person: who it is (task 10.3)
     handover: HandoverInfo | None = None  # task 10.4
+    # An answer is being written now (pilot fix 2026-12-09, for polling callers).
+    answering: bool = False
+    # The last answer failed: the plain message to show; None after a new question.
+    answer_error: str | None = None
 
 
 class NewConversation(BaseModel):
@@ -140,6 +144,10 @@ class NewMessage(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARACTERS)
     file_ids: list[uuid.UUID] = Field(default_factory=list, max_length=MAX_FILES_PER_MESSAGE)
     context: PageContextIn | None = None
+    # False: answer 202 at once and write the answer in the background; the caller polls
+    # GET /api/conversations/{id} (`answering`, `answer_error`). For server-to-server
+    # callers that can't hold a long request (pilot fix 2026-12-09). Left out: stream.
+    wait: bool | None = None
 
     @field_validator("text")
     @classmethod
@@ -147,6 +155,13 @@ class NewMessage(BaseModel):
         if not value.strip():
             raise ValueError("the message is empty")
         return value
+
+
+class AnswerStarted(BaseModel):
+    """`wait: false`: the answer is being written; poll the conversation for it."""
+
+    conversation_id: uuid.UUID
+    answering: bool = True
 
 
 class ChatFileOut(BaseModel):
@@ -266,11 +281,16 @@ async def read(
     row = await get_conversation(conn, conversation_id, user.id)
     settings = await load_runtime_settings(conn, settings_of(request))
     box = await load_box(conn, settings)
+    running = _running(request)
+    # Read before the messages: an answer that ends in between is then already saved.
+    answering = running.is_running(conversation_id)
     messages = await list_messages(conn, box, conversation_id)
     return ConversationDetail(
         **_out(row).model_dump(),
         agent_name=await handling_agent_name(conn, conversation_id),
         handover=await handover_info(conn, settings, conversation_id, user.id),
+        answering=answering,
+        answer_error=None if answering else running.last_error(conversation_id),
         messages=[
             MessageOut(
                 id=m.id,
@@ -370,15 +390,19 @@ async def add_file(
 # --- Answering -------------------------------------------------------------------------------
 
 
-@router.post("/conversations/{conversation_id}/messages")
+@router.post(
+    "/conversations/{conversation_id}/messages",
+    responses={202: {"model": AnswerStarted, "description": "`wait: false`: answer started"}},
+)
 async def send(
     conversation_id: uuid.UUID, body: NewMessage, request: Request, user: User, conn: Conn
-) -> StreamingResponse:
-    """Send a message; the answer streams back as Server-Sent Events (§18.1)."""
+) -> Response:
+    """Send a message; the answer streams back as Server-Sent Events (§18.1). With
+    `wait: false`, answers 202 at once instead; poll the conversation for the answer."""
     await get_conversation(conn, conversation_id, user.id)
     await check_attachable(conn, conversation_id, body.file_ids)
     page = PageContext(**body.context.model_dump()) if body.context else None
-    return _stream(
+    events = _start_answer(
         request,
         user,
         conversation_id,
@@ -387,6 +411,10 @@ async def send(
         file_ids=body.file_ids,
         page=page,
     )
+    if body.wait is False:
+        started = AnswerStarted(conversation_id=conversation_id)
+        return JSONResponse(started.model_dump(mode="json"), status_code=202)
+    return _event_stream(events)
 
 
 @router.post("/conversations/{conversation_id}/regenerate")
@@ -397,7 +425,7 @@ async def regenerate(
     await get_conversation(conn, conversation_id, user.id)
     if not await has_question(conn, conversation_id):
         raise NothingToRegenerate("There is no question to answer again.")
-    return _stream(request, user, conversation_id, "", regenerate=True)
+    return _event_stream(_start_answer(request, user, conversation_id, "", regenerate=True))
 
 
 @router.post("/conversations/{conversation_id}/stop", response_model=Stopped)
@@ -490,7 +518,7 @@ async def _state(conn: asyncpg.Connection, conversation_id: uuid.UUID) -> str:
     return state
 
 
-def _stream(
+def _start_answer(
     request: Request,
     user: SignedIn,
     conversation_id: uuid.UUID,
@@ -499,18 +527,23 @@ def _stream(
     regenerate: bool,
     file_ids: list[uuid.UUID] | None = None,
     page: PageContext | None = None,
-) -> StreamingResponse:
+) -> asyncio.Queue[str | None]:
+    """Start writing the answer in a background task; its SSE chunks arrive on the
+    returned queue, ended by None. The task doesn't depend on anyone reading the queue:
+    if the caller disconnects, the answer is still finished and saved (pilot fix
+    2026-12-09). 409 at once if an answer is already running in the conversation."""
     running = _running(request)
     stop_signal = running.start(conversation_id)  # 409 if an answer is already running
     app: FastAPI = request.app
+    chunks: asyncio.Queue[str | None] = asyncio.Queue()
 
-    async def body() -> AsyncIterator[str]:
+    async def answer() -> None:
+        done: AnswerDone | None = None
         try:
             pool: asyncpg.Pool = app.state.db
             async with pool.acquire() as conn:
                 try:
                     ctx = await turn_context(app, conn, user.widget_id)
-                    done: AnswerDone | None = None
                     async for event in run_turn(
                         conn,
                         ctx,
@@ -523,7 +556,7 @@ def _stream(
                         page=page,
                     ):
                         for chunk in event_for(event):
-                            yield chunk
+                            chunks.put_nowait(chunk)
                         if isinstance(event, AnswerDone):
                             done = event
                     # The answer has ended: the next question may start now, while the
@@ -533,9 +566,25 @@ def _stream(
                         await add_title(conn, ctx, conversation_id, text, done.text)
                 except Exception as error:  # noqa: BLE001 (ends the stream with an error event)
                     log.warning("answer_failed", error=type(error).__name__)
-                    yield error_event(error)
+                    if done is None:  # the answer itself failed, not its title
+                        payload = error_payload(error)
+                        running.fail(conversation_id, payload["text"])
+                        chunks.put_nowait(sse("error", payload))
         finally:
             running.finish(conversation_id, stop_signal)
+            chunks.put_nowait(None)
+
+    running.keep(asyncio.create_task(answer()))
+    return chunks
+
+
+def _event_stream(chunks: asyncio.Queue[str | None]) -> StreamingResponse:
+    """The answer's chunks as Server-Sent Events. Closing the connection only stops the
+    reading; the answer goes on (see `_start_answer`)."""
+
+    async def body() -> AsyncIterator[str]:
+        while (chunk := await chunks.get()) is not None:
+            yield chunk
 
     return StreamingResponse(
         body(),

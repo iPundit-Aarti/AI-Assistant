@@ -85,6 +85,8 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
             yield
         finally:
             stop.set()
+            # Answers still being written end before the database pools close.
+            await app.state.running_answers.cancel_all()
             if worker is not None:
                 await worker
             await app.state.live.stop()
