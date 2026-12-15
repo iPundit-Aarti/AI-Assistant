@@ -40,7 +40,11 @@ def add_model(dsn: str, reply: str = "You get 20 days of leave [1].", **config: 
         dsn,
         "INSERT INTO model_providers (id, kind, name, config) VALUES ($1, 'fake', 'Fake', $2)",
         uuid7(),
-        json.dumps({"reply": reply, "json": json.dumps(UNDERSTANDING), **config}),
+        # Compact JSON: the fake model's `delay_seconds` waits between words, and the
+        # understanding step can't be stopped, so a slow model must only slow the answer.
+        json.dumps(
+            {"reply": reply, "json": json.dumps(UNDERSTANDING, separators=(",", ":")), **config}
+        ),
     )
     query(
         dsn,
