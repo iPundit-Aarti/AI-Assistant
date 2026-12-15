@@ -76,6 +76,12 @@ class SecuritySettings(Section):
     idle_minutes: int = 30
     # Where secrets are kept when key_provider is "file" (no OS key store), task 0.6.
     secrets_path: HomePath = Field(default_factory=lambda: _lumen_home("secrets"))
+    # Rate limits (task 11.2, DESIGN §19.1); 0 switches one off. Counted per person, not
+    # per address: behind the company portal's bridge every employee has the same address.
+    chat_per_minute: int = Field(default=10, ge=0)  # questions, asked again or edited
+    chat_per_hour: int = Field(default=100, ge=0)
+    live_sockets_per_person: int = Field(default=10, ge=0)  # open /api/live sockets
+    live_requests_per_minute: int = Field(default=120, ge=0)  # per socket
 
 
 class SearchSettings(Section):

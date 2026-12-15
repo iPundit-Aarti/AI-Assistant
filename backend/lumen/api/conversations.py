@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from lumen import audit
 from lumen.api.deps import SignedIn, db_connection, require_user, settings_of
+from lumen.auth.limits import RateLimit, take
 from lumen.chat.answer import LOW_CONFIDENCE
 from lumen.chat.files import (
     MAX_DOCUMENT_BYTES,
@@ -61,6 +62,7 @@ from lumen.chat.turn import AnswerDone, TurnContext, run_turn
 from lumen.chat.widget_settings import load_widget_chat
 from lumen.config import Settings
 from lumen.crypto.box import load_box
+from lumen.errors import LumenError
 from lumen.handover import desk, triggers
 from lumen.handover.console import handling_agent_name
 from lumen.handover.leave import leave_message
@@ -85,6 +87,22 @@ MAX_RECORD_ID_CHARACTERS = 100
 # The "leave a message" form (task 10.4).
 MAX_LEFT_MESSAGE_CHARACTERS = 4000
 Address = Annotated[str, Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+
+
+class TooManyQuestions(LumenError):
+    """The person asked more questions than `security.chat_per_minute` or
+    `chat_per_hour` allow (task 11.2). Counted per person: behind the company portal's
+    bridge every employee has the same address."""
+
+    code = "too_many_questions"
+    status = 429
+
+    def __init__(self, seconds: int) -> None:
+        super().__init__(
+            f"You're asking very quickly. Please wait {seconds} seconds and ask again.",
+            {"retry_after": seconds},
+        )
+        self.headers = {"Retry-After": str(seconds)}
 
 
 class ConversationOut(BaseModel):
@@ -582,6 +600,12 @@ def _start_answer(
     2026-12-09). 409 at once if an answer is already running in the conversation."""
     running = _running(request)
     stop_signal = running.start(conversation_id)  # 409 if an answer is already running
+    # Questions, asking again and edits count; reading the conversation doesn't (task 11.2).
+    limits: list[RateLimit] = request.app.state.chat_limits
+    wait = take(limits, f"user:{user.id}")
+    if wait:
+        running.finish(conversation_id, stop_signal)
+        raise TooManyQuestions(wait)
     app: FastAPI = request.app
     chunks: asyncio.Queue[str | None] = asyncio.Queue()
 

@@ -41,7 +41,8 @@ from lumen.api import (
 )
 from lumen.api.cors import WidgetCors
 from lumen.api.errors import add_error_handlers
-from lumen.auth.limits import LoginLimiter
+from lumen.api.headers import SecurityHeaders
+from lumen.auth.limits import LoginLimiter, RateLimit
 from lumen.chat.stream import RunningAnswers
 from lumen.config import Settings, load_settings
 from lumen.db.health import database_status, dsn_for
@@ -101,7 +102,17 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     app.state.search_models = {}  # embedder and reranker for chat, loaded on first use
     app.state.search_models_lock = asyncio.Lock()
     app.state.widget_origins = None  # widgets' allowed sites, for CORS (task 7.2)
+    # Rate limits per person (task 11.2): questions, and live-update sockets and requests.
+    security = settings.security
+    app.state.chat_limits = [
+        RateLimit(security.chat_per_minute, 60),
+        RateLimit(security.chat_per_hour, 3600),
+    ]
+    app.state.live_sockets_per_person = security.live_sockets_per_person
+    app.state.live_requests_per_minute = security.live_requests_per_minute
     app.add_middleware(WidgetCors)
+    # Added last, so it runs first: preflight answers from WidgetCors get the headers too.
+    app.add_middleware(SecurityHeaders, https=settings.server.public_url.startswith("https://"))
     add_error_handlers(app)
     app.include_router(health.router)
     app.include_router(auth.router)
