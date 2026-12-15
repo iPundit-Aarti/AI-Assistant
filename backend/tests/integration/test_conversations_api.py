@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import uuid
 from typing import Any
 
@@ -39,7 +40,11 @@ def add_model(dsn: str, reply: str = "You get 20 days of leave [1].", **config: 
         dsn,
         "INSERT INTO model_providers (id, kind, name, config) VALUES ($1, 'fake', 'Fake', $2)",
         uuid7(),
-        json.dumps({"reply": reply, "json": json.dumps(UNDERSTANDING), **config}),
+        # Compact JSON: the fake model's `delay_seconds` waits between words, and the
+        # understanding step can't be stopped, so a slow model must only slow the answer.
+        json.dumps(
+            {"reply": reply, "json": json.dumps(UNDERSTANDING, separators=(",", ":")), **config}
+        ),
     )
     query(
         dsn,
@@ -356,3 +361,108 @@ def test_page_context_is_checked(user: TestClient, context: dict[str, Any]) -> N
         json={"text": "How much leave?", "context": context},
     )
     assert response.status_code == 422
+
+
+# --- Pilot fix 2026-12-09: answers go on without the caller; polling -------------------------
+# A server-side bridge (the company portal's PHP) can't hold a long request: it sends the
+# question with `wait: false`, gets 202 at once, and polls the conversation.
+
+
+def answer_later(client: TestClient, conversation_id: str, text: str, **headers: str) -> None:
+    response = client.post(
+        f"/api/conversations/{conversation_id}/messages",
+        json={"text": text, "wait": False},
+        headers=headers,
+    )
+    assert response.status_code == 202, response.text
+    assert response.json() == {"conversation_id": conversation_id, "answering": True}
+
+
+def poll(
+    client: TestClient, conversation_id: str, timeout: float = 20.0, **headers: str
+) -> dict[str, Any]:
+    """The conversation once no answer is being written any more."""
+    deadline = time.monotonic() + timeout
+    while True:
+        response = client.get(f"/api/conversations/{conversation_id}", headers=headers)
+        assert response.status_code == 200, response.text
+        detail: dict[str, Any] = response.json()
+        if not detail["answering"]:
+            return detail
+        assert time.monotonic() < deadline, "the answer never ended"
+        time.sleep(0.1)
+
+
+def slow_model(dsn: str, seconds: float = 0.3) -> None:
+    """The fake model waits between words: an answer takes a few seconds."""
+    query(
+        dsn,
+        "UPDATE model_providers SET config = config || $1::jsonb",
+        json.dumps({"delay_seconds": seconds}),
+    )
+
+
+def test_without_waiting_the_answer_is_written_and_found_by_polling(user: TestClient) -> None:
+    conversation_id = new_conversation(user)
+    answer_later(user, conversation_id, "How many days of leave do I get?")
+    detail = poll(user, conversation_id)
+    assert [m["role"] for m in detail["messages"]] == ["user", "assistant"]
+    assert detail["messages"][1]["text"] == "You get 20 days of leave [1]."
+    assert detail["messages"][1]["citations"][0]["title"] == "Leave policy"
+    assert detail["answer_error"] is None
+
+
+def test_while_an_answer_is_written_the_conversation_says_so(
+    user: TestClient, env: dict[str, Any]
+) -> None:
+    slow_model(env["dsn"])
+    conversation_id = new_conversation(user)
+    answer_later(user, conversation_id, "How many days of leave do I get?")
+    detail = user.get(f"/api/conversations/{conversation_id}").json()
+    assert detail["answering"] is True
+    assert detail["answer_error"] is None
+    # One answer at a time per conversation, in both modes.
+    path = f"/api/conversations/{conversation_id}/messages"
+    assert user.post(path, json={"text": "And sick leave?", "wait": False}).status_code == 409
+    assert poll(user, conversation_id)["messages"][-1]["role"] == "assistant"
+
+
+def test_a_failed_answer_is_reported_to_polling_until_the_next_question(
+    user: TestClient, env: dict[str, Any]
+) -> None:
+    query(env["dsn"], "UPDATE model_profiles SET chat_model = 'Fake:fake/error-500'")
+    conversation_id = new_conversation(user)
+    answer_later(user, conversation_id, "How much leave?")
+    failed = poll(user, conversation_id)
+    assert failed["answer_error"] is not None
+    assert "try again" in failed["answer_error"].lower()
+    assert "500" not in failed["answer_error"]  # a plain message, never details
+
+    query(env["dsn"], "UPDATE model_profiles SET chat_model = 'Fake:fake/chat'")
+    answer_later(user, conversation_id, "How much leave?")
+    answered = poll(user, conversation_id)
+    assert answered["answer_error"] is None
+    assert answered["messages"][-1]["text"] == "You get 20 days of leave [1]."
+
+
+def test_stop_ends_an_answer_written_in_the_background(
+    user: TestClient, env: dict[str, Any]
+) -> None:
+    slow_model(env["dsn"], seconds=1.0)
+    conversation_id = new_conversation(user)
+    answer_later(user, conversation_id, "How many days of leave do I get?")
+    time.sleep(0.5)
+    stopped = user.post(f"/api/conversations/{conversation_id}/stop")
+    assert stopped.json() == {"stopped": True}
+    detail = poll(user, conversation_id, timeout=5.0)
+    assert detail["answer_error"] is None
+
+
+def test_streaming_still_reads_the_whole_answer(user: TestClient) -> None:
+    # The browser chat and widget keep the stream (`wait` left out): unchanged.
+    conversation_id = new_conversation(user)
+    stream = send(user, conversation_id, "How many days of leave do I get?")
+    assert stream[-1][0] == "done"
+    detail = user.get(f"/api/conversations/{conversation_id}").json()
+    assert detail["answering"] is False
+    assert detail["messages"][-1]["id"] == stream[0][1]["message_id"]

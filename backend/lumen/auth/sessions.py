@@ -88,8 +88,11 @@ async def create_widget_session(
     conn: asyncpg.Connection, user_id: uuid.UUID, widget_id: uuid.UUID, origin: str
 ) -> str:
     """Start a 30-minute widget session for `widget_id` on the site `origin`; returns the
-    bearer token (only its hash is stored)."""
+    bearer token (only its hash is stored). Removes widget sessions that have ended: a
+    server-side bridge signs in for every question, and nothing else would remove the
+    sessions it doesn't use again (pilot fix 2026-12-09; full clean-up is task 11.3)."""
     token = new_token()
+    await conn.execute("DELETE FROM sessions WHERE kind = 'widget' AND expires_at < now()")
     await conn.execute(
         "INSERT INTO sessions (id, user_id, kind, expires_at, data) "
         "VALUES ($1, $2, 'widget', now() + $3::interval, $4::jsonb)",

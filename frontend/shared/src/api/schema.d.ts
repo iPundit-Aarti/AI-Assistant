@@ -270,7 +270,8 @@ export interface paths {
     put?: never;
     /**
      * Send
-     * @description Send a message; the answer streams back as Server-Sent Events (§18.1).
+     * @description Send a message; the answer streams back as Server-Sent Events (§18.1). With
+     *     `wait: false`, answers 202 at once instead; poll the conversation for the answer.
      */
     post: operations["send_api_conversations__conversation_id__messages_post"];
     delete?: never;
@@ -2316,6 +2317,22 @@ export interface components {
       /** Waited Seconds */
       waited_seconds: number;
     };
+    /**
+     * AnswerStarted
+     * @description `wait: false`: the answer is being written; poll the conversation for it.
+     */
+    AnswerStarted: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string;
+      /**
+       * Answering
+       * @default true
+       */
+      answering: boolean;
+    };
     /** AssistantIn */
     AssistantIn: {
       /** Assistant Name */
@@ -2605,6 +2622,13 @@ export interface components {
       /** Agent Name */
       agent_name?: string | null;
       handover?: components["schemas"]["HandoverInfo"] | null;
+      /**
+       * Answering
+       * @default false
+       */
+      answering: boolean;
+      /** Answer Error */
+      answer_error?: string | null;
     };
     /** ConversationOut */
     ConversationOut: {
@@ -3405,6 +3429,8 @@ export interface components {
       /** File Ids */
       file_ids?: string[];
       context?: components["schemas"]["PageContextIn"] | null;
+      /** Wait */
+      wait?: boolean | null;
     };
     /** NewSecret */
     NewSecret: {
@@ -4940,6 +4966,15 @@ export interface operations {
         };
         content: {
           "application/json": unknown;
+        };
+      };
+      /** @description `wait: false`: answer started */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AnswerStarted"];
         };
       };
       /** @description Validation Error */

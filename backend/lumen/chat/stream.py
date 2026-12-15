@@ -4,7 +4,9 @@ answers being generated (for stop), and automatic titles.
 The stream reads `start → status → token… → citations → done` (with `tool` events around
 tool calls), or ends with `error`. Before `citations` may come `offer_human` (a handover
 trigger offers a person) or `handover` (a person was asked for; task 10.2). Stop works
-within this process: `lumen serve` runs the app in one process (DESIGN §21).
+within this process: `lumen serve` runs the app in one process (DESIGN §21). The answer is
+written by a background task, so it is finished and saved even if the caller disconnects
+(pilot fix 2026-12-09, for server-to-server callers that can't hold a long request).
 """
 
 from __future__ import annotations
@@ -38,6 +40,8 @@ from lumen.llm.types import ModelConfigError, ModelError, ModelUnavailable, Text
 log = structlog.get_logger(__name__)
 
 TITLE_PROMPT = "title_v1.txt"
+# Failed answers whose message is kept for polling (the newest; older ones are forgotten).
+MAX_ERRORS = 1000
 TITLE_CHARACTERS = 80
 
 
@@ -55,18 +59,52 @@ class AnswerRunning(LumenError):
 
 class RunningAnswers:
     """The answers being generated in this process, one per conversation, so
-    `POST /api/conversations/{id}/stop` can end them."""
+    `POST /api/conversations/{id}/stop` can end them, `GET /api/conversations/{id}` can say
+    one is being written, and a failed answer's message can be read by polling (pilot fix
+    2026-12-09: answers go on after the caller disconnects). The background tasks are kept
+    here so they aren't garbage-collected and can be cancelled when the app stops."""
 
     def __init__(self) -> None:
         self._stops: dict[uuid.UUID, asyncio.Event] = {}
+        self._errors: dict[uuid.UUID, str] = {}
+        self._tasks: set[asyncio.Task[None]] = set()
 
     def start(self, conversation_id: uuid.UUID) -> asyncio.Event:
-        """Register an answer; its stop signal. AnswerRunning if one is already running."""
+        """Register an answer; its stop signal. AnswerRunning if one is already running.
+        Forgets the conversation's last failure."""
         if conversation_id in self._stops:
             raise AnswerRunning("An answer is already being written in this conversation.")
         stop = asyncio.Event()
         self._stops[conversation_id] = stop
+        self._errors.pop(conversation_id, None)
         return stop
+
+    def is_running(self, conversation_id: uuid.UUID) -> bool:
+        """True while an answer is being written in the conversation."""
+        return conversation_id in self._stops
+
+    def fail(self, conversation_id: uuid.UUID, text: str) -> None:
+        """Remember the plain message of a failed answer (the newest MAX_ERRORS only)."""
+        self._errors.pop(conversation_id, None)
+        self._errors[conversation_id] = text
+        while len(self._errors) > MAX_ERRORS:
+            self._errors.pop(next(iter(self._errors)))
+
+    def last_error(self, conversation_id: uuid.UUID) -> str | None:
+        """The message of the conversation's last failed answer, or None."""
+        return self._errors.get(conversation_id)
+
+    def keep(self, task: asyncio.Task[None]) -> None:
+        """Hold a background answer until it ends."""
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def cancel_all(self) -> None:
+        """Cancel the answers still running (the app is stopping) and wait for them."""
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     def stop(self, conversation_id: uuid.UUID) -> bool:
         """Ask the running answer to stop; False if none is running."""
@@ -116,8 +154,9 @@ def event_for(event: TurnEvent) -> list[str]:
     ]
 
 
-def error_event(error: Exception) -> str:
-    """The `error` event: a plain message, never details of the failure."""
+def error_payload(error: Exception) -> dict[str, str]:
+    """`{"code", "text"}` of the `error` event for a failed answer: a plain message, never
+    details of the failure."""
     if isinstance(error, ModelUnavailable):
         code, text = error.code, "The AI model didn't respond. Please try again."
     elif isinstance(error, ModelConfigError):
@@ -128,7 +167,7 @@ def error_event(error: Exception) -> str:
         code, text = error.code, str(error) or "Something went wrong. Please try again."
     else:
         code, text = "internal_error", "Something went wrong. Please try again."
-    return sse("error", {"code": code, "text": text})
+    return {"code": code, "text": text}
 
 
 class Title(BaseModel):
