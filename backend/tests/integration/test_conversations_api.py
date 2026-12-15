@@ -160,6 +160,7 @@ def test_check_users_cannot_read_each_others_conversations(
         other.patch(base, json={"title": "mine now"}),
         other.post(f"{base}/messages", json={"text": "hello"}),
         other.post(f"{base}/regenerate"),
+        other.post(f"{base}/edit", json={"text": "mine now"}),
         other.post(f"{base}/stop"),
         other.post(f"/api/messages/{message_id}/feedback", json={"value": 1}),
         other.delete(base),
@@ -462,3 +463,111 @@ def test_streaming_still_reads_the_whole_answer(user: TestClient) -> None:
     detail = user.get(f"/api/conversations/{conversation_id}").json()
     assert detail["answering"] is False
     assert detail["messages"][-1]["id"] == stream[0][1]["message_id"]
+
+
+# --- Editing the last question (pilot request 2026-12-14) ------------------------------------
+
+
+def edit(client: TestClient, conversation_id: str, text: str) -> Any:
+    return client.post(f"/api/conversations/{conversation_id}/edit", json={"text": text})
+
+
+def test_edit_replaces_the_last_question_and_its_answer(
+    user: TestClient, env: dict[str, Any]
+) -> None:
+    conversation_id = new_conversation(user)
+    send(user, conversation_id, "Where is the office?")
+    old_answer = send(user, conversation_id, "How much leave?")[0][1]["message_id"]
+    question_ids = [
+        str(r["id"])
+        for r in query(
+            env["dsn"], "SELECT id FROM messages WHERE role = 'user' ORDER BY created_at, id"
+        )
+    ]
+
+    response = edit(user, conversation_id, "How much annual leave do I get?")
+    assert response.status_code == 200, response.text
+    stream = events(response.text)
+    assert [name for name, _ in stream][0] == "start"
+    assert stream[-1][0] == "done"
+
+    messages = user.get(f"/api/conversations/{conversation_id}").json()["messages"]
+    assert [m["role"] for m in messages] == ["user", "assistant", "user", "assistant"]
+    assert messages[0]["text"] == "Where is the office?"  # earlier questions stay
+    assert messages[2]["text"] == "How much annual leave do I get?"
+    assert messages[2]["id"] == question_ids[1]  # the same question, new text
+    assert messages[3]["id"] == stream[0][1]["message_id"] != old_answer
+    audit = query(env["dsn"], "SELECT target, details FROM audit_log WHERE action = 'chat.edit'")
+    assert len(audit) == 1
+    assert audit[0]["target"] == f"conversation:{conversation_id}"
+    details = json.loads(audit[0]["details"])
+    assert details == {"message_id": question_ids[1]}  # never the text
+
+
+def test_edit_needs_a_question(user: TestClient) -> None:
+    response = edit(user, new_conversation(user), "Hello?")
+    assert response.status_code == 409
+
+
+def test_edit_refuses_empty_text(user: TestClient) -> None:
+    conversation_id = new_conversation(user)
+    send(user, conversation_id, "How much leave?")
+    assert edit(user, conversation_id, "   ").status_code == 422
+    assert edit(user, conversation_id, "").status_code == 422
+
+
+def test_no_edit_while_a_person_is_involved(user: TestClient, env: dict[str, Any]) -> None:
+    conversation_id = new_conversation(user)
+    send(user, conversation_id, "How much leave?")
+    for state in ("waiting_for_agent", "with_agent"):
+        query(
+            env["dsn"],
+            "UPDATE conversations SET state = $2 WHERE id = $1",
+            uuid.UUID(conversation_id),
+            state,
+        )
+        response = edit(user, conversation_id, "Something else")
+        assert response.status_code == 409, state
+        assert response.json()["code"] == "conflict"
+    query(env["dsn"], "UPDATE conversations SET state = 'bot'")
+    messages = user.get(f"/api/conversations/{conversation_id}").json()["messages"]
+    assert messages[0]["text"] == "How much leave?"
+
+
+def test_no_edit_after_a_reply_from_a_person(user: TestClient, env: dict[str, Any]) -> None:
+    conversation_id = new_conversation(user)
+    send(user, conversation_id, "How much leave?")
+    query(
+        env["dsn"],
+        "INSERT INTO messages (id, conversation_id, role, content_enc) "
+        "VALUES ($1, $2, 'agent', '\\x00')",
+        uuid7(),
+        uuid.UUID(conversation_id),
+    )
+    response = edit(user, conversation_id, "Something else")
+    assert response.status_code == 409
+    assert len(query(env["dsn"], "SELECT id FROM messages")) == 3  # nothing removed
+
+
+def test_no_edit_while_an_answer_is_written(user: TestClient, env: dict[str, Any]) -> None:
+    slow_model(env["dsn"])
+    conversation_id = new_conversation(user)
+    answer_later(user, conversation_id, "How many days of leave do I get?")
+    assert edit(user, conversation_id, "Something else").status_code == 409
+    detail = poll(user, conversation_id)
+    assert detail["messages"][0]["text"] == "How many days of leave do I get?"
+
+
+def test_edit_without_waiting_is_found_by_polling(user: TestClient) -> None:
+    conversation_id = new_conversation(user)
+    send(user, conversation_id, "How much leave?")
+    response = user.post(
+        f"/api/conversations/{conversation_id}/edit",
+        json={"text": "How much annual leave?", "wait": False},
+    )
+    assert response.status_code == 202, response.text
+    assert response.json() == {"conversation_id": conversation_id, "answering": True}
+    detail = poll(user, conversation_id)
+    assert [m["role"] for m in detail["messages"]] == ["user", "assistant"]
+    assert detail["messages"][0]["text"] == "How much annual leave?"
+    assert detail["messages"][1]["text"] == "You get 20 days of leave [1]."

@@ -2,8 +2,9 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { AnswerText } from "./messages";
-import type { Citation } from "./state";
+import { TooltipProvider } from "../ui";
+import { AnswerText, MessageView } from "./messages";
+import type { ChatMessage, Citation } from "./state";
 
 const LEAVE: Citation = {
   n: 1,
@@ -48,5 +49,74 @@ describe("AnswerText", () => {
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(document.querySelector("img")).toBeNull();
+  });
+});
+
+const QUESTION: ChatMessage = {
+  id: "q1",
+  role: "user",
+  text: "How much leave?",
+  authorName: null,
+  citations: [],
+  files: [],
+  feedback: null,
+  lowConfidence: false,
+  status: "done",
+  statusText: null,
+  error: null,
+  confirmTool: null,
+  offerHuman: null,
+};
+
+function question(canEdit: boolean, onEdit = vi.fn()) {
+  render(
+    <TooltipProvider>
+      <MessageView
+        message={QUESTION}
+        isLastAnswer={false}
+        canEdit={canEdit}
+        running={false}
+        onOpenCitation={() => undefined}
+        onRegenerate={() => undefined}
+        onEdit={onEdit}
+        onFeedback={() => Promise.resolve()}
+      />
+    </TooltipProvider>,
+  );
+  return onEdit;
+}
+
+describe("Editing the last question", () => {
+  it("edits the question and asks again", async () => {
+    const onEdit = question(true);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Edit the question" }),
+    );
+    const box = screen.getByRole("textbox", { name: "Edit your question" });
+    expect((box as HTMLTextAreaElement).value).toBe("How much leave?");
+    const save = screen.getByRole("button", { name: "Save and ask again" });
+    expect((save as HTMLButtonElement).disabled).toBe(true); // unchanged
+    await userEvent.clear(box);
+    await userEvent.type(box, "How much annual leave?");
+    await userEvent.click(save);
+    expect(onEdit).toHaveBeenCalledWith("How much annual leave?");
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("cancels without asking again", async () => {
+    const onEdit = question(true);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Edit the question" }),
+    );
+    await userEvent.type(screen.getByRole("textbox"), " more{Escape}");
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(screen.getByText("How much leave?")).toBeTruthy();
+  });
+
+  it("has no Edit button when the question can't be edited", () => {
+    question(false);
+    expect(
+      screen.queryByRole("button", { name: "Edit the question" }),
+    ).toBeNull();
   });
 });

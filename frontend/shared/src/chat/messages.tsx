@@ -1,5 +1,6 @@
 /*
- * One message in the thread (DESIGN §17.2): the person's question with its files, or an
+ * One message in the thread (DESIGN §17.2): the person's question with its files (the
+ * last one with an Edit button, pilot request 2026-12-14), or an
  * answer that streams as plain text growing in place (Markdown, citation chips), with
  * copy, regenerate and thumbs up/down under it; or a reply from a person in support,
  * with their name (task 10.3). Also the low-confidence hint, the placeholder for tool
@@ -13,13 +14,20 @@ import {
   Image as ImageIcon,
   Info,
   Loader2,
+  Pencil,
   RotateCcw,
   ThumbsDown,
   ThumbsUp,
   UserRound,
   Wrench,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import Markdown, { type Components } from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
@@ -347,9 +355,14 @@ export interface MessageViewProps {
   message: ChatMessage;
   /** The last answer (only it can be regenerated). */
   isLastAnswer: boolean;
+  /** The person's last question, and it may be edited now (no answer being written,
+   *  nobody from support involved). */
+  canEdit?: boolean;
   running: boolean;
   onOpenCitation: (citation: Citation) => void;
   onRegenerate: () => void;
+  /** Give the last question new text and answer it again. */
+  onEdit?: (text: string) => void;
   onFeedback: (
     messageId: string,
     value: 1 | -1,
@@ -362,17 +375,116 @@ export interface MessageViewProps {
 export function MessageView(props: MessageViewProps) {
   const { message } = props;
   if (message.role === "agent") return <AgentMessage message={message} />;
-  if (message.role === "user") {
-    return (
-      <div className="flex flex-col items-end gap-2">
-        <FileChips files={message.files} />
-        <div className="max-w-[85%] rounded-card border border-border bg-surface-raised px-4 py-2 whitespace-pre-wrap break-words">
-          {message.text}
-        </div>
-      </div>
-    );
-  }
+  if (message.role === "user") return <QuestionView {...props} />;
   return <AnswerView {...props} />;
+}
+
+/** The person's question; the last one can be edited and answered again. */
+function QuestionView({
+  message,
+  canEdit,
+  onEdit,
+  container,
+}: MessageViewProps) {
+  const [editing, setEditing] = useState(false);
+  // An answer started meanwhile, or a person joined: the edit box closes.
+  const open = editing && Boolean(canEdit);
+  const [draft, setDraft] = useState(message.text);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const changed = draft.trim() !== "" && draft.trim() !== message.text.trim();
+
+  useEffect(() => {
+    if (!open) return;
+    const field = box.current;
+    field?.focus();
+    field?.setSelectionRange(field.value.length, field.value.length);
+  }, [open]);
+
+  function start() {
+    setDraft(message.text);
+    setEditing(true);
+  }
+
+  function save() {
+    if (!changed || !onEdit) return;
+    setEditing(false);
+    onEdit(draft.trim());
+  }
+
+  function keys(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setEditing(false);
+    } else if (
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.nativeEvent.isComposing
+    ) {
+      event.preventDefault();
+      save();
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-end gap-2">
+      <FileChips files={message.files} />
+      {open ? (
+        <form
+          className="flex w-full max-w-[85%] flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            save();
+          }}
+        >
+          <Label htmlFor={`edit-${message.id}`} className="sr-only">
+            Edit your question
+          </Label>
+          <Textarea
+            id={`edit-${message.id}`}
+            ref={box}
+            value={draft}
+            rows={Math.min(8, Math.max(2, draft.split("\n").length))}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={keys}
+          />
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => setEditing(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={!changed}>
+              Save and ask again
+            </Button>
+          </div>
+          <p className="text-small text-muted">
+            The answer below is replaced by a new one.
+            {message.files.length > 0 && " The files stay attached."}
+          </p>
+        </form>
+      ) : (
+        <>
+          <div className="max-w-[85%] rounded-card border border-border bg-surface-raised px-4 py-2 whitespace-pre-wrap break-words">
+            {message.text}
+          </div>
+          {canEdit && onEdit && (
+            <div className="-mr-2 flex items-center">
+              <IconAction
+                label="Edit the question"
+                onClick={start}
+                container={container}
+              >
+                <Pencil aria-hidden="true" />
+              </IconAction>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
 }
 
 /** A reply from a person in support: their name, then their words (plain text). */

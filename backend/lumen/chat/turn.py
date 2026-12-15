@@ -69,6 +69,7 @@ from lumen.chat.sources import find_sources, fit_budget
 from lumen.chat.store import (
     Answer,
     Conversation,
+    edit_last_question,
     load_conversation,
     prepare_regenerate,
     recent_history,
@@ -346,12 +347,15 @@ async def run_turn(
     *,
     stop: asyncio.Event | None = None,
     regenerate: bool = False,
+    edited: bool = False,
     file_ids: Sequence[uuid.UUID] = (),
     page: PageContext | None = None,
 ) -> AsyncIterator[TurnEvent]:
     """Answer one message from `user_id` in their conversation, with the chat files
     `file_ids` attached (with `regenerate`, answer their last message again, with its
-    attachments; `text`, `file_ids` and `page` are then ignored). `page` is the host
+    attachments; `text`, `file_ids` and `page` are then ignored). With `regenerate` and
+    `edited`, the last message's text is first replaced by `text` (the Edit button,
+    pilot request 2026-12-14; the caller checked it may be edited). `page` is the host
     page's hint of what the person is looking at (task 7.1), used only in step 4."""
     started = time.monotonic()
     timings: dict[str, int] = {}
@@ -360,6 +364,15 @@ async def run_turn(
     principals = await principals_for(conn, user_id)
     conversation = await load_conversation(conn, conversation_id, user_id)
     if regenerate:
+        if edited:
+            question_id = await edit_last_question(conn, ctx.box, conversation_id, text)
+            await audit.write(
+                conn,
+                user_id,
+                "chat.edit",
+                target=f"conversation:{conversation_id}",
+                details={"message_id": str(question_id)},  # never the text
+            )
         text, earlier_files = await prepare_regenerate(conn, ctx.box, conversation_id)
         attachments = await load_attachments(
             conn, ctx.settings, ctx.box, conversation_id, earlier_files, strict=False
@@ -573,6 +586,7 @@ async def run_turn(
                 "confidence": round(score, 3),
                 "stopped": stopped,
                 "regenerated": regenerate,
+                "edited": edited,
             },
         )
     done = AnswerDone(

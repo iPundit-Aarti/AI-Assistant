@@ -6,6 +6,7 @@ import {
   emptyChat,
   fromLive,
   fromSaved,
+  lastQuestionIndex,
 } from "./state";
 
 function asking(text = "How much leave?"): ChatState {
@@ -149,6 +150,36 @@ describe("chatReducer", () => {
       ["q1", "How much leave?"],
       ["p2", ""],
     ]);
+  });
+
+  it("edits the last question and replaces its answer", () => {
+    const answered = streamed([
+      "done",
+      {
+        message_id: "a1",
+        text: "Old",
+        confidence: 0.9,
+        low_confidence: false,
+        stopped: false,
+      },
+    ]);
+    const state = chatReducer(answered, {
+      type: "editing",
+      text: "How much annual leave?",
+      pendingId: "p2",
+    });
+    expect(state.running).toBe(true);
+    expect(state.messages.map((m) => [m.id, m.role, m.text])).toEqual([
+      ["q1", "user", "How much annual leave?"],
+      ["p2", "assistant", ""],
+    ]);
+    expect(state.messages[1]?.status).toBe("streaming");
+  });
+
+  it("finds the last question", () => {
+    const answered = streamed(["start", { message_id: "a1", model: "fake" }]);
+    expect(lastQuestionIndex(answered.messages)).toBe(0);
+    expect(lastQuestionIndex([])).toBe(-1);
   });
 
   it("records feedback on one answer", () => {

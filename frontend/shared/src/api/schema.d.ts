@@ -300,6 +300,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/conversations/{conversation_id}/edit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Edit Last
+     * @description Edit the person's last question and answer it again (pilot request 2026-12-14):
+     *     its text is replaced, the answers after it are removed, and the new answer streams
+     *     back as for a new message (or 202 with `wait: false`). Its files stay attached. 409
+     *     while an answer is being written, while a person from support is asked for or
+     *     answering, or when a person's reply came after the question.
+     */
+    post: operations["edit_last_api_conversations__conversation_id__edit_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/conversations/{conversation_id}/stop": {
     parameters: {
       query?: never;
@@ -2909,6 +2933,16 @@ export interface components {
       /** Chunk Count */
       chunk_count: number;
     };
+    /**
+     * EditedQuestion
+     * @description The new text of the person's last question (the Edit button).
+     */
+    EditedQuestion: {
+      /** Text */
+      text: string;
+      /** Wait */
+      wait?: boolean | null;
+    };
     /** EmailIn */
     EmailIn: {
       /**
@@ -5006,6 +5040,50 @@ export interface operations {
         };
         content: {
           "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  edit_last_api_conversations__conversation_id__edit_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EditedQuestion"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description `wait: false`: answer started */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AnswerStarted"];
         };
       };
       /** @description Validation Error */

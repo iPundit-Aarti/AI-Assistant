@@ -85,6 +85,7 @@ export type ChatAction =
       pendingId: string;
     }
   | { type: "regenerating"; pendingId: string }
+  | { type: "editing"; text: string; pendingId: string }
   | { type: "event"; event: SseEvent }
   | { type: "failed"; error: string }
   | { type: "feedback"; messageId: string; value: number }
@@ -273,6 +274,13 @@ function applyEvent(state: ChatState, { event, data }: SseEvent): ChatState {
   }
 }
 
+/** Where the person's last question is, or -1. */
+export function lastQuestionIndex(messages: ChatMessage[]): number {
+  for (let i = messages.length - 1; i >= 0; i -= 1)
+    if (messages[i]?.role === "user") return i;
+  return -1;
+}
+
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case "loaded":
@@ -307,6 +315,25 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         running: true,
         messages: [
           ...kept,
+          message({
+            id: action.pendingId,
+            role: "assistant",
+            status: "streaming",
+          }),
+        ],
+      };
+    }
+    case "editing": {
+      // The last question gets its new text; what came after it (its answer) goes.
+      const at = lastQuestionIndex(state.messages);
+      const question = state.messages[at];
+      if (!question) return state;
+      return {
+        ...state,
+        running: true,
+        messages: [
+          ...state.messages.slice(0, at),
+          { ...question, text: action.text },
           message({
             id: action.pendingId,
             role: "assistant",

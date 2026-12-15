@@ -59,4 +59,14 @@ describe("streamAnswer", () => {
     const init = fetchMock.mock.calls[0]?.[1];
     expect(init?.body).toBeUndefined();
   });
+
+  it("edits the last question with only its new text", async () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(streamed()));
+    vi.stubGlobal("fetch", fetchMock);
+    await streamAnswer("c1", { edit: "How much leave?" }, () => undefined);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      `${globalThis.location.origin}/api/conversations/c1/edit`,
+    );
+    expect(sentBody(fetchMock)).toEqual({ text: "How much leave?" });
+  });
 });
