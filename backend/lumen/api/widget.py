@@ -5,6 +5,11 @@ The widget sends the host app's token (or nothing, for an anonymous visitor) and
 (decided by the developer, 2026-12-05). The widget renews it by signing in again before
 it ends; an anonymous visitor's renewal sends its current session token too, so it keeps
 its conversations. The checks are in `lumen.auth.widgets`.
+
+Sign-ins are limited (task 11.2, `security.widget_sign_ins_per_minute`): per person and
+widget for host tokens (behind the company portal's bridge every employee comes from one
+address), per address and widget for anonymous visitors (each one gets a new hidden
+account). Over the limit: 429 `too_many_sign_ins` with `Retry-After`.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from lumen import audit
 from lumen.api.deps import db_connection, settings_of
+from lumen.auth.limits import take
 from lumen.auth.sessions import WIDGET_SESSION, create_widget_session, load_session
 from lumen.auth.widgets import (
     WidgetSignInRefused,
@@ -29,10 +35,24 @@ from lumen.auth.widgets import (
     use_jti,
 )
 from lumen.crypto.box import load_box
+from lumen.errors import LumenError
 
 router = APIRouter(prefix="/api/widget", tags=["widget"])
 Conn = Annotated[asyncpg.Connection, Depends(db_connection)]
 MAX_TOKEN = 4096
+
+
+class TooManySignIns(LumenError):
+    """More widget sign-ins than `security.widget_sign_ins_per_minute` allows."""
+
+    code = "too_many_sign_ins"
+    status = 429
+
+    def __init__(self, seconds: int) -> None:
+        super().__init__(
+            f"Too many sign-ins. Please try again in {seconds} seconds.", {"retry_after": seconds}
+        )
+        self.headers = {"Retry-After": str(seconds)}
 
 
 class WidgetSessionIn(BaseModel):
@@ -67,10 +87,12 @@ async def start_session(body: WidgetSessionIn, request: Request, conn: Conn) -> 
             box = await load_box(conn, settings)
             secret = box.decrypt("secrets", widget.signing_secret_enc).decode("utf-8")
             claims = read_host_token(body.token, widget, secret)
+            _limit(request, f"{widget.id}:person:{claims.email.lower()}")
             await use_jti(conn, widget.id, claims.jti)
             user_id, display_name, created = await person_for(conn, widget, claims)
             anonymous = False
         elif widget.allow_anonymous:
+            _limit(request, f"{widget.id}:address:{_address(request)}")
             user_id = await _earlier_visitor(request, conn, widget.id, site) or await new_visitor(
                 conn
             )
@@ -108,6 +130,16 @@ async def _earlier_visitor(
     if earlier and earlier.anonymous and earlier.widget_id == widget_id and earlier.origin == site:
         return earlier.id
     return None
+
+
+def _limit(request: Request, key: str) -> None:
+    """Count one sign-in for `key`; TooManySignIns when over the limit."""
+    if seconds := take(request.app.state.widget_sign_in_limits, key):
+        raise TooManySignIns(seconds)
+
+
+def _address(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
 
 
 def _uuid_or_none(text: str) -> uuid.UUID | None:

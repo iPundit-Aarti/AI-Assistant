@@ -31,7 +31,7 @@ from lumen.ingest import steps
 from lumen.jobs import pool
 from lumen.jobs.pool import ProcessingTimeout
 from lumen.jobs.registry import JobContext, job
-from lumen.log import redact_text
+from lumen.log import redact_personal, redact_text
 from lumen.plugins.registry import ExtractionError, start_embedder
 from lumen.plugins.types import Chunk, Embedder, Findings, ReviewPreview, embedding_text
 from lumen.runtime_settings import load_runtime_settings
@@ -404,7 +404,7 @@ async def _set_status(
             "UPDATE documents SET status = $2, error = $3 WHERE id = $1 AND status <> 'deleted'",
             document_id,
             status,
-            redact_text(error) if error else None,
+            redact_personal(redact_text(error)) if error else None,  # shown in the portal
         )
 
 
