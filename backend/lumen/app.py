@@ -39,6 +39,7 @@ from lumen.api import (
     live,
     widget,
 )
+from lumen.api.body_limit import BodySizeLimit
 from lumen.api.cors import WidgetCors
 from lumen.api.errors import add_error_handlers
 from lumen.api.headers import SecurityHeaders
@@ -110,6 +111,14 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     ]
     app.state.live_sockets_per_person = security.live_sockets_per_person
     app.state.live_requests_per_minute = security.live_requests_per_minute
+    app.state.widget_sign_in_limits = [RateLimit(security.widget_sign_ins_per_minute, 60)]
+    # Innermost of the three: a widget site's preflight is answered by WidgetCors first,
+    # and a 413 still gets the security headers.
+    app.add_middleware(
+        BodySizeLimit,
+        max_request_mb=security.max_request_mb,
+        max_upload_mb=security.max_upload_mb,
+    )
     app.add_middleware(WidgetCors)
     # Added last, so it runs first: preflight answers from WidgetCors get the headers too.
     app.add_middleware(SecurityHeaders, https=settings.server.public_url.startswith("https://"))

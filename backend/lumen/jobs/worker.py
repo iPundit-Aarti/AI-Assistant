@@ -25,7 +25,7 @@ from lumen.config import Settings
 from lumen.db.health import dsn_for
 from lumen.jobs import pool, queue, scheduler
 from lumen.jobs.registry import HANDLERS, JobContext, default_concurrency
-from lumen.log import redact_text
+from lumen.log import redact_personal, redact_text
 
 log = structlog.get_logger(__name__)
 
@@ -158,7 +158,8 @@ async def _run(
         try:
             await HANDLERS[job.kind].run(job.payload, JobContext(settings, db, job))
         except Exception as error:  # any handler failure is retried or recorded
-            message = redact_text(f"{type(error).__name__}: {error}")
+            # Shown on the portal's Jobs page: no secrets, no personal data (task 11.2).
+            message = redact_personal(redact_text(f"{type(error).__name__}: {error}"))
             log.warning(
                 "job_failed",
                 job=job.id,

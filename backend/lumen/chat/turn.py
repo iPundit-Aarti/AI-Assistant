@@ -62,6 +62,7 @@ from lumen.chat.prompt import (
     build_messages,
     estimate_tokens,
     load_prompt,
+    neutralise,
     page_context_text,
     render_sources,
 )
@@ -736,4 +737,7 @@ async def _run_personal_tool(
 
 
 def _tool_result(name: str, content: str) -> str:
-    return f'<tool_result name="{html.escape(name, quote=True)}">\n{content}\n</tool_result>'
+    """A tool's output for the model, as data: the content can't close the tag or open a
+    `<source>` (AGENTS rule 5; task 11.2 review: records are data from other systems)."""
+    tag = f'<tool_result name="{html.escape(name, quote=True)}">'
+    return f"{tag}\n{neutralise(content)}\n</tool_result>"

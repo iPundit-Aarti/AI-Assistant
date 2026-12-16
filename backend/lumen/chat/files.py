@@ -60,6 +60,9 @@ MAX_FILES_PER_MESSAGE = 5
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
 TO_PNG = {"image/webp", "image/gif"}  # sent and stored as a PNG of the first frame
 MORE_TYPES = {".webp": "image/webp", ".gif": "image/gif"}  # beyond the connectors' types
+# A small file can claim a huge picture ("decompression bomb", §19.1 "Harmful uploads"):
+# GIF and WEBP images are converted in the API process, so their size is checked first.
+MAX_IMAGE_PIXELS = 40_000_000  # e.g. 8000 x 5000
 IMAGE_NOTE = (
     "The current AI model can't view images, so this answer uses only the text found in the image."
 )
@@ -147,14 +150,23 @@ def check_size(kind: str, size: int) -> None:
 
 
 def first_frame_png(data: bytes) -> bytes:
-    """A PNG of the image's first frame (Pillow, which the extractors already need)."""
+    """A PNG of the image's first frame (Pillow, which the extractors already need).
+    UnsupportedFile if the picture is bigger than MAX_IMAGE_PIXELS or can't be read: only
+    the header is read before that check (task 11.2)."""
     from PIL import Image  # noqa: PLC0415 (only for WEBP and GIF uploads)
 
-    with Image.open(io.BytesIO(data)) as image:
-        image.seek(0)
-        output = io.BytesIO()
-        image.convert("RGBA").save(output, format="PNG")
-        return output.getvalue()
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.width * image.height > MAX_IMAGE_PIXELS:
+                raise UnsupportedFile("The image is too large to attach.")
+            image.seek(0)
+            output = io.BytesIO()
+            image.convert("RGBA").save(output, format="PNG")
+            return output.getvalue()
+    except Image.DecompressionBombError:
+        raise UnsupportedFile("The image is too large to attach.") from None
+    except (OSError, ValueError, EOFError):
+        raise UnsupportedFile("The image can't be read.") from None
 
 
 # --- Reading (in the process pool) ---------------------------------------------------------
