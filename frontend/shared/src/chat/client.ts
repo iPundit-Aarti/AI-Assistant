@@ -95,6 +95,19 @@ export function stopAnswer(id: string): Promise<unknown> {
   );
 }
 
+/** Allow (`true`) or cancel (`false`) a tool call waiting for the person (task 8.1). */
+export function answerToolCall(
+  callId: string,
+  allow: boolean,
+): Promise<unknown> {
+  return call(
+    api.POST("/api/tools/confirm/{call_id}", {
+      params: { path: { call_id: callId } },
+      body: { allow },
+    }),
+  );
+}
+
 export function sendFeedback(
   messageId: string,
   value: 1 | -1,
