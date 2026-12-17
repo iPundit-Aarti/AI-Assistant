@@ -464,7 +464,7 @@ def test_secrets_reach_only_the_caller(
 def test_a_kind_without_a_caller_is_refused(
     env: dict[str, Any], admin: TestClient, people: dict[str, uuid.UUID]
 ) -> None:
-    """Until task 8.2/8.3 adds its caller, a tool of that kind can't run."""
+    """Until task 8.3 adds its caller, a tool of kind `http` can't run."""
     add_tool(admin)  # kind http, no caller registered in this test
     use_model(env["dsn"], tool_arguments={TOOL: ARGUMENTS})
     events = ask(env["client"], ENGINEER, f"What changed in A-1042? ({TOOL})")
@@ -537,7 +537,12 @@ def test_tool_names_are_unique(admin: TestClient) -> None:
     add_tool(admin)
     response = admin.post(
         "/api/admin/tools",
-        json={"kind": "mcp", "name": TOOL, "description": "Another.", "config": {}},
+        json={
+            "kind": "mcp",
+            "name": TOOL,
+            "description": "Another.",
+            "config": {"url": "https://cad.example.com/mcp"},
+        },
     )
     assert response.status_code == 409
 

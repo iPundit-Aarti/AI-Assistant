@@ -11,8 +11,9 @@
    (AGENTS §2 rule 6).
 
 How a tool is reached depends on its kind: `CALLERS` maps a kind to the function that
-calls it. Task 8.2 adds `mcp` and task 8.3 adds `http`; a tool of a kind without a caller
-is refused.
+calls it: `mcp` (task 8.2, `mcp_client.py`); task 8.3 adds `http`. A tool of a kind
+without a caller is refused, and so is an MCP tool started as a local command (stdio)
+while `tools.allow_stdio` is off.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from lumen.config import Settings
 from lumen.crypto.box import Box
 from lumen.jobs import pool
 from lumen.plugins.registry import load_plugins, make_pii_screener
+from lumen.tools import mcp_client
 from lumen.tools.registry import LiveTool, allowed_tool
 
 log = structlog.get_logger(__name__)
@@ -47,7 +49,7 @@ CANCELLED = "The person cancelled this tool call. It did not run."
 
 # Calls a tool of one kind: (tool, arguments, decrypted secrets) → the result as text.
 Caller = Callable[[LiveTool, dict[str, Any], dict[str, str]], Awaitable[str]]
-CALLERS: dict[str, Caller] = {}
+CALLERS: dict[str, Caller] = {"mcp": mcp_client.call_tool}
 
 
 @dataclass(frozen=True)
@@ -114,8 +116,11 @@ async def _call(
     caller = CALLERS.get(tool.kind)
     if caller is None:
         return LiveOutput(NOT_AVAILABLE, ok=False)
+    if tool.kind == "mcp" and mcp_client.uses_stdio(tool.config) and not settings.tools.allow_stdio:
+        log.warning("tool_stdio_off", tool=tool.name)
+        return LiveOutput(NOT_AVAILABLE, ok=False)
     try:
-        secrets = _secrets(box, tool)
+        secrets = secrets_of(box, tool)
         raw = await asyncio.wait_for(caller(tool, arguments, secrets), TIMEOUT_SECONDS)
     except TimeoutError:
         log.warning("tool_timed_out", tool=tool.name, seconds=TIMEOUT_SECONDS)
@@ -152,7 +157,7 @@ def redact_personal_data(text: str, settings: Settings) -> str:
     return screener.redact(text, screener.screen(text))
 
 
-def _secrets(box: Box, tool: LiveTool) -> dict[str, str]:
+def secrets_of(box: Box, tool: LiveTool) -> dict[str, str]:
     """The tool's secrets, decrypted just before the call (never logged)."""
     if not tool.secrets_enc:
         return {}

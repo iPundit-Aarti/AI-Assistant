@@ -2152,6 +2152,47 @@ export interface paths {
     patch: operations["update_tool_api_admin_tools__tool_id__patch"];
     trace?: never;
   };
+  "/api/admin/tools/mcp/tools": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * List Mcp Tools
+     * @description Connect to an MCP server and list its tools (changes nothing). 502 if it can't be
+     *     reached or doesn't answer in time.
+     */
+    post: operations["list_mcp_tools_api_admin_tools_mcp_tools_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/tools/{tool_id}/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Check Tool
+     * @description The health check: the tool's server answers and still has the tool.
+     */
+    post: operations["check_tool_api_admin_tools__tool_id__check_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3469,6 +3510,34 @@ export interface components {
       /** Password */
       password: string;
     };
+    /**
+     * McpServerIn
+     * @description An MCP server to list: `url` (streamable HTTP) or `command` and `args` (stdio).
+     *     `secrets` (headers or environment) are used for this call only, never stored.
+     */
+    McpServerIn: {
+      /** Url */
+      url?: string | null;
+      /** Command */
+      command?: string | null;
+      /** Args */
+      args?: string[] | null;
+      /** Secrets */
+      secrets?: {
+        [key: string]: string;
+      } | null;
+    };
+    /** McpToolOut */
+    McpToolOut: {
+      /** Name */
+      name: string;
+      /** Description */
+      description: string;
+      /** Parameters */
+      parameters: {
+        [key: string]: unknown;
+      };
+    };
     /** MembershipOut */
     MembershipOut: {
       /**
@@ -4317,6 +4386,13 @@ export interface components {
       needs_confirmation?: boolean | null;
       /** Enabled */
       enabled?: boolean | null;
+    };
+    /** ToolCheckOut */
+    ToolCheckOut: {
+      /** Ok */
+      ok: boolean;
+      /** Message */
+      message: string;
     };
     /**
      * ToolConfirmOut
@@ -8717,6 +8793,70 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ToolOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_mcp_tools_api_admin_tools_mcp_tools_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["McpServerIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["McpToolOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  check_tool_api_admin_tools__tool_id__check_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tool_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToolCheckOut"];
         };
       };
       /** @description Validation Error */

@@ -73,7 +73,7 @@ async def allowed_tools(conn: asyncpg.Connection, principals: frozenset[str]) ->
         f"{SELECT_TOOLS} WHERE enabled AND allowed && $1::text[] ORDER BY name",
         sorted(principals),
     )
-    return [_tool(row) for row in rows]
+    return [tool_from_row(row) for row in rows]
 
 
 async def allowed_tool(
@@ -85,10 +85,11 @@ async def allowed_tool(
         name,
         sorted(principals),
     )
-    return _tool(row) if row is not None else None
+    return tool_from_row(row) if row is not None else None
 
 
-def _tool(row: asyncpg.Record) -> LiveTool:
+def tool_from_row(row: asyncpg.Record) -> LiveTool:
+    """A `tools` row (the `SELECT_TOOLS` columns) as a LiveTool."""
     config = row["config"]
     if isinstance(config, str):  # asyncpg returns jsonb as text without a codec
         config = json.loads(config)

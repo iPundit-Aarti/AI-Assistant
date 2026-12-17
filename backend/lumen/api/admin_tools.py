@@ -7,11 +7,18 @@ who may use it (`allowed` principals; tools use a service account in v1, so rest
 sensitive ones by role, assumption A8), whether each call needs the person's
 confirmation (on for anything that creates, changes or deletes data), and whether it is
 enabled. Secrets (API keys, tokens) are stored encrypted with the `secrets` key and never
-returned. Tasks 8.2 and 8.3 add connecting MCP servers, HTTP calls and the Tools page.
+returned.
+
+Task 8.2: `POST /api/admin/tools/mcp/tools` connects to an MCP server and lists its tools
+(name, description, parameters) so the admin can register the ones to use;
+`POST /api/admin/tools/{id}/check` is the health check. MCP settings are checked when a
+tool is saved (`mcp_client.check_config`); a local command (stdio) only with
+`tools.allow_stdio`. Task 8.3 adds HTTP calls and the Tools page.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from typing import Annotated, Any, Literal
@@ -30,8 +37,12 @@ from lumen.api.deps import (
     require_admin,
     settings_of,
 )
+from lumen.config import Settings
 from lumen.crypto.box import Box, load_box
+from lumen.errors import LumenError
 from lumen.ids import uuid7
+from lumen.tools import mcp_client, registry
+from lumen.tools.live import secrets_of
 from lumen.tools.registry import BUILT_IN_NAMES, NAME_PATTERN
 
 router = APIRouter(prefix="/api/admin/tools", tags=["admin: tools"])
@@ -56,6 +67,24 @@ UPDATE_COLUMN = {
     "needs_confirmation": "UPDATE tools SET needs_confirmation = $2 WHERE id = $1",
     "enabled": "UPDATE tools SET enabled = $2 WHERE id = $1",
 }
+
+
+class InvalidToolSettings(LumenError):
+    code = "invalid_tool_settings"
+    status = 400
+
+
+class McpUnavailable(LumenError):
+    code = "mcp_unavailable"
+    status = 502
+
+
+def _check_mcp(settings: Settings, config: dict[str, Any]) -> None:
+    """Refuse wrong MCP settings, and local commands unless `tools.allow_stdio` is on."""
+    try:
+        mcp_client.check_config(config, allow_stdio=settings.tools.allow_stdio)
+    except ValueError as error:
+        raise InvalidToolSettings(f"The MCP settings are wrong: {error}.") from None
 
 
 def _check_name(name: str) -> str:
@@ -155,6 +184,32 @@ class ToolChange(BaseModel):
         return None if value is None else _check_secrets(value)
 
 
+class McpServerIn(BaseModel):
+    """An MCP server to list: `url` (streamable HTTP) or `command` and `args` (stdio).
+    `secrets` (headers or environment) are used for this call only, never stored."""
+
+    url: str | None = Field(default=None, max_length=2000)
+    command: str | None = Field(default=None, max_length=1000)
+    args: list[str] | None = None
+    secrets: dict[str, str] | None = None
+
+    @field_validator("secrets")
+    @classmethod
+    def _secrets(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        return None if value is None else _check_secrets(value)
+
+
+class McpToolOut(BaseModel):
+    name: str
+    description: str
+    parameters: dict[str, Any]  # JSON schema; copy into the tool's `config.parameters`
+
+
+class ToolCheckOut(BaseModel):
+    ok: bool
+    message: str
+
+
 class ToolOut(BaseModel):
     id: uuid.UUID
     kind: str
@@ -206,6 +261,8 @@ async def list_tools(admin: Admin, conn: Conn) -> list[ToolOut]:
 @router.post("", status_code=201, response_model=ToolOut)
 async def create_tool(body: ToolIn, request: Request, admin: Admin, conn: Conn) -> ToolOut:
     """Register a tool. 409 if the name is taken."""
+    if body.kind == "mcp":
+        _check_mcp(settings_of(request), body.config)
     tool_id = uuid7()
     async with conn.transaction():
         box = await load_box(conn, settings_of(request))
@@ -263,7 +320,9 @@ async def update_tool(
     if "config" in changes:
         columns["config"] = json.dumps(changes["config"])
     async with conn.transaction():
-        await _row(conn, tool_id)
+        row = await _row(conn, tool_id)
+        if "config" in changes and row["kind"] == "mcp":
+            _check_mcp(settings_of(request), changes["config"])
         if "secrets" in changes:
             box = await load_box(conn, settings_of(request))
             columns["secrets_enc"] = _sealed(box, changes["secrets"])
@@ -281,6 +340,44 @@ async def update_tool(
         )
         row = await _row(conn, tool_id)
     return _out(row)
+
+
+@router.post("/mcp/tools", response_model=list[McpToolOut])
+async def list_mcp_tools(body: McpServerIn, request: Request, admin: Admin) -> list[McpToolOut]:
+    """Connect to an MCP server and list its tools (changes nothing). 502 if it can't be
+    reached or doesn't answer in time."""
+    config = body.model_dump(exclude={"secrets"}, exclude_none=True)
+    _check_mcp(settings_of(request), config)
+    server = mcp_client.server_of(config)
+    try:
+        found = await asyncio.wait_for(
+            mcp_client.list_tools(server, body.secrets or {}), mcp_client.CONNECT_SECONDS
+        )
+    except Exception:  # noqa: BLE001 (no details: they may contain the URL's secrets)
+        raise McpUnavailable("Couldn't connect to the MCP server, or it didn't answer.") from None
+    return [McpToolOut(name=t.name, description=t.description, parameters=t.parameters)
+            for t in found]  # fmt: skip
+
+
+@router.post("/{tool_id}/check", response_model=ToolCheckOut)
+async def check_tool(
+    tool_id: uuid.UUID, request: Request, admin: Admin, conn: Conn
+) -> ToolCheckOut:
+    """The health check: the tool's server answers and still has the tool."""
+    row = await conn.fetchrow(registry.SELECT_TOOLS + " WHERE id = $1", tool_id)
+    if row is None:
+        raise NotFound("This tool doesn't exist.")
+    tool = registry.tool_from_row(row)
+    if tool.kind != "mcp":
+        return ToolCheckOut(ok=False, message="HTTP tools can't be checked yet.")
+    settings = settings_of(request)
+    if mcp_client.uses_stdio(tool.config) and not settings.tools.allow_stdio:
+        return ToolCheckOut(ok=False, message="Local MCP commands (stdio) are switched off.")
+    secrets = secrets_of(await load_box(conn, settings), tool)
+    problem = await mcp_client.check_tool(tool, secrets)
+    return ToolCheckOut(
+        ok=problem is None, message=problem or "The server answers and has the tool."
+    )
 
 
 @router.delete("/{tool_id}", status_code=204)
