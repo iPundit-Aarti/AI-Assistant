@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/tools", tags=["tools"])
 User = Annotated[SignedIn, Depends(require_user)]
 
 
-class Decision(BaseModel):
+class ToolDecision(BaseModel):
     allow: bool  # true: Allow; false: Cancel
 
 
@@ -38,7 +38,9 @@ def confirmations_of(request: Request) -> Confirmations:
 
 
 @router.post("/confirm/{call_id}", response_model=DecisionOut)
-async def confirm(call_id: uuid.UUID, body: Decision, request: Request, user: User) -> DecisionOut:
+async def confirm(
+    call_id: uuid.UUID, body: ToolDecision, request: Request, user: User
+) -> DecisionOut:
     """Allow or cancel a tool call waiting for this person's decision."""
     if not confirmations_of(request).decide(call_id, user.id, body.allow):
         raise NotFound("This tool call isn't waiting for your decision.")

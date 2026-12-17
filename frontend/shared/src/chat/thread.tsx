@@ -317,6 +317,7 @@ export function ChatThread({
     regenerate,
     edit,
     feedback,
+    answerTool,
     ensureConversation,
     cancelHuman,
     leaveMessage,
@@ -388,6 +389,7 @@ export function ChatThread({
                       onRegenerate={() => void regenerate()}
                       onEdit={(text) => void edit(text)}
                       onFeedback={feedback}
+                      onAnswerTool={answerTool}
                       onRequestHuman={onRequestHuman}
                       container={container}
                     />

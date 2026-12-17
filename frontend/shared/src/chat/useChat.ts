@@ -10,6 +10,9 @@
  * Task 10.4: asking may find nobody who can join (outside business hours, no agent
  * Available); `state.desk` then says why, and `leaveMessage` sends the "leave a message"
  * form to support. `cancelHuman` stops waiting.
+ *
+ * Task 8.1: a tool that needs confirmation streams `confirm_tool`; `answerTool` sends
+ * the person's Allow or Cancel.
  */
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
@@ -19,6 +22,7 @@ import {
   type HandoverAnswer,
   type HandoverInfo,
   type PageContext,
+  answerToolCall,
   askForPerson,
   cancelPerson,
   createConversation,
@@ -77,6 +81,8 @@ export interface ChatController {
   edit: (text: string) => Promise<void>;
   stop: () => Promise<void>;
   feedback: (messageId: string, value: 1 | -1, note?: string) => Promise<void>;
+  /** Allow (`true`) or cancel (`false`) a tool call waiting for the person (task 8.1). */
+  answerTool: (callId: string, allow: boolean) => Promise<void>;
   /** Ask for a person (task 10.3). */
   requestHuman: () => Promise<void>;
   /** Stop waiting for a person (task 10.4). */
@@ -220,6 +226,20 @@ export function useChat(options: ChatOptions): ChatController {
     [],
   );
 
+  const answerTool = useCallback(async (callId: string, allow: boolean) => {
+    try {
+      await answerToolCall(callId, allow);
+    } catch (error) {
+      // 404: it no longer waits (answered, timed out or stopped); anything else: try again.
+      if (!(error instanceof ApiError && error.status === 404)) {
+        toast.error(errorText(error));
+        return;
+      }
+      toast.error("This step isn't waiting any more.");
+    }
+    dispatch({ type: "toolAnswered", callId });
+  }, []);
+
   const requestHuman = useCallback(async () => {
     let id: string;
     try {
@@ -300,5 +320,6 @@ export function useChat(options: ChatOptions): ChatController {
     edit,
     stop,
     feedback,
+    answerTool,
   };
 }

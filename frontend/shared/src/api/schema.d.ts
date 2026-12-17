@@ -691,6 +691,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/tools/confirm/{call_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm
+     * @description Allow or cancel a tool call waiting for this person's decision.
+     */
+    post: operations["confirm_api_tools_confirm__call_id__post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/admin/sources": {
     parameters: {
       query?: never;
@@ -2080,6 +2100,58 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/tools": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Tools
+     * @description All tools, by name (secrets never included).
+     */
+    get: operations["list_tools_api_admin_tools_get"];
+    put?: never;
+    /**
+     * Create Tool
+     * @description Register a tool. 409 if the name is taken.
+     */
+    post: operations["create_tool_api_admin_tools_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/tools/{tool_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Tool
+     * @description One tool (without its secrets).
+     */
+    get: operations["get_tool_api_admin_tools__tool_id__get"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete Tool
+     * @description Delete a tool; it is no longer offered from the next question on.
+     */
+    delete: operations["delete_tool_api_admin_tools__tool_id__delete"];
+    options?: never;
+    head?: never;
+    /**
+     * Update Tool
+     * @description Change a tool. 409 if the new name is taken.
+     */
+    patch: operations["update_tool_api_admin_tools__tool_id__patch"];
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2653,6 +2725,7 @@ export interface components {
       answering: boolean;
       /** Answer Error */
       answer_error?: string | null;
+      confirm_tool?: components["schemas"]["ToolConfirmOut"] | null;
     };
     /** ConversationOut */
     ConversationOut: {
@@ -2787,6 +2860,16 @@ export interface components {
       choice: "approve" | "redact" | "restrict" | "exclude";
       /** Access */
       access?: string[] | null;
+    };
+    /** DecisionOut */
+    DecisionOut: {
+      /**
+       * Call Id
+       * Format: uuid
+       */
+      call_id: string;
+      /** Allowed */
+      allowed: boolean;
     };
     /** DeletePreview */
     DeletePreview: {
@@ -4209,6 +4292,111 @@ export interface components {
       ok: boolean;
       /** Message */
       message: string;
+    };
+    /**
+     * ToolChange
+     * @description What to change; a field left out (or null) stays as it is. `secrets` replaces all
+     *     secrets; `{}` removes them.
+     */
+    ToolChange: {
+      /** Name */
+      name?: string | null;
+      /** Description */
+      description?: string | null;
+      /** Config */
+      config?: {
+        [key: string]: unknown;
+      } | null;
+      /** Secrets */
+      secrets?: {
+        [key: string]: string;
+      } | null;
+      /** Allowed */
+      allowed?: string[] | null;
+      /** Needs Confirmation */
+      needs_confirmation?: boolean | null;
+      /** Enabled */
+      enabled?: boolean | null;
+    };
+    /**
+     * ToolConfirmOut
+     * @description A tool call waiting for the person's decision: `POST /api/tools/confirm/{call_id}`.
+     */
+    ToolConfirmOut: {
+      /**
+       * Call Id
+       * Format: uuid
+       */
+      call_id: string;
+      /** Name */
+      name: string;
+      /** Args */
+      args: {
+        [key: string]: unknown;
+      };
+    };
+    /** ToolDecision */
+    ToolDecision: {
+      /** Allow */
+      allow: boolean;
+    };
+    /** ToolIn */
+    ToolIn: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "mcp" | "http";
+      /** Name */
+      name: string;
+      /** Description */
+      description: string;
+      /** Config */
+      config?: {
+        [key: string]: unknown;
+      };
+      /** Secrets */
+      secrets?: {
+        [key: string]: string;
+      } | null;
+      /** Allowed */
+      allowed?: string[];
+      /**
+       * Needs Confirmation
+       * @default false
+       */
+      needs_confirmation: boolean;
+      /**
+       * Enabled
+       * @default true
+       */
+      enabled: boolean;
+    };
+    /** ToolOut */
+    ToolOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Kind */
+      kind: string;
+      /** Name */
+      name: string;
+      /** Description */
+      description: string;
+      /** Config */
+      config: {
+        [key: string]: unknown;
+      };
+      /** Has Secrets */
+      has_secrets: boolean;
+      /** Allowed */
+      allowed: string[];
+      /** Needs Confirmation */
+      needs_confirmation: boolean;
+      /** Enabled */
+      enabled: boolean;
     };
     /** TrialIn */
     TrialIn: {
@@ -5640,6 +5828,41 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AgentTextOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_api_tools_confirm__call_id__post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        call_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ToolDecision"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DecisionOut"];
         };
       };
       /** @description Validation Error */
@@ -8347,6 +8570,154 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_tools_api_admin_tools_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToolOut"][];
+        };
+      };
+    };
+  };
+  create_tool_api_admin_tools_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ToolIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToolOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_tool_api_admin_tools__tool_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tool_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToolOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_tool_api_admin_tools__tool_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tool_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_tool_api_admin_tools__tool_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tool_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ToolChange"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToolOut"];
+        };
       };
       /** @description Validation Error */
       422: {

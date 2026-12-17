@@ -116,13 +116,52 @@ describe("chatReducer", () => {
     expect(state.running).toBe(false);
   });
 
-  it("keeps tool confirmations and handover offers for the placeholders", () => {
+  it("keeps tool confirmations and handover offers", () => {
     const state = streamed(
       ["confirm_tool", { call_id: "t1", name: "create_ticket", args: {} }],
       ["offer_human", { reason: "low_confidence" }],
     );
     expect(state.messages[1]?.confirmTool?.name).toBe("create_ticket");
     expect(state.messages[1]?.offerHuman).toBe("low_confidence");
+  });
+
+  it("hides the confirmation card once the person answered or the tool ran", () => {
+    const waiting = streamed([
+      "confirm_tool",
+      { call_id: "t1", name: "create_ticket", args: { title: "VPN" } },
+    ]);
+    expect(waiting.messages[1]?.confirmTool?.args).toEqual({ title: "VPN" });
+    const other = chatReducer(waiting, { type: "toolAnswered", callId: "t2" });
+    expect(other.messages[1]?.confirmTool?.call_id).toBe("t1");
+    const answered = chatReducer(waiting, {
+      type: "toolAnswered",
+      callId: "t1",
+    });
+    expect(answered.messages[1]?.confirmTool).toBeNull();
+    const ran = chatReducer(waiting, {
+      type: "event",
+      event: {
+        event: "tool",
+        data: { name: "create_ticket", state: "running" },
+      },
+    });
+    expect(ran.messages[1]?.confirmTool).toBeNull();
+  });
+
+  it("says a cancelled tool didn't run and ends the wait when the answer ends", () => {
+    const cancelled = streamed(
+      ["confirm_tool", { call_id: "t1", name: "create_ticket", args: {} }],
+      ["tool", { name: "create_ticket", state: "cancelled" }],
+    );
+    expect(cancelled.messages[1]?.confirmTool).toBeNull();
+    expect(cancelled.messages[1]?.statusText).toBe(
+      "Cancelled: create_ticket didn't run",
+    );
+    const stopped = streamed(
+      ["confirm_tool", { call_id: "t1", name: "create_ticket", args: {} }],
+      ["done", { message_id: "m1", stopped: true }],
+    );
+    expect(stopped.messages[1]?.confirmTool).toBeNull();
   });
 
   it("drops the pending answer when the message went to a person", () => {
