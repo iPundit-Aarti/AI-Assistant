@@ -23,7 +23,7 @@ from lumen.api.admin_sources import (
 from ..integration.test_admin_api import admin, env, test_source_input_is_checked
 from ..integration.test_process import setup, test_check_salary_sheet_is_held_with_no_chunks
 
-MIGRATION = Path(__file__).parents[2] / "lumen" / "_migrations" / "versions" / "0001_core_schema.py"
+MIGRATION = Path(__file__).parents[2] / "migrations" / "versions" / "0001_core_schema.py"
 
 
 def test_a_new_source_holds_personal_data_for_review_by_default() -> None:

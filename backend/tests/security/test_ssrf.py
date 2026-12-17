@@ -110,14 +110,16 @@ def website(*domains: str, allow_private_network: bool = False) -> WebsiteConnec
     )
 
 
-@respx.mock
-async def test_a_public_page_cannot_redirect_to_a_private_address() -> None:
+@respx.mock(assert_all_called=False)  # the inside route must never be called
+async def test_a_public_page_cannot_redirect_to_a_private_address(
+    respx_mock: respx.MockRouter,
+) -> None:
     """Even with the private address in allowed_domains, the redirect target is checked."""
     metadata = "169.254.169.254"
-    respx.get(f"http://{PUBLIC}/").mock(
+    respx_mock.get(f"http://{PUBLIC}/").mock(
         return_value=httpx.Response(302, headers={"Location": f"http://{metadata}/latest/"})
     )
-    inside = respx.get(f"http://{metadata}/latest/").mock(return_value=httpx.Response(200))
+    inside = respx_mock.get(f"http://{metadata}/latest/").mock(return_value=httpx.Response(200))
 
     connector = website(PUBLIC, metadata)
     async with connector._http() as http:
@@ -126,12 +128,14 @@ async def test_a_public_page_cannot_redirect_to_a_private_address() -> None:
     assert not inside.called
 
 
-@respx.mock
-async def test_a_redirect_outside_the_allowed_domains_is_refused() -> None:
-    respx.get(f"http://{PUBLIC}/").mock(
+@respx.mock(assert_all_called=False)  # nor the outside one
+async def test_a_redirect_outside_the_allowed_domains_is_refused(
+    respx_mock: respx.MockRouter,
+) -> None:
+    respx_mock.get(f"http://{PUBLIC}/").mock(
         return_value=httpx.Response(302, headers={"Location": "http://elsewhere.example/"})
     )
-    elsewhere = respx.get("http://elsewhere.example/").mock(return_value=httpx.Response(200))
+    elsewhere = respx_mock.get("http://elsewhere.example/").mock(return_value=httpx.Response(200))
 
     connector = website(PUBLIC)
     async with connector._http() as http:
