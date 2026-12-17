@@ -214,6 +214,12 @@ class MemorySettings(Section):
     expire_months: int = 12
 
 
+class ToolsSettings(Section):
+    # Task 8.2 (DESIGN §13): MCP servers started as a local command (stdio) run a program
+    # on the Lumen machine, so they are for local runs only; servers with a URL always work.
+    allow_stdio: bool = False
+
+
 class RetentionSettings(Section):
     conversations_days: int = 365
     chat_files_days: int = 30
@@ -237,6 +243,7 @@ class Settings(BaseSettings):
     jobs: JobsSettings = Field(default_factory=JobsSettings)
     handover: HandoverSettings = Field(default_factory=HandoverSettings)
     memory: MemorySettings = Field(default_factory=MemorySettings)
+    tools: ToolsSettings = Field(default_factory=ToolsSettings)
     retention: RetentionSettings = Field(default_factory=RetentionSettings)
     _provider_api_key: str | None = PrivateAttr(default=None)
 
