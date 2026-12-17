@@ -17,7 +17,8 @@ What the fake model does depends on its name, e.g. `Fake:fake/chat`:
   `config.delay_seconds` waits between words (a slow model, for stop tests).
 
 `calls` lists every model name called, in order, for tests to check retries;
-`requests` keeps each call's model name and messages, for tests to check prompts.
+`requests` keeps each call's model name and messages, for tests to check prompts;
+`offered` the names of the tools offered in each call.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ DEFAULT_REPLY = "This is a fake answer."
 SOURCE_NUMBER = re.compile(r'<source n="(\d+)"')
 calls: list[str] = []
 requests: list[tuple[str, list[dict[str, Any]]]] = []
+offered: list[list[str]] = []  # the tool names offered in each call (task 8.1)
 
 
 def _litellm() -> Any:
@@ -109,6 +111,7 @@ async def stream(
     """Answer like a streaming LiteLLM call would, without any network."""
     calls.append(model)
     requests.append((model, [dict(message) for message in messages]))
+    offered.append([str(tool.get("function", {}).get("name", "")) for tool in tools or []])
     _raise_named_error(model)
     if _has_image(messages) and "vision" not in model:
         raise _litellm().exceptions.BadRequestError(

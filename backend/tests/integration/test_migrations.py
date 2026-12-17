@@ -25,6 +25,7 @@ CORE_TABLES = {
     "chat_files", "chat_file_chunks",  # task 5.4
     "widgets", "widget_token_uses",  # task 7.2
     "handover_events",  # task 10.2
+    "tools",  # task 8.1
 }  # fmt: skip
 
 

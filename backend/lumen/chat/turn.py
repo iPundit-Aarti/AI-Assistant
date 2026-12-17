@@ -8,9 +8,10 @@
 4. Understand the question   helper model: {search_query, needs_search, wants_person_data,
                              wants_human}; if it fails, search the question as written
 5. Search, memories, tools   hybrid search if needed; memories (hook, task 9.x);
-                             tools allowed for the person: search_knowledge and the
-                             personal-data tools (task 5.5); a model without tools gets
-                             the person's own records directly when they ask for them
+                             tools allowed for the person: search_knowledge, the
+                             personal-data tools (task 5.5) and live tools (8.1); a
+                             model without tools gets the person's own records
+                             directly when they ask for them
 6. Rerank                    best sources that fit the budget
 7. Build the prompt          system rules + memories + sources + history + question
 8. Stream the answer         text → caller; run tool calls (max 4 rounds)
@@ -21,7 +22,8 @@
 ```
 
 `run_turn` yields `Started` (the new answer's ID and model), `Status`, `TextDelta` events
-while the model answers (`ToolState` around tool calls), then one `AnswerDone` with the
+while the model answers (`ToolState` around tool calls; `ToolConfirm` before a live tool
+call that needs the person's Allow, task 8.1), then one `AnswerDone` with the
 cleaned text (invalid citations removed), the citations and the confidence; or one
 `Forwarded` when a person is handling the conversation. Just before `AnswerDone` comes
 `HandoverOffered` when a trigger offers a person, or `HandoverStarted` when one was asked
@@ -87,7 +89,10 @@ from lumen.llm.gateway import Gateway
 from lumen.llm.types import ChatEvent, ModelError, Profile, TextDelta, ToolCall, Usage
 from lumen.plugins.types import Embedder, Reranker
 from lumen.tools import handover as handover_tool
+from lumen.tools import live as live_tools
 from lumen.tools import personal
+from lumen.tools import registry as tool_registry
+from lumen.tools.confirm import Confirmations
 
 log = structlog.get_logger(__name__)
 
@@ -131,6 +136,9 @@ class TurnContext:
     reranker: Reranker
     persona: Persona
     admin_db: asyncpg.Pool | None = None  # `lumen_admin` logins, for lookup_person_record
+    # Tool calls waiting for the person's Allow or Cancel (task 8.1). Without it, a tool
+    # that needs confirmation never runs.
+    confirmations: Confirmations | None = None
 
 
 @dataclass(frozen=True)
@@ -155,6 +163,16 @@ class ToolState:
     call_id: str
     name: str
     state: str
+
+
+@dataclass(frozen=True)
+class ToolConfirm:
+    """A live tool call waits for the person's Allow or Cancel (task 8.1, §13 step 2):
+    answer with `POST /api/tools/confirm/{call_id}`."""
+
+    call_id: uuid.UUID
+    name: str
+    arguments: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -196,6 +214,7 @@ TurnEvent = (
     | Status
     | TextDelta
     | ToolState
+    | ToolConfirm
     | Forwarded
     | HandoverOffered
     | HandoverStarted
@@ -222,8 +241,8 @@ async def other_tools(
     conn: asyncpg.Connection, ctx: TurnContext, principals: frozenset[str]
 ) -> list[dict[str, Any]]:
     """Step 5c: tools besides `search_knowledge` the person may use: the personal-data
-    tools (task 5.5, §10.6); later tasks add theirs (8.x). `request_human` (task 10.2)
-    is added in `run_turn`, where the conversation is known."""
+    tools (task 5.5, §10.6). `request_human` (task 10.2) and the live tools (task 8.1)
+    are added in `run_turn`, where the conversation is known."""
     datasets = await personal.list_datasets(conn)
     return personal.tool_definitions(datasets, principals, can_look_up=ctx.admin_db is not None)
 
@@ -416,10 +435,13 @@ async def run_turn(
     history = _trim_history(history, int(window * HISTORY_SHARE))
     memories = await recall_memories(conn, conversation, principals)
     tools: list[dict[str, Any]] = []
+    live: dict[str, tool_registry.LiveTool] = {}  # live tools the person may use (8.1)
     if ctx.profile.capabilities.get("tools"):
         tools = [SEARCH_KNOWLEDGE, *await other_tools(conn, ctx, principals)]
         if await triggers.available(conn, ctx.settings.handover, conversation_id):
             tools.append(handover_tool.DEFINITION)
+        live = {tool.name: tool for tool in await tool_registry.allowed_tools(conn, principals)}
+        tools += [tool_registry.definition(tool) for tool in live.values()]
     offered_names = {str(tool["function"]["name"]) for tool in tools}
     sources: list[Source] | None = image_sources or None
     if understanding.needs_search:
@@ -499,6 +521,30 @@ async def run_turn(
             }
         )
         for call in calls:
+            # §13 step 2: a live tool that needs confirmation runs only after Allow.
+            confirmed: bool | None = None
+            live_tool = live.get(call.name) if call.name in offered_names else None
+            if live_tool is not None and live_tool.needs_confirmation:
+                confirmed = False
+                if ctx.confirmations is not None:
+                    arguments = _arguments(call)
+                    pending = ctx.confirmations.open(user_id, conversation_id, call.name, arguments)
+                    yield ToolConfirm(pending.call_id, call.name, arguments)
+                    confirmed = await ctx.confirmations.wait(pending.call_id, stop=stop)
+                if not confirmed:
+                    await live_tools.record_cancel(conn, call.name, principals, user_id)
+                    yield ToolState(call.id, call.name, "cancelled")
+                    tool_log.append(
+                        {"name": call.name, "args_summary": _argument_names(call), "ok": False}
+                    )
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call.id,
+                            "content": _tool_result(call.name, live_tools.CANCELLED),
+                        }
+                    )
+                    continue
             yield ToolState(call.id, call.name, "running")
             result, ok, new_sources = await _run_tool(
                 conn,
@@ -509,6 +555,7 @@ async def run_turn(
                 offered=offered_names,
                 first_number=len(all_sources) + 1,
                 call_conversation=conversation_id,
+                confirmed=confirmed,
             )
             yield ToolState(call.id, call.name, "done" if ok else "failed")
             if ok and call.name == handover_tool.REQUEST_HUMAN:
@@ -664,9 +711,11 @@ async def _run_tool(
     offered: set[str],
     first_number: int,
     call_conversation: uuid.UUID,
+    confirmed: bool | None = None,
 ) -> tuple[str, bool, list[Source]]:
     """Run one tool call; the result goes back to the model inside `<tool_result>`. Only
-    tools offered to this person in this turn run."""
+    tools offered to this person in this turn run. `confirmed` is True when the person
+    allowed a live tool's call (task 8.1)."""
     if call.name not in offered:
         return _tool_result(call.name, "This tool is not available."), False, []
     arguments = _arguments(call)
@@ -678,8 +727,18 @@ async def _run_tool(
             conn, ctx.settings.handover, call_conversation, user_id
         )
         return _tool_result(call.name, asked.text), asked.ok, []
-    if call.name != "search_knowledge":
-        return _tool_result(call.name, "This tool is not available."), False, []
+    if call.name != "search_knowledge":  # a live tool (task 8.1), checked again there
+        ran = await live_tools.run_live_tool(
+            conn,
+            ctx.settings,
+            ctx.box,
+            call.name,
+            arguments,
+            principals,
+            user_id,
+            confirmed=confirmed,
+        )
+        return _tool_result(call.name, ran.text), ran.ok, []
     query = str(arguments.get("query", "")).strip()
     if not query:
         return _tool_result(call.name, "A query is needed."), False, []
