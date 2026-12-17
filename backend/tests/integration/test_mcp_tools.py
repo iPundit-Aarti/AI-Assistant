@@ -163,7 +163,9 @@ def test_check_the_revision_question_calls_get_revisions_and_uses_its_result(
         add_mcp_tool(admin, STDIO, remote)
     use_model(env["dsn"], tool_arguments={"get_revisions": {"id": "A-1042"}})
     events = ask(env["client"], ENGINEER, QUESTION)
-    assert {"search_parts", "get_assembly", "get_revisions"} <= set(fake.offered[0])
+    # The answering call is offered all three (the helper call before it gets no tools).
+    mock_tools = {"search_parts", "get_assembly", "get_revisions"}
+    assert any(mock_tools <= set(names) for names in fake.offered)
     assert tool_events(events) == [("get_revisions", "running"), ("get_revisions", "done")]
     text = answer_text(events)
     assert '<tool_result name="get_revisions">' in text
