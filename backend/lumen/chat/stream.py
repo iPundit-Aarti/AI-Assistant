@@ -2,11 +2,13 @@
 answers being generated (for stop), and automatic titles.
 
 The stream reads `start → status → token… → citations → done` (with `tool` events around
-tool calls), or ends with `error`. Before `citations` may come `offer_human` (a handover
-trigger offers a person) or `handover` (a person was asked for; task 10.2). Stop works
-within this process: `lumen serve` runs the app in one process (DESIGN §21). The answer is
-written by a background task, so it is finished and saved even if the caller disconnects
-(pilot fix 2026-12-09, for server-to-server callers that can't hold a long request).
+tool calls, and `confirm_tool` when a live tool call waits for the person's Allow, task
+8.1; a cancelled call's `tool` state is `cancelled`), or ends with `error`. Before
+`citations` may come `offer_human` (a handover trigger offers a person) or `handover` (a
+person was asked for; task 10.2). Stop works within this process: `lumen serve` runs the
+app in one process (DESIGN §21). The answer is written by a background task, so it is
+finished and saved even if the caller disconnects (pilot fix 2026-12-09, for
+server-to-server callers that can't hold a long request).
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from lumen.chat.turn import (
     HandoverStarted,
     Started,
     Status,
+    ToolConfirm,
     ToolState,
     TurnContext,
     TurnEvent,
@@ -132,6 +135,13 @@ def event_for(event: TurnEvent) -> list[str]:
         return [sse("token", {"text": event.text})]
     if isinstance(event, ToolState):
         return [sse("tool", {"call_id": event.call_id, "name": event.name, "state": event.state})]
+    if isinstance(event, ToolConfirm):
+        return [
+            sse(
+                "confirm_tool",
+                {"call_id": str(event.call_id), "name": event.name, "args": event.arguments},
+            )
+        ]
     if isinstance(event, Forwarded):
         return [sse("forwarded", {"message_id": str(event.message_id)})]
     if isinstance(event, HandoverOffered):

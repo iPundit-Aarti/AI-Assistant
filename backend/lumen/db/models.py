@@ -434,6 +434,29 @@ class WidgetTokenUse(Base):
     used_at: Mapped[datetime] = _now()
 
 
+class Tool(Base):
+    """A live tool the model may call (§5.5, §13, task 8.1): an MCP server's tool or an
+    HTTP tool. Its secrets are stored encrypted (`secrets` key); `allowed` holds the
+    principals that may use it; `needs_confirmation` makes a person allow each call."""
+
+    __tablename__ = "tools"
+    __table_args__ = (CheckConstraint("kind IN ('mcp','http')", name="tools_kind_check"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    config: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    secrets_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    allowed: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default=text("'{everyone}'")
+    )
+    needs_confirmation: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+
+
 class ModelUsageDaily(Base):
     """Calls, tokens and estimated cost per model and day (the usage page, §12)."""
 

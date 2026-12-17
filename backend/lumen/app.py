@@ -28,6 +28,7 @@ from lumen.api import (
     admin_roles,
     admin_settings,
     admin_sources,
+    admin_tools,
     admin_widgets,
     agent,
     assistant,
@@ -37,6 +38,7 @@ from lumen.api import (
     conversations,
     health,
     live,
+    tools,
     widget,
 )
 from lumen.api.body_limit import BodySizeLimit
@@ -49,6 +51,7 @@ from lumen.config import Settings, load_settings
 from lumen.db.health import database_status, dsn_for
 from lumen.handover.live import Hub
 from lumen.jobs.worker import run_worker
+from lumen.tools.confirm import Confirmations
 
 POOL_SIZE = 10  # connections for API requests (as lumen_app)
 ADMIN_POOL_SIZE = 4  # connections for admin requests (as lumen_admin)
@@ -100,6 +103,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     app.state.database_status = database_status
     app.state.login_limiter = LoginLimiter()
     app.state.running_answers = RunningAnswers()  # answers being written, for stop
+    app.state.tool_confirmations = Confirmations()  # tool calls waiting for Allow (8.1)
     app.state.search_models = {}  # embedder and reranker for chat, loaded on first use
     app.state.search_models_lock = asyncio.Lock()
     app.state.widget_origins = None  # widgets' allowed sites, for CORS (task 7.2)
@@ -132,6 +136,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     app.include_router(live.router)
     app.include_router(widget.router)
     app.include_router(agent.router)
+    app.include_router(tools.router)
     for router in (
         admin_sources,
         admin_connectors,
@@ -148,6 +153,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         admin_audit,
         admin_widgets,
         admin_handover,
+        admin_tools,
     ):
         app.include_router(router.router)
 
