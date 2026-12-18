@@ -81,7 +81,7 @@ async def test_one_private_address_among_public_ones_is_enough_to_refuse(
     def addresses(*args: object, **kwargs: object) -> list[tuple[object, ...]]:
         return [(2, 1, 6, "", (PUBLIC, 443)), (2, 1, 6, "", ("10.0.0.5", 443))]
 
-    monkeypatch.setattr("lumen.connectors.common.socket.getaddrinfo", addresses)
+    monkeypatch.setattr("lumen.net.socket.getaddrinfo", addresses)
     with pytest.raises(PrivateNetworkError):
         await validate_public_url("https://mixed.example/")
 
@@ -90,7 +90,7 @@ async def test_a_name_that_cannot_be_resolved_is_refused(monkeypatch: pytest.Mon
     def fails(*args: object, **kwargs: object) -> list[tuple[object, ...]]:
         raise OSError("no such name")
 
-    monkeypatch.setattr("lumen.connectors.common.socket.getaddrinfo", fails)
+    monkeypatch.setattr("lumen.net.socket.getaddrinfo", fails)
     with pytest.raises(PrivateNetworkError):
         await validate_public_url("https://nowhere.example/")
 

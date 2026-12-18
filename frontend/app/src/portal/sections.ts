@@ -51,7 +51,7 @@ export const SECTIONS: Section[] = [
     available: true,
   }, // task 4.5
   { label: "AI models", to: "/portal/models", icon: Bot, available: true }, // task 6.2
-  { label: "Tools", to: "/portal/tools", icon: Wrench, available: false },
+  { label: "Tools", to: "/portal/tools", icon: Wrench, available: true }, // task 8.3
   {
     label: "Widget",
     to: "/portal/widget",

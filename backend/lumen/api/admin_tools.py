@@ -13,7 +13,11 @@ Task 8.2: `POST /api/admin/tools/mcp/tools` connects to an MCP server and lists 
 (name, description, parameters) so the admin can register the ones to use;
 `POST /api/admin/tools/{id}/check` is the health check. MCP settings are checked when a
 tool is saved (`mcp_client.check_config`); a local command (stdio) only with
-`tools.allow_stdio`. Task 8.3 adds HTTP calls and the Tools page.
+`tools.allow_stdio`.
+
+Task 8.3: HTTP tools (`http_tool.py`; settings checked when saved, private addresses
+blocked unless `config.allow_private_network`), the health check for them (settings and
+address, no request sent), and `POST /api/admin/tools/{id}/test`, the portal's test panel.
 """
 
 from __future__ import annotations
@@ -41,8 +45,8 @@ from lumen.config import Settings
 from lumen.crypto.box import Box, load_box
 from lumen.errors import LumenError
 from lumen.ids import uuid7
-from lumen.tools import mcp_client, registry
-from lumen.tools.live import secrets_of
+from lumen.tools import http_tool, mcp_client, registry
+from lumen.tools.live import run_test_call, secrets_of
 from lumen.tools.registry import BUILT_IN_NAMES, NAME_PATTERN
 
 router = APIRouter(prefix="/api/admin/tools", tags=["admin: tools"])
@@ -85,6 +89,27 @@ def _check_mcp(settings: Settings, config: dict[str, Any]) -> None:
         mcp_client.check_config(config, allow_stdio=settings.tools.allow_stdio)
     except ValueError as error:
         raise InvalidToolSettings(f"The MCP settings are wrong: {error}.") from None
+
+
+def _check_http(config: dict[str, Any] | None, secrets: dict[str, str] | None) -> None:
+    """Refuse wrong HTTP tool settings, and secrets that can't be sent as headers."""
+    try:
+        if config is not None:
+            http_tool.check_config(config)
+        if secrets:
+            http_tool.check_secrets(secrets)
+    except ValueError as error:
+        raise InvalidToolSettings(f"The HTTP tool settings are wrong: {error}.") from None
+
+
+def _check_kind(
+    settings: Settings, kind: str, config: dict[str, Any] | None, secrets: dict[str, str] | None
+) -> None:
+    """Check the settings of a tool of this kind (those given)."""
+    if kind == "http":
+        _check_http(config, secrets)
+    elif config is not None:
+        _check_mcp(settings, config)
 
 
 def _check_name(name: str) -> str:
@@ -210,6 +235,27 @@ class ToolCheckOut(BaseModel):
     message: str
 
 
+class ToolTestIn(BaseModel):
+    """The arguments to run the tool with, as the model would send them."""
+
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("arguments")
+    @classmethod
+    def _arguments(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if len(json.dumps(value)) > MAX_CONFIG_CHARACTERS:
+            raise ValueError(f"at most {MAX_CONFIG_CHARACTERS} characters of arguments")
+        return value
+
+
+class ToolTestOut(BaseModel):
+    """What the model would get: cut and screened for personal data."""
+
+    ok: bool
+    result: str
+    duration_ms: int
+
+
 class ToolOut(BaseModel):
     id: uuid.UUID
     kind: str
@@ -261,8 +307,7 @@ async def list_tools(admin: Admin, conn: Conn) -> list[ToolOut]:
 @router.post("", status_code=201, response_model=ToolOut)
 async def create_tool(body: ToolIn, request: Request, admin: Admin, conn: Conn) -> ToolOut:
     """Register a tool. 409 if the name is taken."""
-    if body.kind == "mcp":
-        _check_mcp(settings_of(request), body.config)
+    _check_kind(settings_of(request), body.kind, body.config, body.secrets)
     tool_id = uuid7()
     async with conn.transaction():
         box = await load_box(conn, settings_of(request))
@@ -321,8 +366,9 @@ async def update_tool(
         columns["config"] = json.dumps(changes["config"])
     async with conn.transaction():
         row = await _row(conn, tool_id)
-        if "config" in changes and row["kind"] == "mcp":
-            _check_mcp(settings_of(request), changes["config"])
+        _check_kind(
+            settings_of(request), row["kind"], changes.get("config"), changes.get("secrets")
+        )
         if "secrets" in changes:
             box = await load_box(conn, settings_of(request))
             columns["secrets_enc"] = _sealed(box, changes["secrets"])
@@ -368,8 +414,12 @@ async def check_tool(
     if row is None:
         raise NotFound("This tool doesn't exist.")
     tool = registry.tool_from_row(row)
-    if tool.kind != "mcp":
-        return ToolCheckOut(ok=False, message="HTTP tools can't be checked yet.")
+    if tool.kind == "http":
+        problem = await http_tool.check_tool(tool)
+        return ToolCheckOut(
+            ok=problem is None,
+            message=problem or "The settings are right and the address may be called.",
+        )
     settings = settings_of(request)
     if mcp_client.uses_stdio(tool.config) and not settings.tools.allow_stdio:
         return ToolCheckOut(ok=False, message="Local MCP commands (stdio) are switched off.")
@@ -378,6 +428,23 @@ async def check_tool(
     return ToolCheckOut(
         ok=problem is None, message=problem or "The server answers and has the tool."
     )
+
+
+@router.post("/{tool_id}/test", response_model=ToolTestOut)
+async def test_tool(
+    tool_id: uuid.UUID, body: ToolTestIn, request: Request, admin: Admin, conn: Conn
+) -> ToolTestOut:
+    """The test panel: run the tool once with these arguments (also when it is switched
+    off). The result is cut and screened as in a chat; audited as `tool.test`."""
+    row = await conn.fetchrow(registry.SELECT_TOOLS + " WHERE id = $1", tool_id)
+    if row is None:
+        raise NotFound("This tool doesn't exist.")
+    settings = settings_of(request)
+    box = await load_box(conn, settings)
+    output, duration_ms = await run_test_call(
+        conn, settings, box, registry.tool_from_row(row), body.arguments, admin.id
+    )
+    return ToolTestOut(ok=output.ok, result=output.text, duration_ms=duration_ms)
 
 
 @router.delete("/{tool_id}", status_code=204)
