@@ -38,6 +38,8 @@ JOB_MODULES = (
     "lumen.ingest.sync",
     "lumen.chat.files",
     "lumen.llm.ollama",
+    "lumen.memory.extract",
+    "lumen.memory.expiry",
 )
 
 

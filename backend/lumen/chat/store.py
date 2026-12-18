@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -247,19 +248,22 @@ async def save_trace(
     results: list[dict[str, Any]],
     tool_names: list[str],
     timings: dict[str, int],
+    memory_ids: Sequence[uuid.UUID] = (),
 ) -> None:
-    """How the answer was found, for the quality pages (no message text)."""
+    """How the answer was found, for the quality pages (no message text): the memories
+    given to the model by ID only."""
     await conn.execute(
         """
         INSERT INTO answer_traces (message_id, search_query_hash, results, memory_ids,
                                    tool_names, timings)
-        VALUES ($1, $2, $3::jsonb, '{}', $4, $5::jsonb)
+        VALUES ($1, $2, $3::jsonb, $6::uuid[], $4, $5::jsonb)
         """,
         message_id,
         search_query_hash,
         json.dumps(results),
         tool_names,
         json.dumps(timings),
+        list(memory_ids),
     )
 
 

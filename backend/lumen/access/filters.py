@@ -71,3 +71,66 @@ def check_visible(access_lists: Iterable[Sequence[str]], principals: Sequence[st
         if not allowed & set(access):
             log.error("security_access_violation", principals=len(allowed))
             raise AccessViolation("a search returned a passage this person may not see")
+
+
+# --- Memories (task 9.2, DESIGN §14.2) ---------------------------------------------------------
+
+OPEN_PRINCIPALS = frozenset({"everyone", "public"})  # a document with one of these isn't restricted
+
+
+@dataclass(frozen=True)
+class UsableMemories:
+    """The condition for memories a person may still use: no `needs_access`, or one they
+    still hold at least one principal of."""
+
+    principals: tuple[str, ...]
+
+    def sql(self, column: str, param: int) -> str:
+        """Return this condition using the parameter at `param`."""
+        if not _COLUMN.match(column):
+            raise ValueError(f"not a column name: {column!r}")
+        return f"({column} IS NULL OR {column} && ${param}::text[])"
+
+    @property
+    def param(self) -> list[str]:
+        """The query parameter."""
+        return list(self.principals)
+
+
+def usable_memories(principals: Iterable[str]) -> UsableMemories:
+    """The condition for the memories someone with these principals may use (§14.2)."""
+    return UsableMemories(tuple(parse_principals(principals)))
+
+
+def memory_needs_access(
+    access_lists: Iterable[Sequence[str]], principals: Iterable[str]
+) -> frozenset[str] | None:
+    """`needs_access` for a memory made from messages that cited documents with these
+    access lists (§14.2): None if none of them is restricted; otherwise the principals
+    the person held that let them read every restricted one. An empty set means the
+    memory can't be kept (fail closed): the person held no such principal, or the
+    restricted documents share none.
+
+    With one restricted document this is exactly §14.2. With several, only principals
+    that open all of them are kept, so holding one of them still means the person may
+    read every document the memory came from."""
+    held = set(principals) - OPEN_PRINCIPALS
+    needed: frozenset[str] | None = None
+    for access in access_lists:
+        if OPEN_PRINCIPALS & set(access):
+            continue
+        opening = frozenset(held & set(access))
+        needed = opening if needed is None else needed & opening
+    return needed
+
+
+def combine_needs_access(
+    first: frozenset[str] | None, second: frozenset[str] | None
+) -> frozenset[str] | None:
+    """`needs_access` of a memory updated from another conversation: both conditions
+    must hold (None = no condition)."""
+    if first is None:
+        return second
+    if second is None:
+        return first
+    return first & second

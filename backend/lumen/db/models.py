@@ -462,7 +462,10 @@ class Memory(Base):
     (`messages` key)."""
 
     __tablename__ = "memories"
-    __table_args__ = (Index("memories_user", "user_id", "created_at"),)
+    __table_args__ = (
+        Index("memories_user", "user_id", "created_at"),
+        Index("memories_expires", "expires_at"),  # task 9.2: daily expiry clean-up
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(

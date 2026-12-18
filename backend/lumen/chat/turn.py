@@ -7,7 +7,7 @@
                              sources; documents are searched in step 5 (task 5.4)
 4. Understand the question   helper model: {search_query, needs_search, wants_person_data,
                              wants_human}; if it fails, search the question as written
-5. Search, memories, tools   hybrid search if needed; memories (hook, task 9.x);
+5. Search, memories, tools   hybrid search if needed; memories (task 9.2);
                              tools allowed for the person: search_knowledge, the
                              personal-data tools (task 5.5) and live tools (8.1); a
                              model without tools gets the person's own records
@@ -18,7 +18,7 @@
 9. Check the answer          remove invalid citations; compute confidence
 10. Save and follow up       message (encrypted), trace, audit; handover triggers (task
                              10.2: offer a person, or ask for one with `handover.auto`);
-                             memory hook
+                             `extract_memories` queued (task 9.2)
 ```
 
 `run_turn` yields `Started` (the new answer's ID and model), `Status`, `TextDelta` events
@@ -87,7 +87,9 @@ from lumen.handover.states import USER_REQUEST
 from lumen.ids import uuid7
 from lumen.llm.gateway import Gateway
 from lumen.llm.types import ChatEvent, ModelError, Profile, TextDelta, ToolCall, Usage
-from lumen.memory.consent import memory_allowed
+from lumen.memory.consent import consented_categories, memory_allowed
+from lumen.memory.extract import queue_extraction
+from lumen.memory.recall import Recalled, recall
 from lumen.plugins.types import Embedder, Reranker
 from lumen.tools import handover as handover_tool
 from lumen.tools import live as live_tools
@@ -232,10 +234,27 @@ async def forward_to_agent(conn: asyncpg.Connection, conversation: Conversation)
 
 
 async def recall_memories(
-    conn: asyncpg.Connection, conversation: Conversation, principals: frozenset[str]
-) -> list[str]:
-    """Step 5b: the user's memories, if they consented and the conversation remembers."""
-    return []
+    conn: asyncpg.Connection,
+    ctx: TurnContext,
+    conversation: Conversation,
+    principals: frozenset[str],
+    question: str,
+) -> list[Recalled]:
+    """Step 5b (task 9.2, §14.3): the person's memories for this question, if memory is
+    on, the conversation remembers and they consent to at least one category now."""
+    if not ctx.settings.memory.enabled or not conversation.remember:
+        return []
+    categories = await consented_categories(conn, conversation.user_id)
+    return await recall(
+        conn,
+        ctx.box,
+        ctx.embedder,
+        user_id=conversation.user_id,
+        principals=principals,
+        categories=categories,
+        question=question,
+        expire_months=ctx.settings.memory.expire_months,
+    )
 
 
 async def other_tools(
@@ -286,15 +305,19 @@ async def check_handover(
 async def queue_memory_job(
     conn: asyncpg.Connection, ctx: TurnContext, conversation: Conversation
 ) -> bool:
-    """Step 10: extract memories later. Task 9.1 is the gate (§14.2: memory on, the
+    """Step 10: extract memories later. The gate (task 9.1, §14.2: memory on, the
     conversation remembers, the person consented to at least one category of the current
-    policy); task 9.2 queues `extract_memories` behind it. True when it may run."""
-    return await memory_allowed(
+    policy), then `extract_memories` 10 minutes after this message (task 9.2). True when
+    it was queued."""
+    allowed = await memory_allowed(
         conn,
         enabled=ctx.settings.memory.enabled,
         user_id=conversation.user_id,
         remember=conversation.remember,
     )
+    if allowed:
+        await queue_extraction(conn, conversation.id)
+    return allowed
 
 
 # --- The turn --------------------------------------------------------------------------------
@@ -444,7 +467,7 @@ async def run_turn(
     # 5-6. Memories, tools, search and rerank, within the context budget.
     window = int(ctx.profile.capabilities.get("context_window") or DEFAULT_CONTEXT_WINDOW)
     history = _trim_history(history, int(window * HISTORY_SHARE))
-    memories = await recall_memories(conn, conversation, principals)
+    memories = await recall_memories(conn, ctx, conversation, principals, text)
     tools: list[dict[str, Any]] = []
     live: dict[str, tool_registry.LiveTool] = {}  # live tools the person may use (8.1)
     if ctx.profile.capabilities.get("tools"):
@@ -470,7 +493,7 @@ async def run_turn(
         )
         timings["search_ms"], timings["rerank_ms"] = found.search_ms, found.rerank_ms
         used_by_others = sum(estimate_tokens(m["content"]) for m in history) + sum(
-            estimate_tokens(m) for m in memories
+            estimate_tokens(m.text) for m in memories
         )
         searched = fit_budget(found.sources, int(window * SOURCE_SHARE) - used_by_others)
         sources = [*image_sources, *searched]
@@ -482,7 +505,7 @@ async def run_turn(
     messages = build_messages(
         ctx.persona,
         sources,
-        memories,
+        [m.text for m in memories],
         history,
         text,
         images=[_data_url(a) for a in images] if sees_images else None,
@@ -630,6 +653,7 @@ async def run_turn(
             ],
             tool_names=[entry["name"] for entry in tool_log],
             timings=timings,
+            memory_ids=[m.id for m in memories],
         )
         await audit.write(
             conn,
