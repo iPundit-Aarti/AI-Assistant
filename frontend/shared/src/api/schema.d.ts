@@ -2193,6 +2193,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/tools/{tool_id}/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Test Tool
+     * @description The test panel: run the tool once with these arguments (also when it is switched
+     *     off). The result is cut and screened as in a chat; audited as `tool.test`.
+     */
+    post: operations["test_tool_api_admin_tools__tool_id__test_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4473,6 +4494,28 @@ export interface components {
       needs_confirmation: boolean;
       /** Enabled */
       enabled: boolean;
+    };
+    /**
+     * ToolTestIn
+     * @description The arguments to run the tool with, as the model would send them.
+     */
+    ToolTestIn: {
+      /** Arguments */
+      arguments?: {
+        [key: string]: unknown;
+      };
+    };
+    /**
+     * ToolTestOut
+     * @description What the model would get: cut and screened for personal data.
+     */
+    ToolTestOut: {
+      /** Ok */
+      ok: boolean;
+      /** Result */
+      result: string;
+      /** Duration Ms */
+      duration_ms: number;
     };
     /** TrialIn */
     TrialIn: {
@@ -8857,6 +8900,41 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ToolCheckOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  test_tool_api_admin_tools__tool_id__test_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tool_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ToolTestIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToolTestOut"];
         };
       };
       /** @description Validation Error */

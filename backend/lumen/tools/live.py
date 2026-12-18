@@ -11,9 +11,12 @@
    (AGENTS §2 rule 6).
 
 How a tool is reached depends on its kind: `CALLERS` maps a kind to the function that
-calls it: `mcp` (task 8.2, `mcp_client.py`); task 8.3 adds `http`. A tool of a kind
-without a caller is refused, and so is an MCP tool started as a local command (stdio)
-while `tools.allow_stdio` is off.
+calls it: `mcp` (task 8.2, `mcp_client.py`) and `http` (task 8.3, `http_tool.py`). A
+tool of a kind without a caller is refused, and so is an MCP tool started as a local
+command (stdio) while `tools.allow_stdio` is off.
+
+`test_tool` is the portal's test panel (task 8.3): an admin runs one tool with arguments
+they type, through the same limits, cut and screening; audited as `tool.test`.
 """
 
 from __future__ import annotations
@@ -33,8 +36,9 @@ from lumen import audit
 from lumen.config import Settings
 from lumen.crypto.box import Box
 from lumen.jobs import pool
+from lumen.net import BlockedAddress
 from lumen.plugins.registry import load_plugins, make_pii_screener
-from lumen.tools import mcp_client
+from lumen.tools import http_tool, mcp_client
 from lumen.tools.registry import LiveTool, allowed_tool
 
 log = structlog.get_logger(__name__)
@@ -49,7 +53,7 @@ CANCELLED = "The person cancelled this tool call. It did not run."
 
 # Calls a tool of one kind: (tool, arguments, decrypted secrets) → the result as text.
 Caller = Callable[[LiveTool, dict[str, Any], dict[str, str]], Awaitable[str]]
-CALLERS: dict[str, Caller] = {"mcp": mcp_client.call_tool}
+CALLERS: dict[str, Caller] = {"mcp": mcp_client.call_tool, "http": http_tool.call_tool}
 
 
 @dataclass(frozen=True)
@@ -96,6 +100,29 @@ async def run_live_tool(
     return output
 
 
+async def run_test_call(
+    conn: asyncpg.Connection,
+    settings: Settings,
+    box: Box,
+    tool: LiveTool,
+    arguments: dict[str, Any],
+    admin_id: uuid.UUID,
+) -> tuple[LiveOutput, int]:
+    """Run the tool for the portal's test panel (enabled or not, whoever may use it: the
+    admin's click is the confirmation); the output and the duration in milliseconds."""
+    started = time.monotonic()
+    output = await _call(settings, box, tool, arguments)
+    duration_ms = int((time.monotonic() - started) * 1000)
+    await audit.write(
+        conn,
+        admin_id,
+        "tool.test",
+        target=f"tool:{tool.id}",
+        details={"tool": tool.name, "ok": output.ok, "duration_ms": duration_ms},
+    )  # never the arguments or the result
+    return output, duration_ms
+
+
 async def record_cancel(
     conn: asyncpg.Connection, name: str, principals: frozenset[str], user_id: uuid.UUID
 ) -> None:
@@ -125,6 +152,9 @@ async def _call(
     except TimeoutError:
         log.warning("tool_timed_out", tool=tool.name, seconds=TIMEOUT_SECONDS)
         return LiveOutput("The tool didn't answer in time.", ok=False)
+    except BlockedAddress:
+        log.warning("tool_address_blocked", tool=tool.name)
+        return LiveOutput("The tool's address is on a blocked private network.", ok=False)
     except Exception as error:  # noqa: BLE001 (any failure of the tool goes back to the model)
         log.warning("tool_failed", tool=tool.name, error=type(error).__name__)
         return LiveOutput("The tool failed.", ok=False)

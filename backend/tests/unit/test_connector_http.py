@@ -197,7 +197,7 @@ async def test_hostnames_resolving_to_private_ips_are_refused(
             )
         ]
 
-    monkeypatch.setattr("lumen.connectors.common.socket.getaddrinfo", private_addresses)
+    monkeypatch.setattr("lumen.net.socket.getaddrinfo", private_addresses)
 
     with pytest.raises(PrivateNetworkError):
         await validate_public_url("http://intranet.example/")

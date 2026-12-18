@@ -450,3 +450,13 @@ export const agentsQuery = queryOptions({
   queryKey: ["handover", "agents"],
   queryFn: () => call(api.GET("/api/admin/handover/agents")),
 });
+
+// --- Tools (task 8.3) --------------------------------------------------------------------
+
+export type Tool = Schema<"ToolOut">;
+export type RemoteTool = Schema<"McpToolOut">;
+
+export const toolsQuery = queryOptions({
+  queryKey: ["tools"],
+  queryFn: () => call(api.GET("/api/admin/tools")),
+});
