@@ -87,6 +87,7 @@ from lumen.handover.states import USER_REQUEST
 from lumen.ids import uuid7
 from lumen.llm.gateway import Gateway
 from lumen.llm.types import ChatEvent, ModelError, Profile, TextDelta, ToolCall, Usage
+from lumen.memory.consent import memory_allowed
 from lumen.plugins.types import Embedder, Reranker
 from lumen.tools import handover as handover_tool
 from lumen.tools import live as live_tools
@@ -282,8 +283,18 @@ async def check_handover(
     return HandoverStarted(outcome.reason) if outcome.started else HandoverOffered(outcome.reason)
 
 
-async def queue_memory_job(conn: asyncpg.Connection, conversation: Conversation) -> None:
-    """Step 10: extract memories later (memory phase)."""
+async def queue_memory_job(
+    conn: asyncpg.Connection, ctx: TurnContext, conversation: Conversation
+) -> bool:
+    """Step 10: extract memories later. Task 9.1 is the gate (§14.2: memory on, the
+    conversation remembers, the person consented to at least one category of the current
+    policy); task 9.2 queues `extract_memories` behind it. True when it may run."""
+    return await memory_allowed(
+        conn,
+        enabled=ctx.settings.memory.enabled,
+        user_id=conversation.user_id,
+        remember=conversation.remember,
+    )
 
 
 # --- The turn --------------------------------------------------------------------------------
@@ -652,8 +663,7 @@ async def run_turn(
     handover = await check_handover(
         conn, ctx, conversation, understanding, done, requested=requested_human
     )
-    if conversation.remember:
-        await queue_memory_job(conn, conversation)
+    await queue_memory_job(conn, ctx, conversation)
     if handover is not None:
         yield handover
     yield done

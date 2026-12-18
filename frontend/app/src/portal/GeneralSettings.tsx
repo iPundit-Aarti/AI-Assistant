@@ -1,5 +1,6 @@
 // General settings (DESIGN §17.3 Settings, task 6.2): the assistant's names, tone and
-// greeting; outgoing email (SMTP); retention periods. Each section saves on its own.
+// greeting; outgoing email (SMTP); retention periods; the memory policy text (task 9.1).
+// Each section saves on its own.
 import {
   Button,
   Checkbox,
@@ -18,9 +19,11 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import {
   type AssistantSettings,
   type EmailSettings,
+  type MemoryPolicy,
   type RetentionSettings,
   assistantSettingsQuery,
   emailSettingsQuery,
+  memoryPolicyQuery,
   retentionSettingsQuery,
 } from "./queries";
 
@@ -75,6 +78,7 @@ export function GeneralSettings() {
   const assistant = useQuery(assistantSettingsQuery);
   const email = useQuery(emailSettingsQuery);
   const retention = useQuery(retentionSettingsQuery);
+  const memoryPolicy = useQuery(memoryPolicyQuery);
   return (
     <>
       <Section
@@ -102,6 +106,15 @@ export function GeneralSettings() {
       >
         <Loading query={retention} what="Retention">
           {(data) => <RetentionForm saved={data} />}
+        </Loading>
+      </Section>
+      <Section
+        id="memory-policy-heading"
+        title="Memory policy"
+        description="The text people read before they choose what the assistant may remember about them."
+      >
+        <Loading query={memoryPolicy} what="The memory policy">
+          {(data) => <MemoryPolicyForm key={data.version} saved={data} />}
         </Loading>
       </Section>
     </>
@@ -532,6 +545,72 @@ function RetentionForm({ saved }: { saved: RetentionSettings }) {
       )}
       <Button type="submit" className="self-start" loading={save.isPending}>
         Save retention
+      </Button>
+    </form>
+  );
+}
+
+// --- Memory policy (task 9.1) ----------------------------------------------------------
+
+const MAX_POLICY_CHARACTERS = 2000; // as the server checks it
+
+function MemoryPolicyForm({ saved }: { saved: MemoryPolicy }) {
+  const queryClient = useQueryClient();
+  const [text, setText] = useState(saved.text);
+  const changed = text.trim() !== saved.text;
+  const save = useMutation({
+    mutationFn: () =>
+      call(
+        api.PUT("/api/admin/settings/memory-policy", {
+          body: { text: text.trim() },
+        }),
+      ),
+    onSuccess: (result) => {
+      queryClient.setQueryData(memoryPolicyQuery.queryKey, result);
+      toast.success(
+        result.version === saved.version
+          ? "Memory policy saved."
+          : `Memory policy saved as version ${result.version}. People are asked again.`,
+      );
+    },
+  });
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event: FormEvent) => {
+        event.preventDefault();
+        save.mutate();
+      }}
+    >
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="memory-policy-text">Text on the consent card</Label>
+        <Textarea
+          id="memory-policy-text"
+          value={text}
+          rows={6}
+          maxLength={MAX_POLICY_CHARACTERS}
+          aria-describedby="memory-policy-help"
+          onChange={(event) => setText(event.target.value)}
+        />
+        <p id="memory-policy-help" className="text-small text-muted">
+          Version {saved.version}. Saving a changed text makes a new version:
+          everyone sees the card again, and their earlier choices no longer
+          count until they answer.
+        </p>
+      </div>
+      {save.isError && (
+        <p role="alert" className="text-danger-text">
+          The memory policy could not be saved: {save.error.message}
+        </p>
+      )}
+      <Button
+        type="submit"
+        className="self-start"
+        loading={save.isPending}
+        disabled={!changed || !text.trim()}
+      >
+        Save memory policy
       </Button>
     </form>
   );

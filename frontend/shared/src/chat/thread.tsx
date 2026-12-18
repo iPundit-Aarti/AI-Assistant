@@ -31,6 +31,7 @@ import {
   toast,
 } from "../ui";
 import { type Assistant, uploadChatFile } from "./client";
+import { ConsentPrompt } from "./consent";
 import { GrowingTextarea } from "./grow";
 import { HandoverBar } from "./handover";
 import { MessageView, fileSize } from "./messages";
@@ -299,6 +300,8 @@ export interface ChatThreadProps {
   onRequestHuman?: () => void;
   /** Where floating parts render (the widget's shadow root). */
   container?: HTMLElement | null;
+  /** The person's settings page, linked from the memory consent card (web app only). */
+  settingsHref?: string;
   className?: string;
 }
 
@@ -308,6 +311,7 @@ export function ChatThread({
   onOpenCitation,
   onRequestHuman,
   container,
+  settingsHref,
   className,
 }: ChatThreadProps) {
   const {
@@ -400,6 +404,7 @@ export function ChatThread({
           )}
         </ThreadPrimitive.Viewport>
         <div className="flex flex-col gap-2 border-t border-border bg-surface px-4 pt-3 pb-2">
+          <ConsentPrompt settingsHref={settingsHref} />
           {state.messages.length > 0 && (
             <div className="mx-auto flex w-full max-w-[760px]">
               <HandoverBar

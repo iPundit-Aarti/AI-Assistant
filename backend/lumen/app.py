@@ -38,6 +38,7 @@ from lumen.api import (
     conversations,
     health,
     live,
+    me,
     tools,
     widget,
 )
@@ -137,6 +138,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     app.include_router(widget.router)
     app.include_router(agent.router)
     app.include_router(tools.router)
+    app.include_router(me.router)
     for router in (
         admin_sources,
         admin_connectors,

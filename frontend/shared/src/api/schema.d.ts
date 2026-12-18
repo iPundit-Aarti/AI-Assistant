@@ -711,6 +711,96 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/me/consent": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Consent
+     * @description The policy text and the person's choices for its current version.
+     */
+    get: operations["get_consent_api_me_consent_get"];
+    /**
+     * Put Consent
+     * @description Save the person's choices (both off is an answer too). 409 if the policy text
+     *     changed since it was shown.
+     */
+    put: operations["put_consent_api_me_consent_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/me/memories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Memories
+     * @description The person's memories, newest first.
+     */
+    get: operations["get_memories_api_me_memories_get"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete All
+     * @description Delete all the person's memories.
+     */
+    delete: operations["delete_all_api_me_memories_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/me/memories/{memory_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete One
+     * @description Delete one memory (404 if the person has none with this id).
+     */
+    delete: operations["delete_one_api_me_memories__memory_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/me/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Export
+     * @description Everything Lumen keeps about the person (profile, memory choices, memories,
+     *     conversations with their messages) as a JSON file to download.
+     */
+    get: operations["export_api_me_export_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/admin/sources": {
     parameters: {
       query?: never;
@@ -1897,6 +1987,31 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/settings/memory-policy": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Memory Policy
+     * @description The text the consent card shows, and its version.
+     */
+    get: operations["get_memory_policy_api_admin_settings_memory_policy_get"];
+    /**
+     * Update Memory Policy
+     * @description Save the text. A changed text gets the next version: everyone sees the consent
+     *     card again, and earlier answers no longer count.
+     */
+    put: operations["update_memory_policy_api_admin_settings_memory_policy_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/admin/audit": {
     parameters: {
       query?: never;
@@ -2743,6 +2858,30 @@ export interface components {
         [key: string]: unknown;
       };
     };
+    /** ConsentIn */
+    ConsentIn: {
+      /** Preferences */
+      preferences: boolean;
+      /** Work Context */
+      work_context: boolean;
+      /** Policy Version */
+      policy_version: string;
+    };
+    /** ConsentOut */
+    ConsentOut: {
+      /** Available */
+      available: boolean;
+      /** Policy Text */
+      policy_text: string;
+      /** Policy Version */
+      policy_version: string;
+      /** Preferences */
+      preferences: boolean;
+      /** Work Context */
+      work_context: boolean;
+      /** Needs Answer */
+      needs_answer: boolean;
+    };
     /** ConversationChange */
     ConversationChange: {
       /** Title */
@@ -2944,6 +3083,11 @@ export interface components {
        * @default 0
        */
       personal_records: number;
+    };
+    /** DeletedOut */
+    DeletedOut: {
+      /** Deleted */
+      deleted: number;
     };
     /** DocumentDetail */
     DocumentDetail: {
@@ -3577,6 +3721,42 @@ export interface components {
       display_name: string;
       /** Managed By */
       managed_by: string;
+    };
+    /** MemoryOut */
+    MemoryOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Category */
+      category: string;
+      /** Text */
+      text: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Last Used At */
+      last_used_at: string | null;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+    };
+    /** MemoryPolicyIn */
+    MemoryPolicyIn: {
+      /** Text */
+      text: string;
+    };
+    /** MemoryPolicyOut */
+    MemoryPolicyOut: {
+      /** Text */
+      text: string;
+      /** Version */
+      version: string;
     };
     /** MessageOut */
     MessageOut: {
@@ -5995,6 +6175,148 @@ export interface operations {
       };
     };
   };
+  get_consent_api_me_consent_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConsentOut"];
+        };
+      };
+    };
+  };
+  put_consent_api_me_consent_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConsentIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConsentOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_memories_api_me_memories_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryOut"][];
+        };
+      };
+    };
+  };
+  delete_all_api_me_memories_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeletedOut"];
+        };
+      };
+    };
+  };
+  delete_one_api_me_memories__memory_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        memory_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  export_api_me_export_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
   list_sources_api_admin_sources_get: {
     parameters: {
       query?: never;
@@ -8282,6 +8604,59 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["RetentionSettings"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_memory_policy_api_admin_settings_memory_policy_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryPolicyOut"];
+        };
+      };
+    };
+  };
+  update_memory_policy_api_admin_settings_memory_policy_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemoryPolicyIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemoryPolicyOut"];
         };
       };
       /** @description Validation Error */
