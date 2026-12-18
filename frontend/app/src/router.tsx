@@ -1,8 +1,7 @@
 // Routes (task 2.4): /login, /portal/* (signed-in admins), /chat (everyone signed in,
 // task 6.1), /agent (the agent console, task 10.3) and /dev/ui (component gallery,
 // development builds only). "/" opens the portal for admins, the agent console for
-// agents and the chat for everyone else. Personal settings (/me) come with a later task
-// (DESIGN §1).
+// agents and the chat for everyone else. /me is the person's own settings (task 9.1).
 import { onUnauthorized } from "@lumen/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -18,6 +17,7 @@ import { meQuery } from "./auth";
 import { AgentPage } from "./agent/AgentPage";
 import { ChatLayout, ConversationPage, NewChatPage } from "./chat/ChatPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MePage } from "./me/MePage";
 import { PortalLayout } from "./portal/PortalLayout";
 import { HomePage } from "./portal/HomePage";
 import { NotFoundPage, PortalNotFound } from "./portal/pages";
@@ -92,6 +92,19 @@ const chatRoute = createRoute({
     return { me };
   },
   component: ChatLayout,
+});
+
+// The person's own settings (task 9.1): memory choices, memories, their data.
+const meRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/me",
+  beforeLoad: async ({ context, location }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery);
+    if (!me)
+      throw redirect({ to: "/login", search: { redirect: location.href } });
+    return { me };
+  },
+  component: MePage,
 });
 
 const agentRoute = createRoute({
@@ -240,6 +253,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   chatRoute.addChildren([newChatRoute, conversationRoute]),
   agentRoute,
+  meRoute,
   portalRoute.addChildren([
     portalHomeRoute,
     sourcesRoute,

@@ -1,5 +1,7 @@
 """General portal settings (task 6.2, DESIGN §17.3 Settings): the assistant's persona
-(assistant and company names, tone, greeting), outgoing email (SMTP) and retention periods.
+(assistant and company names, tone, greeting), outgoing email (SMTP), retention periods
+and the memory policy text (task 9.1: a changed text gets a new version, and people are
+asked for their memory choices again).
 Every change is audited with the names of the changed fields only, never values.
 
 Retention periods are only stored here; the clean-up jobs that apply them to
@@ -23,6 +25,7 @@ from lumen.config import RetentionSettings
 from lumen.crypto.box import load_box
 from lumen.errors import LumenError
 from lumen.mail import MailError, Security, SmtpConfig, load_smtp, save_smtp, send_mail
+from lumen.memory.policy import MAX_POLICY_CHARACTERS, load_policy, save_policy
 from lumen.runtime_settings import PORTAL_RETENTION_KEY, load_runtime_settings, read_retention
 
 router = APIRouter(prefix="/api/admin/settings", tags=["admin: settings"])
@@ -265,3 +268,48 @@ async def update_retention(
             details={"fields": sorted(changed)},
         )
     return (await load_runtime_settings(conn, settings_of(request))).retention
+
+
+# --- Memory policy (task 9.1) ----------------------------------------------------------------
+
+
+class MemoryPolicyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=MAX_POLICY_CHARACTERS)
+
+
+class MemoryPolicyOut(BaseModel):
+    text: str
+    version: str
+
+
+@router.get("/memory-policy")
+async def get_memory_policy(_: Admin, conn: Conn) -> MemoryPolicyOut:
+    """The text the consent card shows, and its version."""
+    policy = await load_policy(conn)
+    return MemoryPolicyOut(text=policy.text, version=policy.version)
+
+
+@router.put("/memory-policy")
+async def update_memory_policy(body: MemoryPolicyIn, admin: Admin, conn: Conn) -> MemoryPolicyOut:
+    """Save the text. A changed text gets the next version: everyone sees the consent
+    card again, and earlier answers no longer count."""
+    if not body.text.strip():
+        raise InvalidPolicy("Write the text people see before they choose.")
+    async with conn.transaction():
+        before = await load_policy(conn)
+        policy = await save_policy(conn, body.text, admin.id)
+        await audit.write(
+            conn,
+            admin.id,
+            "settings.update",
+            target="settings:memory_policy",
+            details={"version": policy.version, "changed": policy.version != before.version},
+        )
+    return MemoryPolicyOut(text=policy.text, version=policy.version)
+
+
+class InvalidPolicy(LumenError):
+    code = "invalid_policy"
+    status = 400

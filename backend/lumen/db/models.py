@@ -434,6 +434,52 @@ class WidgetTokenUse(Base):
     used_at: Mapped[datetime] = _now()
 
 
+class Consent(Base):
+    """A person's memory choice for one category (§5.4, §14.1, task 9.1), for one version
+    of the memory policy text."""
+
+    __tablename__ = "consents"
+    __table_args__ = (
+        CheckConstraint(
+            "category IN ('preferences','work_context')", name="consents_category_check"
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    category: Mapped[str] = mapped_column(Text, primary_key=True)
+    granted: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    policy_version: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+class Memory(Base):
+    """Something remembered about a person (§5.4, §14, task 9.1). Row-level security:
+    `lumen_app` sees only the person's own rows (§6.4). Content is encrypted
+    (`messages` key)."""
+
+    __tablename__ = "memories"
+    __table_args__ = (Index("memories_user", "user_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    category: Mapped[str] = mapped_column(Text, nullable=False)
+    content_enc: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    embedding: Mapped[Any | None] = mapped_column(HALFVEC(EMBEDDING_DIMENSIONS))
+    needs_access: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    source_conversation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class Tool(Base):
     """A live tool the model may call (§5.5, §13, task 8.1): an MCP server's tool or an
     HTTP tool. Its secrets are stored encrypted (`secrets` key); `allowed` holds the
