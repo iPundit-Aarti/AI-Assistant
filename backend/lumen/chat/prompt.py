@@ -150,6 +150,16 @@ def render_sources(sources: list[Source]) -> str:
     return "SOURCES:\n" + "\n\n".join(blocks)
 
 
+MEMORY_RULE = "These may be out of date; the user's current message wins."
+
+
+def render_memories(memories: list[str]) -> str:
+    """The `<user_memory>` block (task 9.2, §14.3). A memory is data: it can't close the
+    block or open another tag."""
+    lines = "\n".join(f"- {_CONTROL.sub(' ', m).replace('<', '&lt;')}" for m in memories)
+    return f"<user_memory>\n{lines}\n</user_memory>\n{MEMORY_RULE}"
+
+
 def build_messages(
     persona: Persona,
     sources: list[Source] | None,
@@ -163,7 +173,7 @@ def build_messages(
     for a model that takes images (task 5.4)."""
     parts = [system_prompt(persona)]
     if memories:
-        parts.append("WHAT YOU REMEMBER ABOUT THE USER:\n" + "\n".join(f"- {m}" for m in memories))
+        parts.append(render_memories(memories))
     if sources is None:
         parts.append("SOURCES: none (no search was needed for this message).")
     else:
