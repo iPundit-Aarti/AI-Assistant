@@ -540,7 +540,7 @@ async def run_turn(
         )
         timings["search_ms"], timings["rerank_ms"] = found.search_ms, found.rerank_ms
         used_by_others = sum(estimate_tokens(m["content"]) for m in history) + sum(
-            estimate_tokens(m) for m in memories
+            estimate_tokens(m.text) for m in memories
         )
         searched = fit_budget(found.sources, int(window * SOURCE_SHARE) - used_by_others)
         sources = [*image_sources, *searched]
