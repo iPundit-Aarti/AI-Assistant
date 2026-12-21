@@ -55,7 +55,14 @@ from pydantic import BaseModel
 from lumen import audit
 from lumen.access.principals import principals_for
 from lumen.chat.answer import BEST_RRF, LOW_CONFIDENCE, clean_citations, confidence
-from lumen.chat.files import IMAGE_NOTE, Attachment, attachments_json, load_attachments
+from lumen.chat.files import (
+    IMAGE_NOTE,
+    Attachment,
+    attachments_json,
+    load_active_attachments,
+    load_attachments,
+)
+from lumen.chat.memory import SummaryOut, safe_summary, summary_prompt
 from lumen.chat.prompt import (
     UNDERSTAND_PROMPT,
     PageContext,
@@ -70,13 +77,16 @@ from lumen.chat.prompt import (
 )
 from lumen.chat.sources import find_sources, fit_budget
 from lumen.chat.store import (
+    HISTORY_MESSAGES,
     Answer,
     Conversation,
+    conversation_summary,
     edit_last_question,
     load_conversation,
     prepare_regenerate,
     recent_history,
     save_answer,
+    save_conversation_summary,
     save_trace,
     save_user_message,
 )
@@ -90,6 +100,7 @@ from lumen.llm.types import ChatEvent, ModelError, Profile, TextDelta, ToolCall,
 from lumen.memory.consent import consented_categories, memory_allowed
 from lumen.memory.extract import queue_extraction
 from lumen.memory.recall import Recalled, recall
+from lumen.plugins.registry import make_pii_screener
 from lumen.plugins.types import Embedder, Reranker
 from lumen.tools import handover as handover_tool
 from lumen.tools import live as live_tools
@@ -417,6 +428,11 @@ async def run_turn(
     # 1. Who is this? Their own conversation only.
     principals = await principals_for(conn, user_id)
     conversation = await load_conversation(conn, conversation_id, user_id)
+    rolling_summary = (
+        await conversation_summary(conn, ctx.box, conversation_id)
+        if conversation.remember
+        else None
+    )
     if regenerate:
         if edited:
             question_id = await edit_last_question(conn, ctx.box, conversation_id, text)
@@ -429,16 +445,30 @@ async def run_turn(
             )
         text, earlier_files = await prepare_regenerate(conn, ctx.box, conversation_id)
         attachments = await load_attachments(
-            conn, ctx.settings, ctx.box, conversation_id, earlier_files, strict=False
+            conn,
+            ctx.settings,
+            ctx.box,
+            conversation_id,
+            user_id,
+            earlier_files,
+            strict=False,
         )
         history = (await recent_history(conn, ctx.box, conversation_id))[:-1]
     else:
-        attachments = await load_attachments(
-            conn, ctx.settings, ctx.box, conversation_id, list(file_ids)
+        message_attachments = await load_attachments(
+            conn, ctx.settings, ctx.box, conversation_id, user_id, list(file_ids)
+        )
+        attachments = await load_active_attachments(
+            conn, ctx.settings, ctx.box, conversation_id, user_id
         )
         history = await recent_history(conn, ctx.box, conversation_id)
         user_message_id = await save_user_message(
-            conn, ctx.box, conversation_id, user_id, text, attachments_json(attachments)
+            conn,
+            ctx.box,
+            conversation_id,
+            user_id,
+            text,
+            attachments_json(message_attachments),
         )
 
         # 2. Is a person handling it?
@@ -458,19 +488,23 @@ async def run_turn(
     # 4. Understand the question.
     step = time.monotonic()
     understanding = await understand(ctx, text, history, None if regenerate else page)
-    if any(a.kind == "document" for a in attachments) and not understanding.needs_search:
-        understanding = understanding.model_copy(
-            update={"needs_search": True, "search_query": understanding.search_query or text}
-        )
     timings["understand_ms"] = _ms(step)
 
     # 5-6. Memories, tools, search and rerank, within the context budget.
     window = int(ctx.profile.capabilities.get("context_window") or DEFAULT_CONTEXT_WINDOW)
     history = _trim_history(history, int(window * HISTORY_SHARE))
-    memories = await recall_memories(conn, ctx, conversation, principals, text)
+    attachment_question = bool(attachments)
+    if attachment_question:
+        rolling_summary = None
+        history = [message for message in history if message["role"] == "user"]
+    memories = (
+        []
+        if attachment_question
+        else await recall_memories(conn, ctx, conversation, principals, text)
+    )
     tools: list[dict[str, Any]] = []
-    live: dict[str, tool_registry.LiveTool] = {}  # live tools the person may use (8.1)
-    if ctx.profile.capabilities.get("tools"):
+    live: dict[str, tool_registry.LiveTool] = {}
+    if not attachment_question and ctx.profile.capabilities.get("tools"):
         tools = [SEARCH_KNOWLEDGE, *await other_tools(conn, ctx, principals)]
         if await triggers.available(conn, ctx.settings.handover, conversation_id):
             tools.append(handover_tool.DEFINITION)
@@ -478,7 +512,43 @@ async def run_turn(
         tools += [tool_registry.definition(tool) for tool in live.values()]
     offered_names = {str(tool["function"]["name"]) for tool in tools}
     sources: list[Source] | None = image_sources or None
-    if understanding.needs_search:
+    documents = [attachment for attachment in attachments if attachment.kind == "document"]
+    attachment_texts = [
+        (attachment.name, attachment.text)
+        for attachment in documents
+        if attachment.text and len(attachment.text.split()) < 6000
+    ]
+    large_documents = [
+        attachment
+        for attachment in documents
+        if attachment.text and len(attachment.text.split()) >= 6000
+    ]
+    if large_documents:
+        found = await find_sources(
+            conn,
+            ctx.settings,
+            ctx.embedder,
+            ctx.reranker,
+            understanding.search_query,
+            principals,
+            user_id,
+            first_number=len(image_sources) + 1,
+            conversation_id=conversation_id,
+            box=ctx.box,
+            attachments_only=True,
+            chat_file_ids=[attachment.id for attachment in large_documents],
+        )
+        timings["search_ms"], timings["rerank_ms"] = found.search_ms, found.rerank_ms
+        used_by_others = sum(estimate_tokens(m["content"]) for m in history) + sum(
+            estimate_tokens(m.text) for m in memories
+        )
+        searched = fit_budget(found.sources, int(window * SOURCE_SHARE) - used_by_others)
+        sources = [*image_sources, *searched]
+        yield Status(f"Reading {len(sources)} sources" if sources else "No matching sources")
+    elif attachment_question:
+        sources = image_sources or None
+        yield Status("Reading attached files")
+    elif understanding.needs_search:
         found = await find_sources(
             conn,
             ctx.settings,
@@ -509,8 +579,11 @@ async def run_turn(
         history,
         text,
         images=[_data_url(a) for a in images] if sees_images else None,
+        conversation_summary=rolling_summary,
+        attachment_texts=attachment_texts,
+        attachment_question=attachment_question,
     )
-    if not tools and understanding.wants_person_data:
+    if not attachment_question and not tools and understanding.wants_person_data:
         record = await person_data_without_tools(conn, ctx, principals, user_id)
         if record:
             messages[0]["content"] += "\n\n" + record
@@ -672,6 +745,8 @@ async def run_turn(
                 "edited": edited,
             },
         )
+    if conversation.remember:
+        await _update_rolling_summary(conn, ctx, conversation_id)
     done = AnswerDone(
         message_id=message_id,
         text=answer_text,
@@ -691,6 +766,29 @@ async def run_turn(
     if handover is not None:
         yield handover
     yield done
+
+
+async def _update_rolling_summary(
+    conn: asyncpg.Connection, ctx: TurnContext, conversation_id: uuid.UUID
+) -> None:
+    """Keep a PII-screened summary beside the last ten encrypted Q&A exchanges."""
+    history = await recent_history(conn, ctx.box, conversation_id, HISTORY_MESSAGES)
+    if len(history) < HISTORY_MESSAGES:
+        return
+    previous = await conversation_summary(conn, ctx.box, conversation_id)
+    try:
+        generated = await ctx.gateway.complete_json(
+            ctx.profile, summary_prompt(previous, history), SummaryOut
+        )
+    except ModelError as error:
+        log.warning("conversation_summary_failed", error=type(error).__name__)
+        return
+    findings = make_pii_screener(ctx.settings).screen(generated.summary)
+    summary = safe_summary(generated.summary, findings)
+    if summary is None:
+        log.info("conversation_summary_dropped", findings=findings.counts())
+        return
+    await save_conversation_summary(conn, ctx.box, conversation_id, summary)
 
 
 def _vision_profile(profile: Profile) -> Profile:

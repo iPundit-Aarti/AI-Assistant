@@ -12,6 +12,7 @@ CORE_TABLES = {
     "settings",
     "connectors",
     "access_rules",
+    "source_folders",
     "documents",
     "chunks",
     "jobs",

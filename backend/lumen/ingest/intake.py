@@ -158,6 +158,8 @@ async def queue_document(
     ref: ItemRef,
     item: FetchedItem,
     store: FileStore,
+    *,
+    folder_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """Save the original, create or update its document (status `queued`, access empty
     until processing decides it: fail closed) and queue its process_document job.
@@ -166,7 +168,9 @@ async def queue_document(
     stored = store.save(content, name_for_storage(ref.external_id, item.mime_type))
     try:
         async with conn.transaction():
-            document_id, old_file = await _upsert_document(conn, source_id, item, stored, content)
+            document_id, old_file = await _upsert_document(
+                conn, source_id, item, stored, content, folder_id=folder_id
+            )
             await _queue_processing(conn, document_id)
     except BaseException:
         store.delete(stored)  # no row points at it
@@ -206,6 +210,8 @@ async def _upsert_document(
     item: FetchedItem,
     stored: str,
     content: bytes,
+    *,
+    folder_id: uuid.UUID | None = None,
 ) -> tuple[uuid.UUID, str | None]:
     """(document ID, the file it pointed at before, if any)."""
     existing = await conn.fetchrow(
@@ -228,24 +234,27 @@ async def _upsert_document(
         await conn.execute(
             """
             INSERT INTO documents (id, connector_id, external_id, path, url, title, mime_type,
-                                   source_updated_at, file_path, size_bytes, access, status)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, '{}', 'queued')
+                                   source_updated_at, file_path, size_bytes, access, status,
+                                   folder_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, '{}', 'queued', $11)
             """,
             document_id,
             source_id,
             item.external_id,
             *values,
+            folder_id,
         )
         return document_id, None
     await conn.execute(
         """
         UPDATE documents
         SET path = $2, url = $3, title = $4, mime_type = $5, source_updated_at = $6,
-            file_path = $7, size_bytes = $8,
+            file_path = $7, size_bytes = $8, folder_id = coalesce($9, folder_id),
             status = 'queued', error = NULL
         WHERE id = $1
         """,
         existing["id"],
         *values,
+        folder_id,
     )
     return existing["id"], existing["file_path"]

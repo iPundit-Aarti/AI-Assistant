@@ -14,6 +14,12 @@ export type ChatFile = Schema<"ChatFileOut">;
 export type Assistant = Schema<"AssistantOut">;
 export type HandoverInfo = Schema<"HandoverInfo">;
 export type HandoverAnswer = Schema<"HandoverOut">;
+export type SourceActionCard = Schema<"SourceActionCard">;
+export type SourceActionResponse = Schema<"StartOut">;
+export type SourceAudienceDirectory = Schema<"AudienceDirectory">;
+export type SourceFolderDirectory = Schema<"SourceFolderDirectory">;
+export type SourceIntentResponse = Schema<"SourceIntentOut">;
+export type AttachmentChoiceResponse = Schema<"AttachmentChoiceOut">;
 
 const UNREACHABLE =
   "Lumen can't be reached. Check your connection, then try again.";
@@ -133,6 +139,511 @@ export function getAssistant(): Promise<Assistant> {
   return call(api.GET("/api/assistant"));
 }
 
+export function getSourceAudiences(
+  conversationId: string,
+): Promise<SourceAudienceDirectory> {
+  return call(
+    api.GET("/api/conversations/{conversation_id}/source-import/audiences", {
+      params: { path: { conversation_id: conversationId } },
+    }),
+  );
+}
+
+export function getSourceFolders(
+  conversationId: string,
+): Promise<SourceFolderDirectory> {
+  return call(
+    api.GET("/api/conversations/{conversation_id}/source-import/folders", {
+      params: { path: { conversation_id: conversationId } },
+    }),
+  );
+}
+
+export function startSourceImport(
+  conversationId: string,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST("/api/conversations/{conversation_id}/source-import", {
+      params: { path: { conversation_id: conversationId } },
+    }),
+  );
+}
+
+export function routeSourceIntent(
+  conversationId: string,
+  text: string,
+  fileIds: string[],
+): Promise<SourceIntentResponse> {
+  return call(
+    api.POST("/api/conversations/{conversation_id}/source-import/intent", {
+      params: { path: { conversation_id: conversationId } },
+      body: { text, file_ids: fileIds },
+    }),
+  );
+}
+
+export function chooseAttachmentIntent(
+  conversationId: string,
+  actionId: string,
+  choice: "ask" | "add",
+): Promise<AttachmentChoiceResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/attachment-choice",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { choice },
+      },
+    ),
+  );
+}
+
+export function setSourceImportFolder(
+  conversationId: string,
+  actionId: string,
+  body: Schema<"FolderIn">,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/folder",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body,
+      },
+    ),
+  );
+}
+
+export function setSourceImportFolderName(
+  conversationId: string,
+  actionId: string,
+  name: string,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/folder-name",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { name },
+      },
+    ),
+  );
+}
+
+export function removeSourceImportFile(
+  conversationId: string,
+  actionId: string,
+  fileId: string,
+): Promise<SourceActionResponse> {
+  return call(
+    api.DELETE(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/files/{file_id}",
+      {
+        params: {
+          path: {
+            conversation_id: conversationId,
+            action_id: actionId,
+            file_id: fileId,
+          },
+        },
+      },
+    ),
+  );
+}
+
+export function selectSourceDeletion(
+  conversationId: string,
+  actionId: string,
+  body: Schema<"DeleteSelectionIn">,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/delete/select",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body,
+      },
+    ),
+  );
+}
+
+export function confirmSourceDeletion(
+  conversationId: string,
+  actionId: string,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/delete/confirm",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { confirmed: true, broaden_confirmed: false },
+      },
+    ),
+  );
+}
+
+export function chooseDeleteAccess(
+  conversationId: string,
+  actionId: string,
+  body: Schema<"AccessIn">,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/delete/access",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body,
+      },
+    ),
+  );
+}
+
+export function confirmDeleteAccess(
+  conversationId: string,
+  actionId: string,
+  broadenConfirmed: boolean,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/delete/access/confirm",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { confirmed: true, broaden_confirmed: broadenConfirmed },
+      },
+    ),
+  );
+}
+
+export function confirmSourceArchive(
+  conversationId: string,
+  actionId: string,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/archive/confirm",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { confirmed: true, broaden_confirmed: false },
+      },
+    ),
+  );
+}
+
+export function refreshSourceAction(
+  conversationId: string,
+  actionId: string,
+): Promise<SourceActionResponse> {
+  return call(
+    api.GET("/api/conversations/{conversation_id}/source-import/{action_id}", {
+      params: {
+        path: { conversation_id: conversationId, action_id: actionId },
+      },
+    }),
+  );
+}
+
+export async function downloadSourceFile(
+  conversationId: string,
+  actionId: string,
+  fileId: string,
+): Promise<Blob> {
+  return downloadBlob(
+    `/api/conversations/${conversationId}/source-import/${actionId}/documents/${fileId}/download`,
+  );
+}
+
+export async function downloadOlderFile(
+  conversationId: string,
+  actionId: string,
+  archiveId: string,
+): Promise<Blob> {
+  return downloadBlob(
+    `/api/conversations/${conversationId}/source-import/${actionId}/archives/${archiveId}/download`,
+  );
+}
+
+export async function downloadAllOlderFiles(
+  conversationId: string,
+  actionId: string,
+): Promise<Blob> {
+  return downloadBlob(
+    `/api/conversations/${conversationId}/source-import/${actionId}/older-files/download-all`,
+  );
+}
+
+async function downloadBlob(path: string): Promise<Blob> {
+  const response = await fetch(apiUrl(path), {
+    headers: authHeaders(),
+    credentials: "same-origin",
+  });
+  if (!response.ok) throw await failure(response);
+  return response.blob();
+}
+
+export function selectSourceUpdate(
+  conversationId: string,
+  actionId: string,
+  sourceId: string,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/update/select",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { source_id: sourceId },
+      },
+    ),
+  );
+}
+
+export async function uploadSourceUpdate(
+  conversationId: string,
+  actionId: string,
+  file: File,
+): Promise<SourceActionResponse> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const response = await fetch(
+    apiUrl(
+      `/api/conversations/${conversationId}/source-import/${actionId}/update/file`,
+    ),
+    {
+      method: "POST",
+      body: form,
+      headers: headers(false),
+      credentials: "same-origin",
+    },
+  );
+  if (!response.ok) throw await failure(response);
+  return (await response.json()) as SourceActionResponse;
+}
+
+export function confirmSourceUpdate(
+  conversationId: string,
+  actionId: string,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/update/confirm",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { confirmed: true, broaden_confirmed: false },
+      },
+    ),
+  );
+}
+
+export async function uploadSourceImportFile(
+  conversationId: string,
+  actionId: string,
+  file: File,
+): Promise<SourceActionResponse> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  let response: Response;
+  try {
+    response = await fetch(
+      apiUrl(
+        `/api/conversations/${conversationId}/source-import/${actionId}/file`,
+      ),
+      {
+        method: "POST",
+        body: form,
+        headers: headers(false),
+        credentials: "same-origin",
+      },
+    );
+  } catch {
+    throw new ApiError(0, "unreachable", UNREACHABLE);
+  }
+  if (!response.ok) throw await failure(response);
+  return (await response.json()) as SourceActionResponse;
+}
+
+export function uploadSourceImportBatchFile(
+  conversationId: string,
+  actionId: string,
+  file: File,
+  onProgress: (progress: number) => void,
+): Promise<SourceActionResponse> {
+  const form = new FormData();
+  form.append("files", file, file.name);
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open(
+      "POST",
+      apiUrl(
+        `/api/conversations/${conversationId}/source-import/${actionId}/file`,
+      ),
+    );
+    request.withCredentials = true;
+    new Headers(headers(false)).forEach((value, key) =>
+      request.setRequestHeader(key, value),
+    );
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable)
+        onProgress(event.total > 0 ? event.loaded / event.total : 0);
+    });
+    request.addEventListener("error", () =>
+      reject(new ApiError(0, "unreachable", UNREACHABLE)),
+    );
+    request.addEventListener("load", () => {
+      if (request.status < 200 || request.status >= 300) {
+        let body: Partial<{ code: string; message: string }> = {};
+        try {
+          body = JSON.parse(request.responseText) as typeof body;
+        } catch {
+          body = {};
+        }
+        reject(
+          new ApiError(
+            request.status,
+            body.code ?? "http_error",
+            body.message ?? `The request failed (${request.status}).`,
+          ),
+        );
+        return;
+      }
+      try {
+        resolve(JSON.parse(request.responseText) as SourceActionResponse);
+      } catch {
+        reject(
+          new ApiError(
+            request.status,
+            "invalid_response",
+            "The response was invalid.",
+          ),
+        );
+      }
+    });
+    request.send(form);
+  });
+}
+
+export function setSourceImportType(
+  conversationId: string,
+  actionId: string,
+  body: Schema<"TypeIn">,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/type",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body,
+      },
+    ),
+  );
+}
+
+export function setSourceImportAccess(
+  conversationId: string,
+  actionId: string,
+  body: Schema<"AccessIn">,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/access",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body,
+      },
+    ),
+  );
+}
+
+export function setSourceImportExclusions(
+  conversationId: string,
+  actionId: string,
+  body: Schema<"ExclusionsIn">,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/exclusions",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body,
+      },
+    ),
+  );
+}
+
+export function confirmSourceImport(
+  conversationId: string,
+  actionId: string,
+  broadenConfirmed = false,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/confirm",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { confirmed: true, broaden_confirmed: broadenConfirmed },
+      },
+    ),
+  );
+}
+
+export function importSourceAction(
+  conversationId: string,
+  actionId: string,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/import",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+      },
+    ),
+  );
+}
+
+export function cancelSourceAction(
+  conversationId: string,
+  actionId: string,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/cancel",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+      },
+    ),
+  );
+}
+
 /**
  * What the host page says the person is looking at (the widget's `setContext`, task
  * 7.1). It only helps the search find the right documents; it never grants access.
@@ -201,6 +712,18 @@ export async function uploadChatFile(
   }
   if (!response.ok) throw await failure(response);
   return (await response.json()) as ChatFile;
+}
+
+/** Remove a private chat file from this conversation. */
+export function deleteChatFile(
+  conversationId: string,
+  fileId: string,
+): Promise<unknown> {
+  return call(
+    api.DELETE("/api/conversations/{conversation_id}/files/{file_id}", {
+      params: { path: { conversation_id: conversationId, file_id: fileId } },
+    }),
+  );
 }
 
 /** What `streamAnswer` asks for: a new message, the last answer again, or the last

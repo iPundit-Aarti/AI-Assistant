@@ -69,6 +69,7 @@ const QUESTION: ChatMessage = {
   error: null,
   confirmTool: null,
   offerHuman: null,
+  sourceAction: null,
 };
 
 function question(canEdit: boolean, onEdit = vi.fn()) {
@@ -167,5 +168,76 @@ describe("Confirming a tool", () => {
     const onAnswerTool = waiting();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onAnswerTool).toHaveBeenCalledWith("t1", false);
+  });
+});
+
+describe("Private attachment chips", () => {
+  it("shows owner-only visibility and removes a ready file", async () => {
+    const onRemoveFile = vi.fn(() => Promise.resolve());
+    render(
+      <TooltipProvider>
+        <MessageView
+          message={{
+            ...QUESTION,
+            files: [
+              {
+                id: "file-1",
+                name: "notes.txt",
+                mime: "text/plain",
+                size: 12,
+                status: "ready",
+              },
+            ],
+          }}
+          isLastAnswer={false}
+          running={false}
+          onOpenCitation={() => undefined}
+          onRegenerate={() => undefined}
+          onFeedback={() => Promise.resolve()}
+          onRemoveFile={onRemoveFile}
+        />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByText("Only you can see this file.")).toBeTruthy();
+    expect(screen.getByText("Ready")).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove notes.txt" }),
+    );
+    expect(onRemoveFile).toHaveBeenCalledWith("file-1");
+  });
+
+  it("shows a clear reason when an attachment failed", () => {
+    render(
+      <TooltipProvider>
+        <MessageView
+          message={{
+            ...QUESTION,
+            files: [
+              {
+                id: "",
+                name: "broken.pdf",
+                mime: "application/pdf",
+                size: 12,
+                status: "failed",
+                error: "This file couldn't be read.",
+              },
+            ],
+          }}
+          isLastAnswer={false}
+          running={false}
+          onOpenCitation={() => undefined}
+          onRegenerate={() => undefined}
+          onFeedback={() => Promise.resolve()}
+        />
+      </TooltipProvider>,
+    );
+
+    expect(
+      screen.getByText("Failed: This file couldn't be read."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Remove broken.pdf" }),
+    ).toBeNull();
   });
 });

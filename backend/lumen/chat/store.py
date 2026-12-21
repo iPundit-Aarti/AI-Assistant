@@ -20,8 +20,9 @@ from lumen.crypto.box import Box
 from lumen.errors import LumenError
 from lumen.handover.events import MESSAGE_NEW, publish
 from lumen.ids import uuid7
+from lumen.source_import import action_card_from_row
 
-HISTORY_MESSAGES = 10  # the most recent messages sent with a question
+HISTORY_MESSAGES = 20  # ten recent user/assistant exchanges
 
 
 class ConversationNotFound(LumenError):
@@ -72,6 +73,8 @@ class StoredMessage:
     created_at: datetime
     attachments: list[dict[str, Any]]
     author_name: str | None = None  # an agent's message: the agent's name (task 10.3)
+    source_action_id: uuid.UUID | None = None
+    source_action: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -158,6 +161,27 @@ async def recent_history(
         }
         for row in reversed(rows)
     ]
+
+
+async def conversation_summary(
+    conn: asyncpg.Connection, box: Box, conversation_id: uuid.UUID
+) -> str | None:
+    """The encrypted rolling summary for this conversation, if memory is enabled."""
+    encrypted = await conn.fetchval(
+        "SELECT summary_enc FROM conversations WHERE id = $1", conversation_id
+    )
+    return box.decrypt("messages", encrypted).decode("utf-8") if encrypted else None
+
+
+async def save_conversation_summary(
+    conn: asyncpg.Connection, box: Box, conversation_id: uuid.UUID, summary: str
+) -> None:
+    """Replace the encrypted rolling summary; no plaintext is written to the database."""
+    await conn.execute(
+        "UPDATE conversations SET summary_enc = $2 WHERE id = $1 AND remember",
+        conversation_id,
+        box.encrypt("messages", summary.encode("utf-8")),
+    )
 
 
 async def save_user_message(
@@ -352,8 +376,17 @@ async def get_message(
 AGENT_FALLBACK_NAME = "Support"
 MESSAGE_SELECT = """
     SELECT m.id, m.role, m.content_enc, m.citations, m.confidence, m.feedback,
-           m.created_at, m.attachments, u.display_name AS author_display_name
+           m.created_at, m.attachments, m.source_action_id,
+           a.status AS action_status, a.payload_enc AS action_payload,
+           a.expires_at AS action_expires, a.user_id AS action_user_id,
+           COALESCE((
+               SELECT jsonb_agg(jsonb_build_object('id', f.id, 'status', f.status)
+                                ORDER BY f.position)
+               FROM source_import_files f WHERE f.action_id = a.id
+           ), '[]'::jsonb) AS action_files,
+           u.display_name AS author_display_name
     FROM messages m LEFT JOIN users u ON u.id = m.author_id
+    LEFT JOIN source_import_actions a ON a.id = m.source_action_id
 """
 
 
@@ -374,6 +407,8 @@ def _stored(box: Box, row: asyncpg.Record) -> StoredMessage:
         created_at=row["created_at"],
         attachments=_json_list(row["attachments"]),
         author_name=author,
+        source_action_id=row["source_action_id"],
+        source_action=action_card_from_row(box, row),
     )
 
 
@@ -389,7 +424,8 @@ async def update_conversation(
     row = await conn.fetchrow(
         """
         UPDATE conversations SET title = coalesce($3, title),
-                                 remember = coalesce($4, remember)
+                                 remember = coalesce($4, remember),
+                                 summary_enc = CASE WHEN $4 IS FALSE THEN NULL ELSE summary_enc END
         WHERE id = $1 AND user_id = $2
         RETURNING id, title, channel, state, remember, started_at, last_message_at
         """,

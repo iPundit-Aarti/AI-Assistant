@@ -135,6 +135,23 @@ class AccessRule(Base):
     access: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
 
 
+class SourceFolder(Base):
+    __tablename__ = "source_folders"
+    __table_args__ = (
+        CheckConstraint("length(name) BETWEEN 1 AND 100"),
+        Index("source_folders_name_ci", text("lower(name)"), unique=True),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    audience: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
+    is_system: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _now()
+
+
 class Document(Base):
     __tablename__ = "documents"
     __table_args__ = (
@@ -154,6 +171,9 @@ class Document(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     connector_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("connectors.id", ondelete="CASCADE"), nullable=False
+    )
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("source_folders.id", ondelete="SET NULL")
     )
     external_id: Mapped[str] = mapped_column(Text, nullable=False)
     path: Mapped[str | None] = mapped_column(Text)
@@ -628,6 +648,9 @@ class ChatFile(Base):
     )
     pii_findings: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))
     created_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    hash: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str | None] = mapped_column(Text)
 
 
 class ChatFileChunk(Base):

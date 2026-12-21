@@ -259,6 +259,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/conversations/{conversation_id}/files/{file_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete File
+     * @description Remove an owned file from a conversation and delete its stored original.
+     */
+    delete: operations["delete_file_api_conversations__conversation_id__files__file_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/conversations/{conversation_id}/messages": {
     parameters: {
       query?: never;
@@ -425,6 +445,498 @@ export interface paths {
      *     too many messages, 502 when the email server refuses (nothing changes then).
      */
     post: operations["leave_a_message_api_conversations__conversation_id__handover_message_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/audiences": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Audience Directory
+     * @description The selectable roles, departments and active people for this admin's chat.
+     */
+    get: operations["audience_directory_api_conversations__conversation_id__source_import_audiences_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/folders": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Folder Directory
+     * @description List existing document folders using readable audience labels.
+     */
+    get: operations["folder_directory_api_conversations__conversation_id__source_import_folders_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start Action
+     * @description Create an empty, expiring action before the browser uploads any file bytes.
+     */
+    post: operations["start_action_api_conversations__conversation_id__source_import_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/intent": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Route Source Intent
+     * @description Route only explicit source commands; ordinary questions stay on the normal chat path.
+     */
+    post: operations["route_source_intent_api_conversations__conversation_id__source_import_intent_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/attachment-choice": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Choose Attachment Intent
+     * @description Resolve an attachment-choice card once, for its owning user and conversation.
+     */
+    post: operations["choose_attachment_intent_api_conversations__conversation_id__source_import__action_id__attachment_choice_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/update/select": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Select Source Update
+     * @description Choose one existing uploaded document to replace.
+     */
+    post: operations["select_source_update_api_conversations__conversation_id__source_import__action_id__update_select_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/update/file": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Upload Source Update
+     * @description Inspect one replacement file and keep the old file until confirmation succeeds.
+     */
+    post: operations["upload_source_update_api_conversations__conversation_id__source_import__action_id__update_file_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/update/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm Source Update
+     * @description Replace a document only after the new content is queued successfully.
+     */
+    post: operations["confirm_source_update_api_conversations__conversation_id__source_import__action_id__update_confirm_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/delete/select": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Select Source Deletion */
+    post: operations["select_source_deletion_api_conversations__conversation_id__source_import__action_id__delete_select_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/archive/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm Source Archive */
+    post: operations["confirm_source_archive_api_conversations__conversation_id__source_import__action_id__archive_confirm_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/delete/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm Source Deletion */
+    post: operations["confirm_source_deletion_api_conversations__conversation_id__source_import__action_id__delete_confirm_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/delete/access": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Choose Delete Access */
+    post: operations["choose_delete_access_api_conversations__conversation_id__source_import__action_id__delete_access_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/delete/access/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm Delete Access */
+    post: operations["confirm_delete_access_api_conversations__conversation_id__source_import__action_id__delete_access_confirm_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/folder-name": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Choose Folder Name */
+    post: operations["choose_folder_name_api_conversations__conversation_id__source_import__action_id__folder_name_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/folder": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Choose Folder */
+    post: operations["choose_folder_api_conversations__conversation_id__source_import__action_id__folder_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/file": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Upload Action File
+     * @description Encrypt and inspect one legacy file or up to ten batch files.
+     */
+    post: operations["upload_action_file_api_conversations__conversation_id__source_import__action_id__file_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/files/{file_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Remove Action File
+     * @description Remove a file from a non-terminal pending batch and invalidate its review.
+     */
+    delete: operations["remove_action_file_api_conversations__conversation_id__source_import__action_id__files__file_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/type": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Choose Type */
+    post: operations["choose_type_api_conversations__conversation_id__source_import__action_id__type_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/access": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Choose Access */
+    post: operations["choose_access_api_conversations__conversation_id__source_import__action_id__access_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/exclusions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Choose Exclusions */
+    post: operations["choose_exclusions_api_conversations__conversation_id__source_import__action_id__exclusions_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm Action */
+    post: operations["confirm_action_api_conversations__conversation_id__source_import__action_id__confirm_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/import": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Import Action */
+    post: operations["import_action_api_conversations__conversation_id__source_import__action_id__import_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel Action */
+    post: operations["cancel_action_api_conversations__conversation_id__source_import__action_id__cancel_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Source Action
+     * @description Refresh a pending source card, including background archive progress.
+     */
+    get: operations["get_source_action_api_conversations__conversation_id__source_import__action_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/archives/{archive_id}/download": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download Source Archive */
+    get: operations["download_source_archive_api_conversations__conversation_id__source_import__action_id__archives__archive_id__download_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/documents/{document_id}/download": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download Source Document */
+    get: operations["download_source_document_api_conversations__conversation_id__source_import__action_id__documents__document_id__download_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/older-files/download-all": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download All Archives */
+    get: operations["download_all_archives_api_conversations__conversation_id__source_import__action_id__older_files_download_all_get"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2354,6 +2866,22 @@ export interface components {
       /** Warning */
       warning: string | null;
     };
+    /** AccessIn */
+    AccessIn: {
+      /**
+       * Choice
+       * @enum {string}
+       */
+      choice: "only_me" | "hr" | "everyone" | "custom";
+      /** Principals */
+      principals?: string[];
+      /** Visible Columns */
+      visible_columns?: {
+        [key: string]: string[];
+      };
+      /** Folder Audience Choice */
+      folder_audience_choice?: ("keep" | "change") | null;
+    };
     /** AccessOverride */
     AccessOverride: {
       /** Access */
@@ -2665,6 +3193,63 @@ export interface components {
       /** Greeting Preview */
       greeting_preview: string;
     };
+    /** AttachmentChoiceFile */
+    AttachmentChoiceFile: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Mime */
+      mime: string;
+      /** Size */
+      size: number;
+    };
+    /** AttachmentChoiceIn */
+    AttachmentChoiceIn: {
+      /**
+       * Choice
+       * @enum {string}
+       */
+      choice: "ask" | "add";
+    };
+    /** AttachmentChoiceOut */
+    AttachmentChoiceOut: {
+      /**
+       * Choice
+       * @enum {string}
+       */
+      choice: "ask" | "add";
+      card: components["schemas"]["SourceActionCard"];
+      source_card?: components["schemas"]["SourceActionCard"] | null;
+      /** Text */
+      text?: string | null;
+      /** Attachments */
+      attachments?: components["schemas"]["AttachmentChoiceFile"][];
+    };
+    /** AudienceDirectory */
+    AudienceDirectory: {
+      /** Roles */
+      roles: components["schemas"]["AudienceOption"][];
+      /** Departments */
+      departments: components["schemas"]["AudienceOption"][];
+      /** People */
+      people: components["schemas"]["AudienceOption"][];
+    };
+    /** AudienceOption */
+    AudienceOption: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Principal */
+      principal: string;
+      /** Label */
+      label: string;
+    };
     /** AuditEntry */
     AuditEntry: {
       /** Id */
@@ -2715,6 +3300,13 @@ export interface components {
        */
       file: string;
     };
+    /** Body_upload_action_file_api_conversations__conversation_id__source_import__action_id__file_post */
+    Body_upload_action_file_api_conversations__conversation_id__source_import__action_id__file_post: {
+      /** File */
+      file?: string | null;
+      /** Files */
+      files?: string[] | null;
+    };
     /** Body_upload_files_api_admin_sources__source_id__upload_post */
     Body_upload_files_api_admin_sources__source_id__upload_post: {
       /**
@@ -2722,6 +3314,11 @@ export interface components {
        * @description File names may hold folders: 'HR/leave.pdf'.
        */
       files: string[];
+    };
+    /** Body_upload_source_update_api_conversations__conversation_id__source_import__action_id__update_file_post */
+    Body_upload_source_update_api_conversations__conversation_id__source_import__action_id__update_file_post: {
+      /** File */
+      file: string;
     };
     /** BulkDecision */
     BulkDecision: {
@@ -2784,6 +3381,8 @@ export interface components {
       size_bytes: number;
       /** Kind */
       kind: string;
+      /** Status */
+      status: string;
     };
     /** ChunkOut */
     ChunkOut: {
@@ -2838,6 +3437,19 @@ export interface components {
        * @enum {string}
        */
       origin: "knowledge" | "chat_file";
+    };
+    /** ConfirmIn */
+    ConfirmIn: {
+      /**
+       * Confirmed
+       * @constant
+       */
+      confirmed: true;
+      /**
+       * Broaden Confirmed
+       * @default false
+       */
+      broaden_confirmed: boolean;
     };
     /** ConnectorTypeOut */
     ConnectorTypeOut: {
@@ -2982,6 +3594,35 @@ export interface components {
       /** Through */
       through: string[];
     };
+    /** DatasetDraftCard */
+    DatasetDraftCard: {
+      /** Name */
+      name: string;
+      /** Description */
+      description: string;
+      /** Owner Match Column */
+      owner_match_column: string;
+      /** Key Column */
+      key_column: string;
+      /** Fields */
+      fields: components["schemas"]["DatasetFieldCard"][];
+    };
+    /** DatasetFieldCard */
+    DatasetFieldCard: {
+      /** Name */
+      name: string;
+      /** Label */
+      label: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "text" | "number" | "date" | "boolean";
+      /** Description */
+      description: string;
+      /** Sensitive */
+      sensitive: boolean;
+    };
     /** DatasetIn */
     DatasetIn: {
       /** Name */
@@ -3083,6 +3724,21 @@ export interface components {
        * @default 0
        */
       personal_records: number;
+    };
+    /** DeleteSelectionIn */
+    DeleteSelectionIn: {
+      /** Source Ids */
+      source_ids?: string[];
+      /** Source Modes */
+      source_modes?: {
+        [key: string]: "delete" | "access" | "archive";
+      };
+      /** Folder Ids */
+      folder_ids?: string[];
+      /** Folder Delete Modes */
+      folder_delete_modes?: {
+        [key: string]: "folder_only" | "with_sources";
+      };
     };
     /** DeletedOut */
     DeletedOut: {
@@ -3307,6 +3963,24 @@ export interface components {
       /** Embedding Model */
       embedding_model: string;
     };
+    /** ExclusionCard */
+    ExclusionCard: {
+      /** Columns */
+      columns: string[];
+      /** Row Conditions */
+      row_conditions: components["schemas"]["SourceRowCondition"][];
+      /** Sections */
+      sections: string[];
+    };
+    /** ExclusionsIn */
+    ExclusionsIn: {
+      /** None */
+      none: boolean;
+      /** Text */
+      text?: string | null;
+      /** File Id */
+      file_id?: string | null;
+    };
     /** FeedbackIn */
     FeedbackIn: {
       /**
@@ -3377,6 +4051,25 @@ export interface components {
       decision?: {
         [key: string]: unknown;
       } | null;
+    };
+    /** FolderIn */
+    FolderIn: {
+      /**
+       * Choice
+       * @enum {string}
+       */
+      choice: "none" | "existing" | "new";
+      /** Folder Id */
+      folder_id?: string | null;
+      /** Name */
+      name?: string | null;
+      /** Source Ids */
+      source_ids?: string[];
+    };
+    /** FolderNameIn */
+    FolderNameIn: {
+      /** Name */
+      name: string;
     };
     /** FolderNode */
     FolderNode: {
@@ -3594,6 +4287,51 @@ export interface components {
       /** Removed */
       removed: number;
     };
+    /** ImportResultCard */
+    ImportResultCard: {
+      /** Dataset Id */
+      dataset_id?: string | null;
+      /** Source Id */
+      source_id?: string | null;
+      /** Source Created */
+      source_created?: boolean | null;
+      /** Access Label */
+      access_label?: string | null;
+      /**
+       * Queued
+       * @default 0
+       */
+      queued: number;
+      /**
+       * Rows
+       * @default 0
+       */
+      rows: number;
+      /**
+       * Matched
+       * @default 0
+       */
+      matched: number;
+      /**
+       * Unmatched
+       * @default 0
+       */
+      unmatched: number;
+      /**
+       * Removed
+       * @default 0
+       */
+      removed: number;
+      /**
+       * Unchanged
+       * @default false
+       */
+      unchanged: boolean;
+      /** Files */
+      files?: {
+        [key: string]: unknown;
+      }[];
+    };
     /** IngestSettings */
     IngestSettings: {
       /**
@@ -3793,6 +4531,7 @@ export interface components {
       }[];
       /** Author Name */
       author_name?: string | null;
+      source_action?: components["schemas"]["SourceActionCard"] | null;
     };
     /** ModelTestOut */
     ModelTestOut: {
@@ -4426,6 +5165,192 @@ export interface components {
       /** Error */
       error: boolean;
     };
+    /** SourceActionCard */
+    SourceActionCard: {
+      /**
+       * Action Id
+       * Format: uuid
+       */
+      action_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status:
+        | "file_required"
+        | "choose_type"
+        | "choose_folder"
+        | "choose_folder_name"
+        | "choose_access"
+        | "choose_exclusions"
+        | "review"
+        | "confirmed"
+        | "manage_sources"
+        | "review_delete"
+        | "review_archive"
+        | "change_access"
+        | "review_access"
+        | "archive_processing"
+        | "archive_failed"
+        | "older_files"
+        | "all_sources"
+        | "update_source"
+        | "update_file_required"
+        | "review_update"
+        | "complete"
+        | "cancelled"
+        | "expired";
+      /** Expires At */
+      expires_at?: string | null;
+      /** Filename */
+      filename?: string | null;
+      /**
+       * File Count
+       * @default 0
+       */
+      file_count: number;
+      /** Files */
+      files?: components["schemas"]["SourceFileCard"][];
+      /** Upload Errors */
+      upload_errors?: {
+        [key: string]: string;
+      }[];
+      /** File Kind */
+      file_kind?: ("table" | "document") | null;
+      /** Columns */
+      columns?: string[];
+      /** Included Columns */
+      included_columns?: string[];
+      /** Excluded Columns */
+      excluded_columns?: string[];
+      /** Sections */
+      sections?: string[];
+      /** Column Risks */
+      column_risks?: {
+        [key: string]: "none" | "review" | "blocked";
+      };
+      /** Import Type */
+      import_type?: ("company_document" | "personal_dataset") | null;
+      dataset?: components["schemas"]["DatasetDraftCard"] | null;
+      /** Audience Label */
+      audience_label?: string | null;
+      /** Audience Columns */
+      audience_columns?: {
+        [key: string]: string[];
+      };
+      exclusions?: components["schemas"]["ExclusionCard"];
+      result?: components["schemas"]["ImportResultCard"] | null;
+      /** Folder Id */
+      folder_id?: string | null;
+      /** Folder Name */
+      folder_name?: string | null;
+      /** Folder Audience Label */
+      folder_audience_label?: string | null;
+      /**
+       * Audience Change Warning
+       * @default false
+       */
+      audience_change_warning: boolean;
+      /**
+       * Broadened Sources Count
+       * @default 0
+       */
+      broadened_sources_count: number;
+      /** Action Kind */
+      action_kind?:
+        ("add" | "delete" | "update" | "older_files" | "all_sources") | null;
+      /** Source Items */
+      source_items?: {
+        [key: string]: unknown;
+      }[];
+      /** Folder Items */
+      folder_items?: {
+        [key: string]: unknown;
+      }[];
+      /** Suggested Folder Name */
+      suggested_folder_name?: string | null;
+      /** Delete Summary */
+      delete_summary?: {
+        [key: string]: unknown;
+      } | null;
+      /** Management Result */
+      management_result?: {
+        [key: string]: unknown;
+      } | null;
+      /** Archive Items */
+      archive_items?: {
+        [key: string]: unknown;
+      }[];
+      /** Selected Mode */
+      selected_mode?: ("delete" | "access" | "archive") | null;
+      /**
+       * Attachment Choice
+       * @default false
+       */
+      attachment_choice: boolean;
+    };
+    /** SourceFileCard */
+    SourceFileCard: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Mime Type */
+      mime_type: string;
+      /** Size Bytes */
+      size_bytes: number;
+      /**
+       * Status
+       * @default pending
+       * @enum {string}
+       */
+      status: "pending" | "waiting" | "indexing" | "indexed" | "failed";
+      /** File Kind */
+      file_kind?: ("table" | "document") | null;
+      /** Columns */
+      columns?: string[];
+      /** Sections */
+      sections?: string[];
+      /** Column Risks */
+      column_risks?: {
+        [key: string]: "none" | "review" | "blocked";
+      };
+      /** Import Type */
+      import_type?: ("company_document" | "personal_dataset") | null;
+      dataset?: components["schemas"]["DatasetDraftCard"] | null;
+      /** Included Columns */
+      included_columns?: string[];
+      /** Excluded Columns */
+      excluded_columns?: string[];
+      exclusions?: components["schemas"]["ExclusionCard"];
+      /**
+       * Exclusion Confirmed
+       * @default false
+       */
+      exclusion_confirmed: boolean;
+      /** Sha256 */
+      sha256?: string | null;
+    };
+    /** SourceFolderDirectory */
+    SourceFolderDirectory: {
+      /** Folders */
+      folders: components["schemas"]["SourceFolderOption"][];
+    };
+    /** SourceFolderOption */
+    SourceFolderOption: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Audience Label */
+      audience_label: string;
+    };
     /** SourceIn */
     SourceIn: {
       /** Type */
@@ -4473,6 +5398,32 @@ export interface components {
       /** Schedule */
       schedule?: string | null;
     };
+    /** SourceIntentIn */
+    SourceIntentIn: {
+      /** Text */
+      text: string;
+      /** File Ids */
+      file_ids?: string[];
+    };
+    /** SourceIntentOut */
+    SourceIntentOut: {
+      /** Matched */
+      matched: boolean;
+      /** Intent */
+      intent?:
+        | (
+            | "add"
+            | "create_folder"
+            | "delete"
+            | "update"
+            | "older_files"
+            | "all_sources"
+          )
+        | null;
+      /** Refusal */
+      refusal?: string | null;
+      card?: components["schemas"]["SourceActionCard"] | null;
+    };
     /** SourceOut */
     SourceOut: {
       /**
@@ -4518,6 +5469,18 @@ export interface components {
         [key: string]: number;
       };
     };
+    /** SourceRowCondition */
+    SourceRowCondition: {
+      /** Column */
+      column: string;
+      /**
+       * Operator
+       * @enum {string}
+       */
+      operator: "eq" | "ne" | "contains" | "gt" | "gte" | "lt" | "lte" | "in";
+      /** Value */
+      value: string | number | boolean | (string | number | boolean)[];
+    };
     /** SourceUpdate */
     SourceUpdate: {
       /** Name */
@@ -4545,6 +5508,15 @@ export interface components {
       schedule?: string | null;
       /** Enabled */
       enabled?: boolean | null;
+    };
+    /** StartOut */
+    StartOut: {
+      /**
+       * Action Id
+       * Format: uuid
+       */
+      action_id: string;
+      card: components["schemas"]["SourceActionCard"];
     };
     /** Stopped */
     Stopped: {
@@ -4714,6 +5686,28 @@ export interface components {
         [key: string]: unknown;
       };
     };
+    /** TypeIn */
+    TypeIn: {
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "company_document" | "personal_dataset";
+      /** Column Decisions */
+      column_decisions?: {
+        [key: string]: "include" | "exclude";
+      };
+      /** Dataset Name */
+      dataset_name?: string | null;
+      /** Dataset Description */
+      dataset_description?: string | null;
+      /** Owner Match Column */
+      owner_match_column?: string | null;
+      /** Key Column */
+      key_column?: string | null;
+      /** File Id */
+      file_id?: string | null;
+    };
     /** UnmatchedOut */
     UnmatchedOut: {
       /** Source Key */
@@ -4723,6 +5717,14 @@ export interface components {
        * Format: date-time
        */
       seen_at: string;
+    };
+    /** UpdateSelectionIn */
+    UpdateSelectionIn: {
+      /**
+       * Source Id
+       * Format: uuid
+       */
+      source_id: string;
     };
     /** UploadOut */
     UploadOut: {
@@ -5465,6 +6467,36 @@ export interface operations {
       };
     };
   };
+  delete_file_api_conversations__conversation_id__files__file_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        file_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   send_api_conversations__conversation_id__messages_post: {
     parameters: {
       query?: never;
@@ -5734,6 +6766,937 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HandoverOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  audience_directory_api_conversations__conversation_id__source_import_audiences_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AudienceDirectory"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  folder_directory_api_conversations__conversation_id__source_import_folders_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SourceFolderDirectory"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  start_action_api_conversations__conversation_id__source_import_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  route_source_intent_api_conversations__conversation_id__source_import_intent_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SourceIntentIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SourceIntentOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  choose_attachment_intent_api_conversations__conversation_id__source_import__action_id__attachment_choice_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AttachmentChoiceIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AttachmentChoiceOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  select_source_update_api_conversations__conversation_id__source_import__action_id__update_select_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateSelectionIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  upload_source_update_api_conversations__conversation_id__source_import__action_id__update_file_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_upload_source_update_api_conversations__conversation_id__source_import__action_id__update_file_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_source_update_api_conversations__conversation_id__source_import__action_id__update_confirm_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  select_source_deletion_api_conversations__conversation_id__source_import__action_id__delete_select_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DeleteSelectionIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_source_archive_api_conversations__conversation_id__source_import__action_id__archive_confirm_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_source_deletion_api_conversations__conversation_id__source_import__action_id__delete_confirm_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  choose_delete_access_api_conversations__conversation_id__source_import__action_id__delete_access_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccessIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_delete_access_api_conversations__conversation_id__source_import__action_id__delete_access_confirm_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  choose_folder_name_api_conversations__conversation_id__source_import__action_id__folder_name_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FolderNameIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  choose_folder_api_conversations__conversation_id__source_import__action_id__folder_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FolderIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  upload_action_file_api_conversations__conversation_id__source_import__action_id__file_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_upload_action_file_api_conversations__conversation_id__source_import__action_id__file_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_action_file_api_conversations__conversation_id__source_import__action_id__files__file_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+        file_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  choose_type_api_conversations__conversation_id__source_import__action_id__type_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TypeIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  choose_access_api_conversations__conversation_id__source_import__action_id__access_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccessIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  choose_exclusions_api_conversations__conversation_id__source_import__action_id__exclusions_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ExclusionsIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_action_api_conversations__conversation_id__source_import__action_id__confirm_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  import_action_api_conversations__conversation_id__source_import__action_id__import_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  cancel_action_api_conversations__conversation_id__source_import__action_id__cancel_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_source_action_api_conversations__conversation_id__source_import__action_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  download_source_archive_api_conversations__conversation_id__source_import__action_id__archives__archive_id__download_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+        archive_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  download_source_document_api_conversations__conversation_id__source_import__action_id__documents__document_id__download_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  download_all_archives_api_conversations__conversation_id__source_import__action_id__older_files_download_all_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
         };
       };
       /** @description Validation Error */

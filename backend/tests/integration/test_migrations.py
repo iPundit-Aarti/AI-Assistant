@@ -17,7 +17,7 @@ from lumen.cli import app
 from lumen.db.migrate import migrate
 
 CORE_TABLES = {
-    "users", "settings", "connectors", "access_rules", "documents", "chunks",
+    "users", "settings", "connectors", "access_rules", "source_folders", "documents", "chunks",
     "jobs", "schedules", "audit_log", "sessions",
     "groups", "group_members", "role_grants", "source_identities",  # task 4.1
     "model_providers", "model_profiles", "model_usage_daily",  # task 5.1
@@ -25,6 +25,7 @@ CORE_TABLES = {
     "chat_files", "chat_file_chunks",  # task 5.4
     "widgets", "widget_token_uses",  # task 7.2
     "handover_events",  # task 10.2
+    "source_import_actions", "source_import_files", "source_archives",
     "tools",  # task 8.1
     "consents", "memories",  # task 9.1
 }  # fmt: skip
@@ -75,6 +76,50 @@ def test_upgrade_creates_the_core_schema_owned_by_the_migrator(fresh_database: s
     assert owners == {"lumen_migrator"}
     assert embedding == "halfvec(1024)"
     assert {"vector", "citext"} <= extensions
+
+
+def test_chat_file_lifecycle_columns_are_nullable(fresh_database: str) -> None:
+    migrate(fresh_database, "head", role="lumen_migrator")
+
+    async def lifecycle_columns() -> dict[str, str]:
+        conn = await asyncpg.connect(fresh_database)
+        try:
+            rows = await conn.fetch(
+                "SELECT column_name, is_nullable FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = 'chat_files' "
+                "AND column_name = ANY($1::text[])",
+                ["expires_at", "hash", "status"],
+            )
+            return {row["column_name"]: row["is_nullable"] for row in rows}
+        finally:
+            await conn.close()
+
+    assert asyncio.run(lifecycle_columns()) == {
+        "expires_at": "YES",
+        "hash": "YES",
+        "status": "YES",
+    }
+
+
+def test_source_archive_tables_are_admin_worker_only(fresh_database: str) -> None:
+    migrate(fresh_database, "head", role="lumen_migrator")
+    asyncio.run(as_role(fresh_database, "lumen_admin", "SELECT * FROM source_archives"))
+    asyncio.run(as_role(fresh_database, "lumen_worker", "SELECT * FROM source_archives"))
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        asyncio.run(as_role(fresh_database, "lumen_app", "SELECT * FROM source_archives"))
+
+    async def system_column() -> bool:
+        conn = await asyncpg.connect(fresh_database)
+        try:
+            return await conn.fetchval(
+                "SELECT EXISTS (SELECT FROM information_schema.columns "
+                "WHERE table_schema='public' AND table_name='source_folders' "
+                "AND column_name='is_system')"
+            )
+        finally:
+            await conn.close()
+
+    assert asyncio.run(system_column())
 
 
 def test_check_lumen_app_cannot_delete_or_change_the_audit_log(fresh_database: str) -> None:

@@ -20,9 +20,9 @@ import {
   ThumbsUp,
   UserRound,
   Wrench,
+  X,
 } from "lucide-react";
 import {
-  Fragment,
   type KeyboardEvent,
   type ReactNode,
   useEffect,
@@ -51,12 +51,15 @@ import {
 } from "../ui";
 import { citationNumber, markCitations } from "./cite";
 import { CitationChip } from "./sources";
+import { SourceActionView } from "./source-action";
 import type {
   ChatMessage,
   Citation,
   MessageFile,
+  SourceActionCard,
   ToolConfirmation,
 } from "./state";
+import type { AttachmentChoiceResponse } from "./client";
 
 /** Size in plain words ("2.4 MB"). */
 export function fileSize(bytes: number): string {
@@ -176,29 +179,65 @@ function IconAction({
   );
 }
 
-function FileChips({ files }: { files: MessageFile[] }) {
+function FileChips({
+  files,
+  onRemove,
+}: {
+  files: MessageFile[];
+  onRemove?: (fileId: string) => Promise<void>;
+}) {
   if (files.length === 0) return null;
   return (
-    <ul
-      className="flex flex-wrap justify-end gap-2"
-      aria-label="Attached files"
-    >
-      {files.map((file) => {
-        const Icon = file.mime.startsWith("image/") ? ImageIcon : FileText;
-        return (
-          <li
-            key={file.id || file.name}
-            className="flex items-center gap-2 rounded-control border border-border bg-surface-raised px-2 py-1 text-small"
-          >
-            <Icon className="size-4 text-muted" aria-hidden="true" />
-            <span className="max-w-48 truncate">{file.name}</span>
-            {file.size > 0 && (
-              <span className="text-muted">{fileSize(file.size)}</span>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <ul
+        className="flex flex-wrap justify-end gap-2"
+        aria-label="Attached files"
+      >
+        {files.map((file) => {
+          const Icon = file.mime.startsWith("image/") ? ImageIcon : FileText;
+          const status = file.status ?? "ready";
+          return (
+            <li
+              key={file.id || file.name}
+              className="flex items-center gap-2 rounded-control border border-border bg-surface-raised px-2 py-1 text-small"
+            >
+              <Icon className="size-4 text-muted" aria-hidden="true" />
+              <span className="max-w-48 truncate">{file.name}</span>
+              {file.size > 0 && (
+                <span className="text-muted">{fileSize(file.size)}</span>
+              )}
+              <span className="text-muted">
+                {status === "failed"
+                  ? `Failed${file.error ? `: ${file.error}` : ""}`
+                  : status === "reading"
+                    ? "Reading"
+                    : "Ready"}
+              </span>
+              {status === "ready" && file.id && onRemove && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  aria-label={`Remove ${file.name}`}
+                  onClick={() =>
+                    void onRemove(file.id).catch(() =>
+                      toast.error(
+                        "Couldn't remove this file. Please try again.",
+                      ),
+                    )
+                  }
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-right text-small text-muted">
+        Only you can see this file.
+      </p>
+    </>
   );
 }
 
@@ -213,8 +252,7 @@ export function LowConfidenceHint() {
   );
 }
 
-/** Task 8.1: a tool marked "needs confirmation" waits for the person's Allow or Cancel
- *  (DESIGN §13). The details are what the model asked for, shown as plain text. */
+/** Task 8.1: a tool marked "needs confirmation" waits for the person's Allow or Cancel. */
 export function ConfirmToolCard({
   tool,
   onAnswer,
@@ -236,45 +274,33 @@ export function ConfirmToolCard({
   }
 
   return (
-    <div
-      className="flex items-start gap-3 rounded-card border border-border bg-surface-raised p-3"
-      role="group"
-      aria-label="Confirm this step"
-    >
+    <div className="flex items-start gap-3 rounded-card border border-border bg-surface-raised p-3">
       <Wrench
         className="mt-0.5 size-4 shrink-0 text-muted"
         aria-hidden="true"
       />
-      <div className="flex min-w-0 flex-col gap-2">
-        <p className="font-medium">The assistant wants to use “{tool.name}”</p>
-        {details.length > 0 && (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-small">
-            {details.map(([key, value]) => (
-              <Fragment key={key}>
-                <dt className="text-muted">{key}</dt>
-                <dd className="break-words whitespace-pre-wrap">
-                  {typeof value === "string" ? value : JSON.stringify(value)}
-                </dd>
-              </Fragment>
-            ))}
-          </dl>
-        )}
-        <p className="text-small text-muted">
-          Nothing happens until you allow it.
-        </p>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <p className="font-medium">This step needs your confirmation</p>
+        <p className="break-all text-small">Tool: {tool.name}</p>
+        {details.map(([key, value]) => (
+          <p key={key} className="break-all text-small text-muted">
+            {key}: {typeof value === "string" ? value : JSON.stringify(value)}
+          </p>
+        ))}
         <div className="flex gap-2">
           <Button
             size="sm"
-            onClick={() => void answer(true)}
+            loading={sending}
             disabled={sending || !onAnswer}
+            onClick={() => void answer(true)}
           >
             Allow
           </Button>
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => void answer(false)}
             disabled={sending || !onAnswer}
+            onClick={() => void answer(false)}
           >
             Cancel
           </Button>
@@ -427,13 +453,31 @@ export interface MessageViewProps {
     note?: string,
   ) => Promise<void>;
   onRequestHuman?: () => void;
-  /** Allow or cancel a tool waiting for the person (task 8.1). */
+  /** Allow or cancel a tool waiting for the person. */
   onAnswerTool?: (callId: string, allow: boolean) => Promise<void>;
+  isAdmin?: boolean;
+  conversationId?: string | null;
+  onSourceActionUpdate?: (card: SourceActionCard) => void;
+  onAskAboutAttachments?: (response: AttachmentChoiceResponse) => Promise<void>;
+  onRemoveFile?: (fileId: string) => Promise<void>;
+  onRetrySourceUpload?: (actionId: string) => void;
+  sourceUploadProgress?: Record<string, number>;
   container?: HTMLElement | null;
 }
 
 export function MessageView(props: MessageViewProps) {
   const { message } = props;
+  if (message.sourceAction && props.isAdmin && props.onSourceActionUpdate)
+    return (
+      <SourceActionView
+        card={message.sourceAction}
+        conversationId={props.conversationId ?? null}
+        onUpdate={props.onSourceActionUpdate}
+        onRetryUpload={props.onRetrySourceUpload}
+        uploadProgress={props.sourceUploadProgress}
+        onAskAboutAttachments={props.onAskAboutAttachments}
+      />
+    );
   if (message.role === "agent") return <AgentMessage message={message} />;
   if (message.role === "user") return <QuestionView {...props} />;
   return <AnswerView {...props} />;
@@ -444,6 +488,7 @@ function QuestionView({
   message,
   canEdit,
   onEdit,
+  onRemoveFile,
   container,
 }: MessageViewProps) {
   const [editing, setEditing] = useState(false);
@@ -487,7 +532,7 @@ function QuestionView({
 
   return (
     <div className="flex flex-col items-end gap-2">
-      <FileChips files={message.files} />
+      <FileChips files={message.files} onRemove={onRemoveFile} />
       {open ? (
         <form
           className="flex w-full max-w-[85%] flex-col gap-2"

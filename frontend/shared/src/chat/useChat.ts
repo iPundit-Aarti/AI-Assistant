@@ -10,9 +10,6 @@
  * Task 10.4: asking may find nobody who can join (outside business hours, no agent
  * Available); `state.desk` then says why, and `leaveMessage` sends the "leave a message"
  * form to support. `cancelHuman` stops waiting.
- *
- * Task 8.1: a tool that needs confirmation streams `confirm_tool`; `answerTool` sends
- * the person's Allow or Cancel.
  */
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
@@ -26,6 +23,7 @@ import {
   askForPerson,
   cancelPerson,
   createConversation,
+  deleteChatFile,
   getConversation,
   leaveMessage as sendLeftMessage,
   sendFeedback,
@@ -39,6 +37,7 @@ import {
   type ChatState,
   type Handover,
   type MessageFile,
+  type SourceActionCard,
   NO_DESK,
   chatReducer,
   fromLive,
@@ -81,7 +80,8 @@ export interface ChatController {
   edit: (text: string) => Promise<void>;
   stop: () => Promise<void>;
   feedback: (messageId: string, value: 1 | -1, note?: string) => Promise<void>;
-  /** Allow (`true`) or cancel (`false`) a tool call waiting for the person (task 8.1). */
+  removeFile: (fileId: string) => Promise<void>;
+  /** Allow (`true`) or cancel (`false`) a tool call waiting for the person. */
   answerTool: (callId: string, allow: boolean) => Promise<void>;
   /** Ask for a person (task 10.3). */
   requestHuman: () => Promise<void>;
@@ -89,6 +89,7 @@ export interface ChatController {
   cancelHuman: () => Promise<void>;
   /** Send the "leave a message" form to support (task 10.4); throws if it wasn't sent. */
   leaveMessage: (email: string, message: string) => Promise<void>;
+  updateSourceAction: (card: SourceActionCard) => void;
 }
 
 function errorText(error: unknown): string {
@@ -162,6 +163,10 @@ export function useChat(options: ChatOptions): ChatController {
   const send = useCallback(
     async (text: string, files: MessageFile[] = []) => {
       const question = { id: localId(), text, files };
+      if (files.length > 0 && files.every((file) => file.status === "failed")) {
+        dispatch({ type: "attachment-failures", question });
+        return;
+      }
       let id: string;
       try {
         id = await ensureConversation();
@@ -173,7 +178,9 @@ export function useChat(options: ChatOptions): ChatController {
       dispatch({ type: "asked", question, pendingId: localId() });
       await run(id, {
         text,
-        fileIds: files.map((file) => file.id),
+        fileIds: files
+          .filter((file) => file.status !== "failed" && file.id)
+          .map((file) => file.id),
         context: getContext?.() ?? null,
       });
     },
@@ -226,11 +233,17 @@ export function useChat(options: ChatOptions): ChatController {
     [],
   );
 
+  const removeFile = useCallback(async (fileId: string) => {
+    const id = idRef.current;
+    if (!id) return;
+    await deleteChatFile(id, fileId);
+    dispatch({ type: "remove-file", fileId });
+  }, []);
+
   const answerTool = useCallback(async (callId: string, allow: boolean) => {
     try {
       await answerToolCall(callId, allow);
     } catch (error) {
-      // 404: it no longer waits (answered, timed out or stopped); anything else: try again.
       if (!(error instanceof ApiError && error.status === 404)) {
         toast.error(errorText(error));
         return;
@@ -266,6 +279,10 @@ export function useChat(options: ChatOptions): ChatController {
     },
     [ensureConversation],
   );
+
+  const updateSourceAction = useCallback((card: SourceActionCard) => {
+    dispatch({ type: "source-action", card });
+  }, []);
 
   // Follow live updates while a person is asked for or answering.
   const following =
@@ -314,12 +331,14 @@ export function useChat(options: ChatOptions): ChatController {
     requestHuman,
     cancelHuman,
     leaveMessage,
+    updateSourceAction,
     ensureConversation,
     send,
     regenerate,
     edit,
     stop,
     feedback,
+    removeFile,
     answerTool,
   };
 }

@@ -17,9 +17,17 @@ import {
   useAuiState,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
-import { ArrowUp, FileText, Paperclip, Square, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowUp,
+  Database,
+  FileText,
+  Paperclip,
+  Square,
+  X,
+} from "lucide-react";
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 
+import { ApiError } from "../api";
 import {
   Button,
   Tooltip,
@@ -30,9 +38,18 @@ import {
   focusRing,
   toast,
 } from "../ui";
-import { type Assistant, uploadChatFile } from "./client";
+import {
+  type Assistant,
+  type SourceActionCard,
+  routeSourceIntent,
+  startSourceImport,
+  uploadChatFile,
+  uploadSourceImportBatchFile,
+  uploadSourceUpdate,
+} from "./client";
 import { ConsentPrompt } from "./consent";
 import { GrowingTextarea } from "./grow";
+import { selectSourceFiles } from "./source-files";
 import { HandoverBar } from "./handover";
 import { MessageView, fileSize } from "./messages";
 import {
@@ -44,6 +61,12 @@ import {
 import type { ChatController } from "./useChat";
 
 const MAX_FILES = 5; // per message, as the server allows
+let attachmentCounter = 0;
+
+function localAttachmentId(): string {
+  attachmentCounter += 1;
+  return `attachment-${Date.now()}-${attachmentCounter}`;
+}
 
 function convertMessage(message: ChatMessage): ThreadMessageLike {
   return {
@@ -70,15 +93,22 @@ function textOf(message: AppendMessage): string {
     .trim();
 }
 
+function mayBeSourceCommand(text: string): boolean {
+  return /^(?:please\s+)?(?:add sources?|add files?|upload sources?|create folder\b|delete sources?|remove folder|i want to delete some sources|update source|modify source|replace source)[.! ]*$/i.test(
+    text.trim(),
+  );
+}
+
 /** Files are uploaded to the conversation when the message is sent. */
 function attachmentAdapter(
   ensureConversation: () => Promise<string>,
+  failures: Map<string, string>,
 ): AttachmentAdapter {
   return {
     accept: "*", // the server checks the type and size and says what's wrong
     async add({ file }) {
       return {
-        id: `${file.name}-${file.size}-${file.lastModified}`,
+        id: localAttachmentId(),
         type: file.type.startsWith("image/") ? "image" : "document",
         name: file.name,
         contentType: file.type,
@@ -86,7 +116,9 @@ function attachmentAdapter(
         status: { type: "requires-action", reason: "composer-send" },
       };
     },
-    async remove() {},
+    async remove(attachment) {
+      failures.delete(attachment.id);
+    },
     async send(attachment) {
       try {
         const conversationId = await ensureConversation();
@@ -99,12 +131,17 @@ function attachmentAdapter(
           content: [],
         };
       } catch (error) {
-        toast.error(
+        const reason =
           error instanceof Error && error.message
-            ? `${attachment.name}: ${error.message}`
-            : `${attachment.name} couldn't be attached.`,
-        );
-        throw error;
+            ? error.message
+            : "This file couldn't be attached.";
+        failures.set(attachment.id, reason);
+        toast.error(`${attachment.name}: ${reason}`);
+        return {
+          ...attachment,
+          status: { type: "complete" },
+          content: [],
+        };
       }
     },
   };
@@ -141,7 +178,7 @@ function ComposerFile() {
         <AttachmentPrimitive.Name />
       </span>
       {file && <span className="text-muted">{fileSize(file.size)}</span>}
-      {uploading && <span className="text-muted">Uploading…</span>}
+      {uploading && <span className="text-muted">Reading</span>}
       <AttachmentPrimitive.Remove
         aria-label={`Remove ${attachment.name}`}
         className={cn(
@@ -157,9 +194,15 @@ function ComposerFile() {
 
 function Composer({
   onStop,
+  onAddSource,
+  sourceBusy,
+  isAdmin,
   container,
 }: {
   onStop: () => void;
+  onAddSource?: () => void;
+  sourceBusy?: boolean;
+  isAdmin?: boolean;
   container?: HTMLElement | null;
 }) {
   const running = useAuiState((s) => s.thread.isRunning);
@@ -173,11 +216,14 @@ function Composer({
         )}
       >
         {files > 0 && (
-          <div className="flex flex-wrap gap-2" aria-label="Files to send">
-            <ComposerPrimitive.Attachments
-              components={{ Attachment: ComposerFile }}
-            />
-          </div>
+          <>
+            <div className="flex flex-wrap gap-2" aria-label="Files to send">
+              <ComposerPrimitive.Attachments
+                components={{ Attachment: ComposerFile }}
+              />
+            </div>
+            <p className="text-small text-muted">Only you can see this file.</p>
+          </>
         )}
         <div className="flex items-end gap-2">
           <Tooltip>
@@ -198,6 +244,30 @@ function Composer({
               Attach files or images (up to {MAX_FILES})
             </TooltipContent>
           </Tooltip>
+          {isAdmin && onAddSource && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Add source"
+                  disabled={sourceBusy}
+                  onClick={onAddSource}
+                  className="shrink-0 text-muted"
+                >
+                  {sourceBusy ? (
+                    <span className="text-xs">…</span>
+                  ) : (
+                    <Database aria-hidden="true" />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent container={container}>
+                Add a file to company sources or personal data sets
+              </TooltipContent>
+            </Tooltip>
+          )}
           <ComposerPrimitive.Input
             aria-label="Your question"
             placeholder="Ask a question"
@@ -298,10 +368,11 @@ export interface ChatThreadProps {
   assistant?: Assistant | null;
   onOpenCitation: (citation: Citation) => void;
   onRequestHuman?: () => void;
+  settingsHref?: string;
+  isAdmin?: boolean;
+  onSourceImportComplete?: (conversationId: string) => void;
   /** Where floating parts render (the widget's shadow root). */
   container?: HTMLElement | null;
-  /** The person's settings page, linked from the memory consent card (web app only). */
-  settingsHref?: string;
   className?: string;
 }
 
@@ -310,8 +381,10 @@ export function ChatThread({
   assistant,
   onOpenCitation,
   onRequestHuman,
-  container,
   settingsHref,
+  isAdmin = false,
+  onSourceImportComplete,
+  container,
   className,
 }: ChatThreadProps) {
   const {
@@ -321,26 +394,124 @@ export function ChatThread({
     regenerate,
     edit,
     feedback,
-    answerTool,
     ensureConversation,
     cancelHuman,
     leaveMessage,
   } = chat;
+  const [sourceBusy, setSourceBusy] = useState(false);
+  const [sourceUploadProgress, setSourceUploadProgress] = useState<
+    Record<string, number>
+  >({});
+  const attachmentFailures = useMemo(() => new Map<string, string>(), []);
+  const sourceFileInput = useRef<HTMLInputElement>(null);
+  const retryActionId = useRef<string | null>(null);
+  const wasNewConversation = useRef(false);
+  function chooseSourceFile(actionId: string | null = null) {
+    retryActionId.current = actionId;
+    if (!actionId) wasNewConversation.current = chat.conversationId === null;
+    sourceFileInput.current?.click();
+  }
+  async function uploadSourceFile(event: ChangeEvent<HTMLInputElement>) {
+    const selection = selectSourceFiles(event.target.files ?? []);
+    const files = selection.files;
+    event.target.value = "";
+    if (files.length === 0) return;
+    if (selection.rejected_names.length) {
+      toast.error(
+        `${selection.rejected_names.join(", ")}: the 11th file is rejected; a batch can contain at most 10 files.`,
+      );
+    }
+    setSourceBusy(true);
+    setSourceUploadProgress({});
+    let uploadStarted = false;
+    try {
+      const currentId = await ensureConversation();
+      const existingActionId = retryActionId.current;
+      retryActionId.current = null;
+      let actionId = existingActionId;
+      if (!actionId) {
+        const started = await startSourceImport(currentId);
+        actionId = started.action_id;
+        chat.updateSourceAction(started.card);
+      }
+      if (!actionId) throw new Error("Could not start the source import.");
+      uploadStarted = true;
+      let next = 0;
+      let latest: SourceActionCard | null = null;
+      const updateCard = state.messages
+        .map((message) => message.sourceAction)
+        .find((card) => card?.action_id === actionId);
+      const uploadOne = async () => {
+        while (next < files.length) {
+          const selected = files[next++];
+          if (!selected) return;
+          if (updateCard?.status === "update_file_required") {
+            if (next !== 1) continue;
+            const uploaded = await uploadSourceUpdate(
+              currentId,
+              actionId,
+              selected,
+            );
+            chat.updateSourceAction(uploaded.card);
+            continue;
+          }
+          const uploaded = await uploadSourceImportBatchFile(
+            currentId,
+            actionId,
+            selected,
+            (progress) =>
+              setSourceUploadProgress((current) => ({
+                ...current,
+                [selected.name]: progress,
+              })),
+          );
+          const byId = new Map(
+            [...(latest?.files ?? []), ...(uploaded.card.files ?? [])].map(
+              (item) => [item.id, item],
+            ),
+          );
+          latest = {
+            ...uploaded.card,
+            files: Array.from(byId.values()),
+            file_count: byId.size,
+          };
+          chat.updateSourceAction(latest);
+        }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(3, files.length) }, () => uploadOne()),
+      );
+      if (wasNewConversation.current) onSourceImportComplete?.(currentId);
+    } catch (error) {
+      if (uploadStarted && error instanceof ApiError)
+        toast.error(error.message);
+    } finally {
+      setSourceBusy(false);
+      setSourceUploadProgress({});
+      retryActionId.current = null;
+    }
+  }
   const attachments = useMemo(
-    () => attachmentAdapter(ensureConversation),
-    [ensureConversation],
+    () => attachmentAdapter(ensureConversation, attachmentFailures),
+    [ensureConversation, attachmentFailures],
   );
   const runtime = useExternalStoreRuntime<ChatMessage>({
     messages: state.messages,
     isRunning: state.running,
     convertMessage,
     onNew: async (message) => {
-      const files: MessageFile[] = (message.attachments ?? []).map((a) => ({
-        id: a.id,
-        name: a.name,
-        mime: a.contentType ?? "",
-        size: a.file?.size ?? 0,
-      }));
+      const files: MessageFile[] = (message.attachments ?? []).map((a) => {
+        const error = attachmentFailures.get(a.id);
+        attachmentFailures.delete(a.id);
+        return {
+          id: error ? "" : a.id,
+          name: a.name,
+          mime: a.contentType ?? "",
+          size: a.file?.size ?? 0,
+          status: error ? "failed" : "ready",
+          error,
+        };
+      });
       // The API needs words: files sent on their own get a plain question.
       const text =
         textOf(message) ||
@@ -349,7 +520,37 @@ export function ChatThread({
           : files.length > 1
             ? "Please look at the attached files."
             : "");
-      if (text) await send(text, files);
+      if (!text) return;
+      const allFilesFailed =
+        files.length > 0 && files.every((file) => file.status === "failed");
+      if (
+        !allFilesFailed &&
+        (mayBeSourceCommand(text) || (isAdmin && files.length > 0))
+      ) {
+        try {
+          const conversationId = await ensureConversation();
+          const result = await routeSourceIntent(
+            conversationId,
+            text,
+            files
+              .filter((file) => file.status !== "failed")
+              .map((file) => file.id),
+          );
+          if (result.matched) {
+            if (result.refusal) toast.error(result.refusal);
+            if (result.card) chat.updateSourceAction(result.card);
+            return;
+          }
+        } catch (error) {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "The source command failed.",
+          );
+          return;
+        }
+      }
+      await send(text, files);
     },
     onCancel: stop,
     adapters: { attachments },
@@ -393,8 +594,31 @@ export function ChatThread({
                       onRegenerate={() => void regenerate()}
                       onEdit={(text) => void edit(text)}
                       onFeedback={feedback}
-                      onAnswerTool={answerTool}
                       onRequestHuman={onRequestHuman}
+                      isAdmin={isAdmin}
+                      conversationId={chat.conversationId}
+                      onSourceActionUpdate={chat.updateSourceAction}
+                      onAskAboutAttachments={async (response) => {
+                        if (!response.text) return;
+                        await send(
+                          response.text,
+                          (response.attachments ?? []).map((file) => ({
+                            id: file.id,
+                            name: file.name,
+                            mime: file.mime,
+                            size: file.size,
+                            status: "ready",
+                          })),
+                        );
+                      }}
+                      onRemoveFile={chat.removeFile}
+                      onAnswerTool={(callId, allow) =>
+                        chat.answerTool(callId, allow)
+                      }
+                      onRetrySourceUpload={(actionId) =>
+                        chooseSourceFile(actionId)
+                      }
+                      sourceUploadProgress={sourceUploadProgress}
                       container={container}
                     />
                   ) : null;
@@ -404,7 +628,6 @@ export function ChatThread({
           )}
         </ThreadPrimitive.Viewport>
         <div className="flex flex-col gap-2 border-t border-border bg-surface px-4 pt-3 pb-2">
-          <ConsentPrompt settingsHref={settingsHref} />
           {state.messages.length > 0 && (
             <div className="mx-auto flex w-full max-w-[760px]">
               <HandoverBar
@@ -417,7 +640,25 @@ export function ChatThread({
               />
             </div>
           )}
-          <Composer onStop={() => void stop()} container={container} />
+          {isAdmin && (
+            <input
+              ref={sourceFileInput}
+              type="file"
+              multiple
+              accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.md,.txt,.html,.htm,.eml,.png,.jpg,.jpeg"
+              className="sr-only"
+              aria-label="Choose a source file"
+              onChange={(event) => void uploadSourceFile(event)}
+            />
+          )}
+          <ConsentPrompt settingsHref={settingsHref} />
+          <Composer
+            onStop={() => void stop()}
+            onAddSource={isAdmin ? () => chooseSourceFile() : undefined}
+            sourceBusy={sourceBusy}
+            isAdmin={isAdmin}
+            container={container}
+          />
         </div>
       </ThreadPrimitive.Root>
     </AssistantRuntimeProvider>

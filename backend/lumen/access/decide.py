@@ -83,6 +83,8 @@ async def explain_access(conn: asyncpg.Connection, document_id: uuid.UUID) -> st
     inputs = await load_decision_inputs(conn, document_id)
     if inputs is None:
         return "unknown"
+    if inputs.folder_access is not None:
+        return "the document's folder audience"
     return access_reason(
         override=inputs.override,
         access_mode=inputs.access_mode,
@@ -103,6 +105,7 @@ class DecisionInputs:
     default_access: list[str]
     path: str | None
     stored_access: list[str]
+    folder_access: list[str] | None = None
 
 
 async def load_decision_inputs(
@@ -112,8 +115,10 @@ async def load_decision_inputs(
     row = await conn.fetchrow(
         """
         SELECT d.path, d.access, d.access_override, c.id AS connector_id, c.access_mode,
-               c.default_access
-        FROM documents d JOIN connectors c ON c.id = d.connector_id WHERE d.id = $1
+               c.default_access, f.audience AS folder_access
+        FROM documents d JOIN connectors c ON c.id = d.connector_id
+        LEFT JOIN source_folders f ON f.id = d.folder_id
+        WHERE d.id = $1
         """,
         document_id,
     )
@@ -126,6 +131,7 @@ async def load_decision_inputs(
         default_access=list(row["default_access"]),
         path=row["path"],
         stored_access=list(row["access"]),
+        folder_access=(None if row["folder_access"] is None else list(row["folder_access"])),
     )
 
 
@@ -143,6 +149,8 @@ async def decide_access(conn: asyncpg.Connection, document_id: uuid.UUID) -> lis
     inputs = await load_decision_inputs(conn, document_id)
     if inputs is None:
         return []
+    if inputs.folder_access is not None:
+        return sorted(set(inputs.folder_access))
     if inputs.access_mode == "source_permissions" and inputs.override is None:
         # Reading source permissions arrives with the permission sync (phase 7); until
         # then such documents are visible to nobody.

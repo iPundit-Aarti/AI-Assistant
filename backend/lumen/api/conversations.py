@@ -24,7 +24,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from lumen import audit
+from lumen.access.principals import principals_for
 from lumen.api.deps import SignedIn, db_connection, require_user, settings_of
+from lumen.api.source_import import SourceActionCard
 from lumen.auth.limits import RateLimit, take
 from lumen.chat.answer import LOW_CONFIDENCE
 from lumen.chat.files import (
@@ -33,6 +35,7 @@ from lumen.chat.files import (
     FileTooBig,
     add_chat_file,
     check_attachable,
+    remove_chat_file,
     remove_stored,
     stored_paths,
 )
@@ -62,6 +65,7 @@ from lumen.chat.turn import AnswerDone, TurnContext, run_turn
 from lumen.chat.widget_settings import load_widget_chat
 from lumen.config import Settings
 from lumen.crypto.box import load_box
+from lumen.db.session import user_session
 from lumen.errors import LumenError
 from lumen.handover import desk, triggers
 from lumen.handover.console import handling_agent_name
@@ -127,6 +131,7 @@ class MessageOut(BaseModel):
     created_at: datetime
     attachments: list[dict[str, Any]] = Field(default_factory=list)
     author_name: str | None = None  # an agent's reply: the agent's name (task 10.3)
+    source_action: SourceActionCard | None = None
 
 
 class HandoverInfo(BaseModel):
@@ -224,6 +229,7 @@ class ChatFileOut(BaseModel):
     mime_type: str
     size_bytes: int
     kind: str  # image | document
+    status: str
 
 
 class FeedbackIn(BaseModel):
@@ -338,7 +344,9 @@ async def read(
     running = _running(request)
     # Read before the messages: an answer that ends in between is then already saved.
     answering = running.is_running(conversation_id)
-    messages = await list_messages(conn, box, conversation_id)
+    principals = await principals_for(conn, user.id)
+    async with user_session(conn, sorted(principals), user.id):
+        messages = await list_messages(conn, box, conversation_id)
     confirmations: Confirmations = request.app.state.tool_confirmations
     pending = confirmations.pending_for(conversation_id, user.id)
     return ConversationDetail(
@@ -364,8 +372,14 @@ async def read(
                 created_at=m.created_at,
                 attachments=m.attachments,
                 author_name=m.author_name,
+                source_action=(
+                    SourceActionCard.model_validate(m.source_action)
+                    if user.is_admin and m.source_action
+                    else None
+                ),
             )
             for m in messages
+            if not m.source_action_id or user.is_admin
         ],
     )
 
@@ -384,8 +398,9 @@ async def change(
 @router.delete("/conversations/{conversation_id}", status_code=204)
 async def delete(conversation_id: uuid.UUID, request: Request, user: User, conn: Conn) -> Response:
     """Delete the conversation, its messages and its files (audited without content)."""
+    await get_conversation(conn, conversation_id, user.id)
     async with conn.transaction():
-        paths = await stored_paths(conn, conversation_id)
+        paths = await stored_paths(conn, conversation_id, user.id)
         await delete_conversation(conn, conversation_id, user.id)
         await audit.write(
             conn, user.id, "conversation.delete", target=f"conversation:{conversation_id}"
@@ -445,7 +460,27 @@ async def add_file(
         mime_type=info.mime_type,
         size_bytes=info.size_bytes,
         kind=info.kind,
+        status=info.status,
     )
+
+
+@router.delete("/conversations/{conversation_id}/files/{file_id}", status_code=204)
+async def delete_file(
+    conversation_id: uuid.UUID, file_id: uuid.UUID, request: Request, user: User, conn: Conn
+) -> Response:
+    """Remove an owned file from a conversation and delete its stored original."""
+    await get_conversation(conn, conversation_id, user.id)
+    path = await remove_chat_file(conn, conversation_id, user.id, file_id)
+    async with conn.transaction():
+        await audit.write(
+            conn,
+            user.id,
+            "chat_file.remove",
+            target=f"conversation:{conversation_id}",
+            details={"file_id": str(file_id)},
+        )
+    await asyncio.to_thread(remove_stored, settings_of(request), [path])
+    return Response(status_code=204)
 
 
 # --- Answering -------------------------------------------------------------------------------
@@ -461,7 +496,7 @@ async def send(
     """Send a message; the answer streams back as Server-Sent Events (§18.1). With
     `wait: false`, answers 202 at once instead; poll the conversation for the answer."""
     await get_conversation(conn, conversation_id, user.id)
-    await check_attachable(conn, conversation_id, body.file_ids)
+    await check_attachable(conn, conversation_id, user.id, body.file_ids)
     page = PageContext(**body.context.model_dump()) if body.context else None
     events = _start_answer(
         request,

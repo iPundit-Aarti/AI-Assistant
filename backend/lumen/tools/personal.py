@@ -30,6 +30,7 @@ from lumen.chat.prompt import neutralise
 from lumen.crypto.box import Box
 from lumen.db.session import admin_session, user_session
 from lumen.personal.datasets import Dataset, dataset_from_row
+from lumen.source_import import visible_columns_for_audience
 
 log = structlog.get_logger(__name__)
 
@@ -54,8 +55,11 @@ async def list_datasets(conn: asyncpg.Connection) -> list[Dataset]:
 
 
 def may_look_up(dataset: Dataset, principals: frozenset[str]) -> bool:
-    """True if the person holds one of the dataset's admin roles."""
-    return bool(set(dataset.admin_roles) & principals)
+    """True if the person holds an existing admin role or a selected audience."""
+    return bool(
+        (set(dataset.admin_roles) & principals)
+        or visible_columns_for_audience(set(principals), dataset.audience_columns)
+    )
 
 
 # --- The tools the model is offered (§10.6) ------------------------------------------------
@@ -136,16 +140,20 @@ def tool_definitions(
 
 
 def render_records(
-    dataset: Dataset, rows: Sequence[dict[str, Any]], wanted: Sequence[str] | None
+    dataset: Dataset,
+    rows: Sequence[dict[str, Any]],
+    wanted: Sequence[str] | None,
+    *,
+    strict: bool = False,
 ) -> str:
     """The records as JSON keyed by field label (only the `wanted` fields, by name or
     label, if given), made safe to put inside `<tool_result>`."""
     if not rows:
         return f"No record was found in {dataset.name}."
     asked = {str(name).strip().lower() for name in wanted or []}
-    fields = [
-        f for f in dataset.fields if f.name.lower() in asked or f.label.lower() in asked
-    ] or list(dataset.fields)  # none asked, or none known: all of them (their own data)
+    fields = [f for f in dataset.fields if f.name.lower() in asked or f.label.lower() in asked]
+    if not wanted or (not strict and not fields):
+        fields = list(dataset.fields)
     records = [{f.label: row.get(f.name) for f in fields} for row in rows]
     text = json.dumps({"dataset": dataset.name, "records": records}, ensure_ascii=False)
     return neutralise(text)
@@ -224,6 +232,14 @@ async def lookup_person_record(
         if dataset is None or not may_look_up(dataset, principals):
             log.warning("personal_lookup_refused", actor=str(actor_id))
             return _refusal("You may not look up other people's records in this data set.")
+        is_dataset_admin = bool(set(dataset.admin_roles) & principals)
+        allowed_columns = (
+            {field.name for field in dataset.fields}
+            if is_dataset_admin
+            else visible_columns_for_audience(set(principals), dataset.audience_columns)
+        )
+        if not allowed_columns:
+            return _refusal("You may not look up any columns in this data set.")
         if len(reason) < MIN_REASON_CHARACTERS:
             return _refusal(
                 "A written reason is needed to look up another person's records "
@@ -249,4 +265,8 @@ async def lookup_person_record(
             details={"dataset": str(dataset.id), "reason": reason, "records": len(rows)},
         )
     log.info("personal_lookup", actor=str(actor_id), dataset=str(dataset.id))
-    return ToolOutput(render_records(dataset, _decrypt(box, rows), None), ok=True)
+    if is_dataset_admin:
+        text = render_records(dataset, _decrypt(box, rows), None)
+    else:
+        text = render_records(dataset, _decrypt(box, rows), sorted(allowed_columns), strict=True)
+    return ToolOutput(text, ok=True)
