@@ -110,7 +110,9 @@ async def _chat_file_passage(
         FROM chat_file_chunks c
         JOIN chat_files f ON f.id = c.chat_file_id
         JOIN conversations v ON v.id = c.conversation_id AND v.id = f.conversation_id
-        WHERE c.id = $1 AND v.user_id = $2
+        WHERE c.id = $1 AND v.user_id = $2 AND f.user_id = $2
+          AND (f.status IS NULL OR f.status = 'ready')
+          AND (f.expires_at IS NULL OR f.expires_at > now())
         """,
         chunk_id,
         user_id,

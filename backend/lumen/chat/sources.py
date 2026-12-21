@@ -23,7 +23,7 @@ from lumen.config import Settings
 from lumen.crypto.box import Box
 from lumen.db.session import user_session
 from lumen.plugins.types import Embedder, Reranker
-from lumen.search.hybrid import PER_LIST, hybrid_search
+from lumen.search.hybrid import PER_LIST, Hit, hybrid_search
 from lumen.search.rerank import rerank_hits
 
 
@@ -48,19 +48,34 @@ async def find_sources(
     first_number: int = 1,
     conversation_id: uuid.UUID | None = None,
     box: Box | None = None,
+    attachments_only: bool = False,
+    chat_file_ids: list[uuid.UUID] | None = None,
 ) -> Found:
     """The best passages for `query` that the person may read, numbered from
     `first_number` (later search rounds continue the numbering). With `conversation_id`
-    and `box`, that conversation's chat files are searched too."""
+    and `box`, that conversation's chat files are searched too. `attachments_only` skips
+    shared knowledge search and restricts file retrieval to `chat_file_ids` when given."""
     started = time.monotonic()
     vector = await asyncio.to_thread(embedder.embed_query, query)
-    visible = visible_chunks(principals)
-    async with user_session(conn, visible.principals, user_id):
-        hits = await hybrid_search(conn, vector, query, visible, language=settings.search.language)
-        check_visible((hit.access for hit in hits), visible.principals)
-    chat_hits = []
+    hits: list[Hit] = []
+    if not attachments_only:
+        visible = visible_chunks(principals)
+        async with user_session(conn, visible.principals, user_id):
+            hits = await hybrid_search(
+                conn, vector, query, visible, language=settings.search.language
+            )
+            check_visible((hit.access for hit in hits), visible.principals)
+    chat_hits: list[Hit] = []
     if conversation_id is not None and box is not None:
-        chat_hits = await search_chat_files(conn, box, conversation_id, vector, PER_LIST)
+        chat_hits = await search_chat_files(
+            conn,
+            box,
+            conversation_id,
+            user_id,
+            vector,
+            PER_LIST,
+            chat_file_ids,
+        )
     from_chat = {hit.chunk_id for hit in chat_hits}
     merged = sorted([*hits, *chat_hits], key=lambda hit: -hit.score)
     searched = time.monotonic()

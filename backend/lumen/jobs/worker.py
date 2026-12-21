@@ -21,6 +21,7 @@ from dataclasses import dataclass, replace
 import asyncpg
 import structlog
 
+from lumen import audit
 from lumen.config import Settings
 from lumen.db.health import dsn_for
 from lumen.jobs import pool, queue, scheduler
@@ -37,6 +38,7 @@ JOB_MODULES = (
     "lumen.ingest.reaccess",
     "lumen.ingest.sync",
     "lumen.chat.files",
+    "lumen.jobs.source_archives",
     "lumen.llm.ollama",
 )
 
@@ -124,6 +126,7 @@ async def _serve(
             if loop.time() >= next_clean_up:
                 async with db.acquire() as conn:
                     await queue.clean_up(conn)
+                    await _expire_source_imports(conn)
                 next_clean_up = loop.time() + options.clean_up_seconds
 
             free = [kind for kind, slots in semaphores.items() if not slots.locked()]
@@ -146,6 +149,27 @@ async def _serve(
         await db.close()
 
 
+async def _expire_source_imports(conn: asyncpg.Connection) -> None:
+    """Expire abandoned admin imports and erase their encrypted pending files."""
+    expired = await conn.fetch(
+        "UPDATE source_import_actions SET status = 'expired', payload_enc = ''::bytea, "
+        "file_enc = NULL, updated_at = now() WHERE expires_at <= now() "
+        "AND status NOT IN ('complete','cancelled','expired') RETURNING id"
+    )
+    if expired:
+        await conn.execute(
+            "DELETE FROM source_import_files WHERE action_id = ANY($1::uuid[])",
+            [row["id"] for row in expired],
+        )
+    for row in expired:
+        await audit.write(
+            conn,
+            None,
+            "source_import.expire",
+            target=f"source-import-action:{row['id']}",
+        )
+
+
 async def _run(
     settings: Settings,
     db: asyncpg.Pool,
@@ -155,6 +179,15 @@ async def _run(
 ) -> None:
     """Run one job's handler and record the result."""
     try:
+        if job.kind == "process_document":
+            document_id = job.payload.get("document_id")
+            if document_id:
+                async with db.acquire() as conn:
+                    await conn.execute(
+                        "UPDATE source_import_files SET status = 'indexing' "
+                        "WHERE document_id = $1 AND status = 'waiting'",
+                        uuid.UUID(str(document_id)),
+                    )
         try:
             await HANDLERS[job.kind].run(job.payload, JobContext(settings, db, job))
         except Exception as error:  # any handler failure is retried or recorded
@@ -168,8 +201,28 @@ async def _run(
             )
             async with db.acquire() as conn:
                 await queue.fail(conn, job, message, options.backoff_seconds)
+                if job.kind == "process_document":
+                    await _sync_source_import_file_status(conn, job.payload)
         else:
             async with db.acquire() as conn:
                 await queue.complete(conn, job.id)
+                if job.kind == "process_document":
+                    await _sync_source_import_file_status(conn, job.payload)
     finally:
         slots.release()
+
+
+async def _sync_source_import_file_status(
+    conn: asyncpg.Connection, payload: dict[str, object]
+) -> None:
+    document_id = payload.get("document_id")
+    if not document_id:
+        return
+    await conn.execute(
+        "UPDATE source_import_files AS f SET status = CASE d.status "
+        "WHEN 'indexed' THEN 'indexed' WHEN 'failed' THEN 'failed' "
+        "WHEN 'processing' THEN 'indexing' ELSE 'waiting' END "
+        "FROM documents AS d WHERE f.document_id = d.id AND d.id = $1 "
+        "AND f.status IN ('waiting','indexing')",
+        uuid.UUID(str(document_id)),
+    )

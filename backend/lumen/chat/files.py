@@ -9,8 +9,8 @@
   split into chunks and embedded into `chat_file_chunks`, searched with the knowledge
   base **only in their conversation**.
 - Originals are stored encrypted (`files` key); extracted text and chunk text with the
-  `messages` key. The `clean_chat_files` job deletes chat files 30 days
-  (`retention.chat_files_days`) after their conversation's last message.
+  `messages` key. New files expire after 24 hours; the `clean_chat_files` job also keeps
+  the existing conversation-retention fallback for older rows.
 
 Chat files are reached only through a conversation already checked to belong to the
 person (§6.4); they are never in `chunks`, so the knowledge-base access rules don't apply.
@@ -19,11 +19,13 @@ person (§6.4); they are never in `chunks`, so the knowledge-base access rules d
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import json
 import tempfile
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -94,6 +96,7 @@ class ChatFileInfo:
     mime_type: str
     size_bytes: int
     kind: str  # image | document
+    status: str
 
 
 @dataclass(frozen=True)
@@ -205,8 +208,16 @@ async def add_chat_file(
 ) -> tuple[ChatFileInfo, dict[str, int]]:
     """Check, store and read an upload; returns it and its personal-data counts. The
     conversation must already be checked to belong to `user_id`."""
+    owns_conversation = await conn.fetchval(
+        "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2)",
+        conversation_id,
+        user_id,
+    )
+    if not owns_conversation:
+        raise ChatFileNotFound("Conversation not found.")
     mime, kind = file_type(name, data)
     check_size(kind, len(data))
+    file_hash = hashlib.sha256(data).hexdigest()
     if mime in TO_PNG:
         data = await asyncio.to_thread(first_frame_png, data)
         mime = "image/png"
@@ -216,6 +227,65 @@ async def add_chat_file(
 
     text, counts, chunks = "", {}, []
     try:
+        cached = await conn.fetchrow(
+            """
+            SELECT f.id, f.extracted_text_enc, f.pii_findings
+            FROM chat_files f
+            JOIN conversations v ON v.id = f.conversation_id AND v.user_id = $2
+            WHERE f.conversation_id = $1 AND f.user_id = $2 AND f.hash = $3
+              AND f.status = 'ready' AND (f.expires_at IS NULL OR f.expires_at > now())
+            ORDER BY f.created_at DESC LIMIT 1
+            """,
+            conversation_id,
+            user_id,
+            file_hash,
+        )
+        if cached is not None:
+            file_id = uuid7()
+            async with conn.transaction():
+                await conn.execute(
+                    """
+                    INSERT INTO chat_files (
+                      id, conversation_id, user_id, name, mime_type, size_bytes,
+                      file_path, extracted_text_enc, has_personal_data, pii_findings,
+                      expires_at, hash, status
+                    )
+                    SELECT $1, $2, $3, $4, $5, $6, $7, extracted_text_enc,
+                           has_personal_data, pii_findings, $8, $9, 'ready'
+                    FROM chat_files WHERE id = $10 AND user_id = $3 AND conversation_id = $2
+                    """,
+                    file_id,
+                    conversation_id,
+                    user_id,
+                    name,
+                    mime,
+                    len(data),
+                    stored,
+                    datetime.now(UTC) + timedelta(hours=24),
+                    file_hash,
+                    cached["id"],
+                )
+                previous_chunks = await conn.fetch(
+                    "SELECT position, text_enc, embedding FROM chat_file_chunks "
+                    "WHERE chat_file_id = $1 AND conversation_id = $2",
+                    cached["id"],
+                    conversation_id,
+                )
+                for chunk in previous_chunks:
+                    await conn.execute(
+                        "INSERT INTO chat_file_chunks (id, chat_file_id, conversation_id, "
+                        "position, text_enc, embedding) VALUES ($1, $2, $3, $4, $5, $6::halfvec)",
+                        uuid7(),
+                        file_id,
+                        conversation_id,
+                        chunk["position"],
+                        chunk["text_enc"],
+                        str(chunk["embedding"]) if chunk["embedding"] is not None else None,
+                    )
+            findings = cached["pii_findings"]
+            counts = json.loads(findings) if isinstance(findings, str) else findings
+            return ChatFileInfo(file_id, name, mime, len(data), kind, "ready"), counts
+
         if kind == "image":
             text = await _on_disk(data, suffix, settings, read_text, mime, settings)
         else:
@@ -228,6 +298,39 @@ async def add_chat_file(
             if chunks
             else []
         )
+        file_id = uuid7()
+        async with conn.transaction():
+            await conn.execute(
+                """
+                INSERT INTO chat_files (id, conversation_id, user_id, name, mime_type, size_bytes,
+                                        file_path, extracted_text_enc, has_personal_data,
+                                        pii_findings, expires_at, hash, status)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, 'ready')
+                """,
+                file_id,
+                conversation_id,
+                user_id,
+                name,
+                mime,
+                len(data),
+                stored,
+                box.encrypt("messages", text.encode("utf-8")) if text else None,
+                bool(counts),
+                json.dumps(counts),
+                datetime.now(UTC) + timedelta(hours=24),
+                file_hash,
+            )
+            for chunk, vector in zip(chunks, vectors, strict=True):
+                await conn.execute(
+                    "INSERT INTO chat_file_chunks (id, chat_file_id, conversation_id, position, "
+                    "text_enc, embedding) VALUES ($1, $2, $3, $4, $5, $6::halfvec)",
+                    uuid7(),
+                    file_id,
+                    conversation_id,
+                    chunk.position,
+                    box.encrypt("messages", chunk.text.encode("utf-8")),
+                    _vector_text(vector),
+                )
     except ExtractionError:
         await asyncio.to_thread(store.delete, stored)
         raise FileNotReadable("This file couldn't be read. Is it damaged or empty?") from None
@@ -235,38 +338,7 @@ async def add_chat_file(
         await asyncio.to_thread(store.delete, stored)
         raise
 
-    file_id = uuid7()
-    async with conn.transaction():
-        await conn.execute(
-            """
-            INSERT INTO chat_files (id, conversation_id, user_id, name, mime_type, size_bytes,
-                                    file_path, extracted_text_enc, has_personal_data,
-                                    pii_findings)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
-            """,
-            file_id,
-            conversation_id,
-            user_id,
-            name,
-            mime,
-            len(data),
-            stored,
-            box.encrypt("messages", text.encode("utf-8")) if text else None,
-            bool(counts),
-            json.dumps(counts),
-        )
-        for chunk, vector in zip(chunks, vectors, strict=True):
-            await conn.execute(
-                "INSERT INTO chat_file_chunks (id, chat_file_id, conversation_id, position, "
-                "text_enc, embedding) VALUES ($1, $2, $3, $4, $5, $6::halfvec)",
-                uuid7(),
-                file_id,
-                conversation_id,
-                chunk.position,
-                box.encrypt("messages", chunk.text.encode("utf-8")),
-                _vector_text(vector),
-            )
-    return ChatFileInfo(file_id, name, mime, len(data), kind), counts
+    return ChatFileInfo(file_id, name, mime, len(data), kind, "ready"), counts
 
 
 async def load_attachments(
@@ -274,20 +346,26 @@ async def load_attachments(
     settings: Settings,
     box: Box,
     conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
     file_ids: list[uuid.UUID],
     *,
     strict: bool = True,
+    enforce_limit: bool = True,
 ) -> list[Attachment]:
     """The chat files `file_ids` of this conversation, images with their bytes. With
     `strict`, ChatFileNotFound if any is missing or belongs to another conversation."""
     if not file_ids:
         return []
-    if len(file_ids) > MAX_FILES_PER_MESSAGE:
+    if enforce_limit and len(file_ids) > MAX_FILES_PER_MESSAGE:
         raise UnsupportedFile(f"At most {MAX_FILES_PER_MESSAGE} files per message.")
     rows = await conn.fetch(
-        "SELECT id, name, mime_type, size_bytes, file_path, extracted_text_enc "
-        "FROM chat_files WHERE conversation_id = $1 AND id = ANY($2::uuid[])",
+        "SELECT f.id, f.name, f.mime_type, f.size_bytes, f.file_path, f.extracted_text_enc "
+        "FROM chat_files f JOIN conversations v ON v.id = f.conversation_id "
+        "WHERE f.conversation_id = $1 AND f.user_id = $2 AND v.user_id = $2 "
+        "AND f.id = ANY($3::uuid[]) AND (f.status IS NULL OR f.status = 'ready') "
+        "AND (f.expires_at IS NULL OR f.expires_at > now())",
         conversation_id,
+        user_id,
         list(dict.fromkeys(file_ids)),
     )
     if strict and len(rows) != len(set(file_ids)):
@@ -315,8 +393,42 @@ async def load_attachments(
     return attachments
 
 
+async def load_active_attachments(
+    conn: asyncpg.Connection,
+    settings: Settings,
+    box: Box,
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[Attachment]:
+    """Load every unexpired, ready chat file owned by the person in this conversation."""
+    rows = await conn.fetch(
+        """
+        SELECT f.id FROM chat_files f
+        JOIN conversations v ON v.id = f.conversation_id AND v.user_id = $2
+        WHERE f.conversation_id = $1 AND f.user_id = $2
+          AND (f.status IS NULL OR f.status = 'ready')
+          AND (f.expires_at IS NULL OR f.expires_at > now())
+        ORDER BY f.created_at, f.id
+        """,
+        conversation_id,
+        user_id,
+    )
+    return await load_attachments(
+        conn,
+        settings,
+        box,
+        conversation_id,
+        user_id,
+        [row["id"] for row in rows],
+        enforce_limit=False,
+    )
+
+
 async def check_attachable(
-    conn: asyncpg.Connection, conversation_id: uuid.UUID, file_ids: list[uuid.UUID]
+    conn: asyncpg.Connection,
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    file_ids: list[uuid.UUID],
 ) -> None:
     """ChatFileNotFound unless every file in `file_ids` belongs to this conversation
     (checked before an answer starts streaming, so the person gets a 404)."""
@@ -326,8 +438,13 @@ async def check_attachable(
     if not wanted:
         return
     found = await conn.fetchval(
-        "SELECT count(*) FROM chat_files WHERE conversation_id = $1 AND id = ANY($2::uuid[])",
+        "SELECT count(*) FROM chat_files f "
+        "JOIN conversations v ON v.id = f.conversation_id AND v.user_id = $2 "
+        "WHERE f.conversation_id = $1 AND f.user_id = $2 "
+        "AND f.id = ANY($3::uuid[]) AND (f.status IS NULL OR f.status = 'ready') "
+        "AND (f.expires_at IS NULL OR f.expires_at > now())",
         conversation_id,
+        user_id,
         list(wanted),
     )
     if found != len(wanted):
@@ -346,20 +463,30 @@ async def search_chat_files(
     conn: asyncpg.Connection,
     box: Box,
     conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
     query_vector: list[float],
     limit: int,
+    file_ids: list[uuid.UUID] | None = None,
 ) -> list[Hit]:
     """The chunks of this conversation's chat files closest to the question, as hits with
     an RRF score like a vector-only knowledge-base result."""
     rows = await conn.fetch(
         """
         SELECT c.id, c.chat_file_id, c.position, c.text_enc, f.name
-        FROM chat_file_chunks c JOIN chat_files f ON f.id = c.chat_file_id
-        WHERE c.conversation_id = $1 AND f.conversation_id = $1 AND c.embedding IS NOT NULL
-        ORDER BY c.embedding <=> $2::halfvec
-        LIMIT $3
+        FROM chat_file_chunks c
+        JOIN chat_files f ON f.id = c.chat_file_id AND f.conversation_id = c.conversation_id
+        JOIN conversations v ON v.id = c.conversation_id AND v.user_id = $2
+        WHERE c.conversation_id = $1 AND f.conversation_id = $1 AND f.user_id = $2
+          AND (f.status IS NULL OR f.status = 'ready')
+          AND (f.expires_at IS NULL OR f.expires_at > now())
+          AND ($3::uuid[] IS NULL OR f.id = ANY($3::uuid[]))
+          AND c.embedding IS NOT NULL
+        ORDER BY c.embedding <=> $4::halfvec
+        LIMIT $5
         """,
         conversation_id,
+        user_id,
+        file_ids,
         _vector_text(query_vector),
         limit,
     )
@@ -382,12 +509,55 @@ async def search_chat_files(
     ]
 
 
-async def stored_paths(conn: asyncpg.Connection, conversation_id: uuid.UUID) -> list[str]:
+async def stored_paths(
+    conn: asyncpg.Connection, conversation_id: uuid.UUID, user_id: uuid.UUID
+) -> list[str]:
     """Where a conversation's chat files are stored (to remove them with it)."""
     rows = await conn.fetch(
-        "SELECT file_path FROM chat_files WHERE conversation_id = $1", conversation_id
+        "SELECT f.file_path FROM chat_files f "
+        "JOIN conversations v ON v.id = f.conversation_id AND v.user_id = $2 "
+        "WHERE f.conversation_id = $1 AND f.user_id = $2",
+        conversation_id,
+        user_id,
     )
     return [row["file_path"] for row in rows]
+
+
+async def remove_chat_file(
+    conn: asyncpg.Connection,
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    file_id: uuid.UUID,
+) -> str:
+    """Delete an owned chat file, its chunks and message references; return its path."""
+    async with conn.transaction():
+        path = await conn.fetchval(
+            "DELETE FROM chat_files f USING conversations c "
+            "WHERE f.id = $1 AND f.conversation_id = $2 AND f.user_id = $3 "
+            "AND c.id = f.conversation_id AND c.user_id = $3 RETURNING f.file_path",
+            file_id,
+            conversation_id,
+            user_id,
+        )
+        if not isinstance(path, str):
+            raise ChatFileNotFound("File not found.")
+        await conn.execute(
+            """
+            UPDATE messages AS m
+            SET attachments = COALESCE((
+              SELECT jsonb_agg(a)
+              FROM jsonb_array_elements(m.attachments) AS a
+              WHERE a->>'file_id' <> $1::text
+            ), '[]'::jsonb)
+            FROM conversations AS c
+            WHERE m.conversation_id = c.id AND c.id = $2 AND c.user_id = $3
+              AND m.role = 'user'
+            """,
+            str(file_id),
+            conversation_id,
+            user_id,
+        )
+    return path
 
 
 def remove_stored(settings: Settings, paths: list[str]) -> None:
@@ -399,21 +569,39 @@ def remove_stored(settings: Settings, paths: list[str]) -> None:
 
 @job("clean_chat_files")
 async def clean_chat_files(payload: dict[str, Any], ctx: JobContext) -> None:
-    """Delete chat files `retention.chat_files_days` after their conversation's last
-    message (§11), daily."""
+    """Delete expired chat files and legacy files past conversation retention, daily."""
     days = ctx.settings.retention.chat_files_days
     async with ctx.db.acquire() as conn:
-        rows = await conn.fetch(
-            """
-            DELETE FROM chat_files f USING conversations c
-            WHERE c.id = f.conversation_id
-              AND c.last_message_at < now() - make_interval(days => $1)
-            RETURNING f.file_path
-            """,
-            days,
-        )
-    await asyncio.to_thread(remove_stored, ctx.settings, [row["file_path"] for row in rows])
-    log.info("chat_files_cleaned", deleted=len(rows), days=days)
+        async with conn.transaction():
+            rows = await conn.fetch(
+                """
+                SELECT f.id, f.conversation_id, f.file_path
+                FROM chat_files f JOIN conversations c ON c.id = f.conversation_id
+                WHERE (f.expires_at IS NOT NULL AND f.expires_at <= now())
+                   OR c.last_message_at < now() - make_interval(days => $1)
+                """,
+                days,
+            )
+            for row in rows:
+                await conn.execute(
+                    """
+                    UPDATE messages AS m
+                    SET attachments = COALESCE((
+                      SELECT jsonb_agg(a)
+                      FROM jsonb_array_elements(m.attachments) AS a
+                      WHERE a->>'file_id' <> $1::text
+                    ), '[]'::jsonb)
+                    WHERE m.conversation_id = $2 AND m.role = 'user'
+                    """,
+                    str(row["id"]),
+                    row["conversation_id"],
+                )
+            deleted = await conn.fetch(
+                "DELETE FROM chat_files WHERE id = ANY($1::uuid[]) RETURNING file_path",
+                [row["id"] for row in rows],
+            )
+    await asyncio.to_thread(remove_stored, ctx.settings, [row["file_path"] for row in deleted])
+    log.info("chat_files_cleaned", deleted=len(deleted), days=days)
 
 
 def _vector_text(vector: list[float]) -> str:

@@ -20,7 +20,7 @@ import json
 import uuid
 import zipfile
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -71,6 +71,7 @@ class Dataset:
     key_column: str | None
     fields: tuple[Field, ...]
     admin_roles: tuple[str, ...]
+    audience_columns: dict[str, list[str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,11 @@ def _email(value: Any) -> str:
 def dataset_from_row(row: asyncpg.Record) -> Dataset:
     """A `personal.datasets` row as a Dataset."""
     fields = json.loads(row["fields"]) if isinstance(row["fields"], str) else row["fields"]
+    audiences = (
+        json.loads(row["audience_columns"])
+        if isinstance(row["audience_columns"], str)
+        else row["audience_columns"]
+    )
     return Dataset(
         id=row["id"],
         name=row["name"],
@@ -104,6 +110,7 @@ def dataset_from_row(row: asyncpg.Record) -> Dataset:
         key_column=row["key_column"],
         fields=tuple(Field(**field) for field in fields),
         admin_roles=tuple(row["admin_roles"]),
+        audience_columns=audiences or {},
     )
 
 
@@ -149,6 +156,8 @@ def _read_csv(data: bytes) -> list[dict[str, Any]]:
     header = [name.strip() for name in reader.fieldnames or []]
     if not any(header):
         raise DatasetError("The file has no header row.")
+    if len(set(header)) != len(header):
+        raise DatasetError("The file has duplicate column names.")
     reader.fieldnames = header
     return [{key: _cell(value) for key, value in row.items() if key} for row in reader]
 
@@ -167,6 +176,8 @@ def _read_xlsx(data: bytes) -> list[dict[str, Any]]:
         header = [str(value).strip() if value is not None else "" for value in next(lines, ())]
         if not any(header):
             raise DatasetError("The first sheet has no header row.")
+        if len(set(header)) != len(header):
+            raise DatasetError("The first sheet has duplicate column names.")
         rows = []
         for line in lines:
             if all(value is None or str(value).strip() == "" for value in line):
