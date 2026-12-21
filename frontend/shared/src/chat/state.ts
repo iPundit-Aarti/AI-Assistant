@@ -7,6 +7,7 @@ import type { Schema } from "../api";
 import type { SseEvent } from "./sse";
 
 type HandoverInfo = Schema<"HandoverInfo">;
+export type SourceActionCard = Schema<"SourceActionCard">;
 
 /** A cited source, as the `citations` event and saved answers carry it. */
 export interface Citation {
@@ -24,6 +25,8 @@ export interface MessageFile {
   name: string;
   mime: string;
   size: number;
+  status?: "reading" | "ready" | "failed";
+  error?: string;
 }
 
 /** A tool waiting for the person's go-ahead (placeholder until task 8.1). */
@@ -51,6 +54,7 @@ export interface ChatMessage {
   confirmTool: ToolConfirmation | null;
   /** Why a person is offered (placeholder until task 10.2). */
   offerHuman: string | null;
+  sourceAction: SourceActionCard | null;
 }
 
 /** Who handles the conversation (task 10.3): the assistant (`bot`), nobody yet
@@ -84,6 +88,11 @@ export type ChatAction =
       question: { id: string; text: string; files: MessageFile[] };
       pendingId: string;
     }
+  | {
+      type: "attachment-failures";
+      question: { id: string; text: string; files: MessageFile[] };
+    }
+  | { type: "remove-file"; fileId: string }
   | { type: "regenerating"; pendingId: string }
   | { type: "editing"; text: string; pendingId: string }
   | { type: "event"; event: SseEvent }
@@ -97,7 +106,8 @@ export type ChatAction =
       nobody?: string | null;
       sentTo?: string | null;
     }
-  | { type: "incoming"; message: ChatMessage };
+  | { type: "incoming"; message: ChatMessage }
+  | { type: "source-action"; card: SourceActionCard };
 
 export const BOT: Handover = { state: "bot", agentName: null };
 export const NO_DESK: Desk = { info: null, nobody: null, sentTo: null };
@@ -123,6 +133,7 @@ function message(
     error: null,
     confirmTool: null,
     offerHuman: null,
+    sourceAction: null,
     ...fields,
   };
 }
@@ -144,9 +155,11 @@ export function fromSaved(saved: Schema<"MessageOut">): ChatMessage {
       name: String(file.name ?? "file"),
       mime: String(file.mime ?? ""),
       size: Number(file.size ?? 0),
+      status: "ready",
     })),
     feedback: saved.feedback ?? null,
     lowConfidence: saved.low_confidence ?? false,
+    sourceAction: saved.source_action ?? null,
   });
 }
 
@@ -304,6 +317,27 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           }),
         ],
       };
+    case "attachment-failures":
+      return {
+        ...state,
+        messages: [
+          ...state.messages,
+          message({
+            id: action.question.id,
+            role: "user",
+            text: action.question.text,
+            files: action.question.files,
+          }),
+        ],
+      };
+    case "remove-file":
+      return {
+        ...state,
+        messages: state.messages.map((item) => ({
+          ...item,
+          files: item.files.filter((file) => file.id !== action.fileId),
+        })),
+      };
     case "regenerating": {
       const last = state.messages.at(-1);
       const kept =
@@ -413,6 +447,23 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           agentName: action.message.authorName ?? state.handover.agentName,
         },
       };
+    }
+    case "source-action": {
+      const id = action.card.action_id;
+      const exists = state.messages.some((m) => m.id === id);
+      const messages = exists
+        ? state.messages.map((m) =>
+            m.id === id ? { ...m, sourceAction: action.card } : m,
+          )
+        : [
+            ...state.messages,
+            message({
+              id,
+              role: "assistant",
+              sourceAction: action.card,
+            }),
+          ];
+      return { ...state, messages };
     }
   }
 }

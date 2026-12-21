@@ -20,6 +20,7 @@ import {
   ThumbsUp,
   UserRound,
   Wrench,
+  X,
 } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -50,7 +51,14 @@ import {
 } from "../ui";
 import { citationNumber, markCitations } from "./cite";
 import { CitationChip } from "./sources";
-import type { ChatMessage, Citation, MessageFile } from "./state";
+import { SourceActionView } from "./source-action";
+import type {
+  ChatMessage,
+  Citation,
+  MessageFile,
+  SourceActionCard,
+} from "./state";
+import type { AttachmentChoiceResponse } from "./client";
 
 /** Size in plain words ("2.4 MB"). */
 export function fileSize(bytes: number): string {
@@ -170,29 +178,63 @@ function IconAction({
   );
 }
 
-function FileChips({ files }: { files: MessageFile[] }) {
+function FileChips({
+  files,
+  onRemove,
+}: {
+  files: MessageFile[];
+  onRemove?: (fileId: string) => Promise<void>;
+}) {
   if (files.length === 0) return null;
   return (
-    <ul
-      className="flex flex-wrap justify-end gap-2"
-      aria-label="Attached files"
-    >
-      {files.map((file) => {
-        const Icon = file.mime.startsWith("image/") ? ImageIcon : FileText;
-        return (
-          <li
-            key={file.id || file.name}
-            className="flex items-center gap-2 rounded-control border border-border bg-surface-raised px-2 py-1 text-small"
-          >
-            <Icon className="size-4 text-muted" aria-hidden="true" />
-            <span className="max-w-48 truncate">{file.name}</span>
-            {file.size > 0 && (
-              <span className="text-muted">{fileSize(file.size)}</span>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <ul
+        className="flex flex-wrap justify-end gap-2"
+        aria-label="Attached files"
+      >
+        {files.map((file) => {
+          const Icon = file.mime.startsWith("image/") ? ImageIcon : FileText;
+          const status = file.status ?? "ready";
+          return (
+            <li
+              key={file.id || file.name}
+              className="flex items-center gap-2 rounded-control border border-border bg-surface-raised px-2 py-1 text-small"
+            >
+              <Icon className="size-4 text-muted" aria-hidden="true" />
+              <span className="max-w-48 truncate">{file.name}</span>
+              {file.size > 0 && (
+                <span className="text-muted">{fileSize(file.size)}</span>
+              )}
+              <span className="text-muted">
+                {status === "failed"
+                  ? `Failed${file.error ? `: ${file.error}` : ""}`
+                  : status === "reading"
+                    ? "Reading"
+                    : "Ready"}
+              </span>
+              {status === "ready" && file.id && onRemove && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  aria-label={`Remove ${file.name}`}
+                  onClick={() =>
+                    void onRemove(file.id).catch(() =>
+                      toast.error("Couldn't remove this file. Please try again."),
+                    )
+                  }
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-right text-small text-muted">
+        Only you can see this file.
+      </p>
+    </>
   );
 }
 
@@ -369,11 +411,31 @@ export interface MessageViewProps {
     note?: string,
   ) => Promise<void>;
   onRequestHuman?: () => void;
+  isAdmin?: boolean;
+  conversationId?: string | null;
+  onSourceActionUpdate?: (card: SourceActionCard) => void;
+  onAskAboutAttachments?: (
+    response: AttachmentChoiceResponse,
+  ) => Promise<void>;
+  onRemoveFile?: (fileId: string) => Promise<void>;
+  onRetrySourceUpload?: (actionId: string) => void;
+  sourceUploadProgress?: Record<string, number>;
   container?: HTMLElement | null;
 }
 
 export function MessageView(props: MessageViewProps) {
   const { message } = props;
+  if (message.sourceAction && props.isAdmin && props.onSourceActionUpdate)
+    return (
+      <SourceActionView
+        card={message.sourceAction}
+        conversationId={props.conversationId ?? null}
+        onUpdate={props.onSourceActionUpdate}
+        onRetryUpload={props.onRetrySourceUpload}
+        uploadProgress={props.sourceUploadProgress}
+        onAskAboutAttachments={props.onAskAboutAttachments}
+      />
+    );
   if (message.role === "agent") return <AgentMessage message={message} />;
   if (message.role === "user") return <QuestionView {...props} />;
   return <AnswerView {...props} />;
@@ -384,6 +446,7 @@ function QuestionView({
   message,
   canEdit,
   onEdit,
+  onRemoveFile,
   container,
 }: MessageViewProps) {
   const [editing, setEditing] = useState(false);
@@ -427,7 +490,7 @@ function QuestionView({
 
   return (
     <div className="flex flex-col items-end gap-2">
-      <FileChips files={message.files} />
+      <FileChips files={message.files} onRemove={onRemoveFile} />
       {open ? (
         <form
           className="flex w-full max-w-[85%] flex-col gap-2"

@@ -22,6 +22,7 @@ import {
   askForPerson,
   cancelPerson,
   createConversation,
+  deleteChatFile,
   getConversation,
   leaveMessage as sendLeftMessage,
   sendFeedback,
@@ -35,6 +36,7 @@ import {
   type ChatState,
   type Handover,
   type MessageFile,
+  type SourceActionCard,
   NO_DESK,
   chatReducer,
   fromLive,
@@ -77,12 +79,14 @@ export interface ChatController {
   edit: (text: string) => Promise<void>;
   stop: () => Promise<void>;
   feedback: (messageId: string, value: 1 | -1, note?: string) => Promise<void>;
+  removeFile: (fileId: string) => Promise<void>;
   /** Ask for a person (task 10.3). */
   requestHuman: () => Promise<void>;
   /** Stop waiting for a person (task 10.4). */
   cancelHuman: () => Promise<void>;
   /** Send the "leave a message" form to support (task 10.4); throws if it wasn't sent. */
   leaveMessage: (email: string, message: string) => Promise<void>;
+  updateSourceAction: (card: SourceActionCard) => void;
 }
 
 function errorText(error: unknown): string {
@@ -156,6 +160,10 @@ export function useChat(options: ChatOptions): ChatController {
   const send = useCallback(
     async (text: string, files: MessageFile[] = []) => {
       const question = { id: localId(), text, files };
+      if (files.length > 0 && files.every((file) => file.status === "failed")) {
+        dispatch({ type: "attachment-failures", question });
+        return;
+      }
       let id: string;
       try {
         id = await ensureConversation();
@@ -167,7 +175,9 @@ export function useChat(options: ChatOptions): ChatController {
       dispatch({ type: "asked", question, pendingId: localId() });
       await run(id, {
         text,
-        fileIds: files.map((file) => file.id),
+        fileIds: files
+          .filter((file) => file.status !== "failed" && file.id)
+          .map((file) => file.id),
         context: getContext?.() ?? null,
       });
     },
@@ -220,6 +230,13 @@ export function useChat(options: ChatOptions): ChatController {
     [],
   );
 
+  const removeFile = useCallback(async (fileId: string) => {
+    const id = idRef.current;
+    if (!id) return;
+    await deleteChatFile(id, fileId);
+    dispatch({ type: "remove-file", fileId });
+  }, []);
+
   const requestHuman = useCallback(async () => {
     let id: string;
     try {
@@ -246,6 +263,10 @@ export function useChat(options: ChatOptions): ChatController {
     },
     [ensureConversation],
   );
+
+  const updateSourceAction = useCallback((card: SourceActionCard) => {
+    dispatch({ type: "source-action", card });
+  }, []);
 
   // Follow live updates while a person is asked for or answering.
   const following =
@@ -294,11 +315,13 @@ export function useChat(options: ChatOptions): ChatController {
     requestHuman,
     cancelHuman,
     leaveMessage,
+    updateSourceAction,
     ensureConversation,
     send,
     regenerate,
     edit,
     stop,
     feedback,
+    removeFile,
   };
 }

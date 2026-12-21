@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   type ChatState,
+  type SourceActionCard,
   chatReducer,
   emptyChat,
   fromLive,
@@ -26,6 +27,41 @@ function streamed(...events: [string, unknown][]): ChatState {
 }
 
 describe("chatReducer", () => {
+  it("adds and updates structured source-action cards by action ID", () => {
+    const card: SourceActionCard = {
+      action_id: "action-1",
+      status: "file_required",
+      file_count: 0,
+      audience_change_warning: false,
+      broadened_sources_count: 0,
+      expires_at: "2026-12-17T00:00:00Z",
+      filename: null,
+      file_kind: null,
+      columns: [],
+      sections: [],
+      column_risks: {},
+      import_type: null,
+      dataset: null,
+      files: [],
+      audience_columns: {},
+      exclusions: { columns: [], row_conditions: [], sections: [] },
+      result: null,
+      attachment_choice: false,
+    };
+    const started = chatReducer(emptyChat, {
+      type: "source-action",
+      card,
+    });
+    const completed = chatReducer(started, {
+      type: "source-action",
+      card: { ...card, status: "complete" },
+    });
+
+    expect(completed.messages).toHaveLength(1);
+    expect(completed.messages[0]?.id).toBe("action-1");
+    expect(completed.messages[0]?.sourceAction?.status).toBe("complete");
+  });
+
   it("adds the question and an answer that is being written", () => {
     const state = asking();
     expect(state.running).toBe(true);
@@ -212,7 +248,13 @@ describe("chatReducer", () => {
       ],
     });
     expect(state.messages[0]?.files).toEqual([
-      { id: "f1", name: "door.png", mime: "image/png", size: 10 },
+      {
+        id: "f1",
+        name: "door.png",
+        mime: "image/png",
+        size: 10,
+        status: "ready",
+      },
     ]);
     expect(state.running).toBe(false);
   });

@@ -118,12 +118,21 @@ export function ChatLayout() {
 
 /** `/chat`: a new conversation, created with the first message or file. */
 export function NewChatPage() {
-  return <ChatScreen key="new" conversationId={null} initial={[]} />;
+  const { me } = useRouteContext({ from: "/chat" });
+  return (
+    <ChatScreen
+      key="new"
+      conversationId={null}
+      initial={[]}
+      isAdmin={me.user.is_admin}
+    />
+  );
 }
 
 /** `/chat/$conversationId`: one of the person's conversations. */
 export function ConversationPage() {
   const { conversationId } = useParams({ from: "/chat/$conversationId" });
+  const { me } = useRouteContext({ from: "/chat" });
   const conversation = useQuery(conversationQuery(conversationId));
   if (conversation.isPending) {
     return (
@@ -162,6 +171,7 @@ export function ConversationPage() {
         agentName: conversation.data.agent_name ?? null,
       }}
       handoverInfo={conversation.data.handover ?? null}
+      isAdmin={me.user.is_admin}
     />
   );
 }
@@ -171,11 +181,13 @@ function ChatScreen({
   initial,
   handover,
   handoverInfo,
+  isAdmin,
 }: {
   conversationId: string | null;
   initial: ChatMessage[];
   handover?: Handover;
   handoverInfo?: HandoverInfo | null;
+  isAdmin: boolean;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -213,6 +225,21 @@ function ChatScreen({
     [conversationId, navigate, queryClient],
   );
 
+  const onSourceImportComplete = useCallback(
+    async (id: string) => {
+      await queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      if (conversationId === null) {
+        await queryClient.prefetchQuery(conversationQuery(id));
+        await navigate({
+          to: "/chat/$conversationId",
+          params: { conversationId: id },
+          replace: true,
+        });
+      }
+    },
+    [conversationId, navigate, queryClient],
+  );
+
   const chat = useChat({
     conversationId,
     messages: initial,
@@ -235,6 +262,8 @@ function ChatScreen({
             ? undefined
             : onRequestHuman
         }
+        isAdmin={isAdmin}
+        onSourceImportComplete={onSourceImportComplete}
         className="min-w-0 flex-1"
       />
       {source && (
