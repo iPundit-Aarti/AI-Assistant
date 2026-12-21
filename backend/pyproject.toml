@@ -58,6 +58,7 @@ dev = [
     "pytest-asyncio>=0.24",
     "pytest-github-actions-annotate-failures>=0.4.2",
     "pyyaml>=6.0.4",
+    "ragas>=0.3",
     "reportlab>=4.0",
     "respx>=0.23.1",
     "ruff>=0.8",
@@ -88,6 +89,7 @@ module-root = ""
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # `eval/` (quality tests, task 5.7) sits next to `lumen/`
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [

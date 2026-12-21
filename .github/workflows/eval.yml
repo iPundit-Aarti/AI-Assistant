@@ -1,0 +1,85 @@
+# Quality tests on the reference test set (task 5.7, DESIGN §20): nightly, and on pull
+# requests that change search or chat. Search scores only: CI has no chat model, so
+# faithfulness and citation accuracy run where a model profile is set up (`eval/run.py`).
+name: Quality tests
+
+on:
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - backend/lumen/search/**
+      - backend/lumen/chat/**
+      - backend/eval/**
+      - eval/datasets/reference/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    name: reference test set
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: lumen
+          POSTGRES_PASSWORD: lumen
+          POSTGRES_DB: lumen_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lumen -d lumen_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      HF_HOME: ${{ github.workspace }}/.models-cache
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Cache model files
+        uses: actions/cache@v6
+        with:
+          path: .models-cache
+          key: models-${{ runner.os }}-${{ hashFiles('scripts/model_licenses.yaml') }}
+
+      # Document vectors; a changed chunk is embedded again, unchanged ones are reused.
+      - name: Cache document vectors
+        uses: actions/cache@v6
+        with:
+          path: eval/.cache
+          key: eval-vectors-${{ hashFiles('eval/datasets/reference/documents/**', 'backend/lumen/plugins/**') }}
+          restore-keys: eval-vectors-
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Score the reference test set
+        env:
+          LUMEN_EVAL_ADMIN_URL: postgresql://lumen:lumen@localhost:5432/lumen_test
+        run: uv run python -m eval.run --dataset reference --no-answers
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eval-report
+          path: eval/reports/
+          if-no-files-found: ignore
