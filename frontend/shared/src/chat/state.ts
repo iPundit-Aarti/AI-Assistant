@@ -29,7 +29,7 @@ export interface MessageFile {
   error?: string;
 }
 
-/** A tool waiting for the person's go-ahead (placeholder until task 8.1). */
+/** A tool waiting for the person's Allow or Cancel (task 8.1, `confirm_tool`). */
 export interface ToolConfirmation {
   call_id: string;
   name: string;
@@ -98,6 +98,8 @@ export type ChatAction =
   | { type: "event"; event: SseEvent }
   | { type: "failed"; error: string }
   | { type: "feedback"; messageId: string; value: number }
+  /** The person allowed or cancelled a tool call, or it no longer waits. */
+  | { type: "toolAnswered"; callId: string }
   | { type: "handover"; state: string; agentName?: string | null }
   | {
       type: "desk";
@@ -222,14 +224,21 @@ function applyEvent(state: ChatState, { event, data }: SseEvent): ChatState {
         text: a.text + String(fields.text ?? ""),
         statusText: null,
       }));
-    case "tool":
+    case "tool": {
+      // Running or cancelled: the call no longer waits for the person (task 8.1).
+      const name = String(fields.name);
+      const statusText =
+        fields.state === "running"
+          ? `Looking things up (${name})`
+          : fields.state === "cancelled"
+            ? `Cancelled: ${name} didn't run`
+            : null;
       return updateAnswer(state, (a) => ({
         ...a,
-        statusText:
-          fields.state === "running"
-            ? `Looking things up (${String(fields.name)})`
-            : null,
+        statusText,
+        confirmTool: fields.state === "done" ? a.confirmTool : null,
       }));
+    }
     case "citations":
       return updateAnswer(state, (a) => ({
         ...a,
@@ -266,6 +275,7 @@ function applyEvent(state: ChatState, { event, data }: SseEvent): ChatState {
           lowConfidence: fields.low_confidence === true,
           status: fields.stopped === true ? "stopped" : "done",
           statusText: null,
+          confirmTool: null,
         }),
         false,
       );
@@ -276,6 +286,7 @@ function applyEvent(state: ChatState, { event, data }: SseEvent): ChatState {
           ...a,
           status: "error",
           statusText: null,
+          confirmTool: null,
           error: String(
             fields.text ?? "Something went wrong. Please try again.",
           ),
@@ -385,6 +396,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           ...a,
           status: "error",
           statusText: null,
+          confirmTool: null,
           error: action.error,
         }),
         false,
@@ -396,6 +408,12 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           m.id === action.messageId ? { ...m, feedback: action.value } : m,
         ),
       };
+    case "toolAnswered":
+      return updateAnswer(state, (a) =>
+        a.confirmTool?.call_id === action.callId
+          ? { ...a, confirmTool: null }
+          : a,
+      );
     case "handover":
       return {
         ...state,

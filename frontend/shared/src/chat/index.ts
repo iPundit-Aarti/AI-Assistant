@@ -3,6 +3,8 @@
 export {
   type Assistant,
   type CitationPreview,
+  type Consent,
+  type ConsentChoice,
   type Conversation,
   type ConversationDetail,
   type HandoverAnswer,
@@ -15,10 +17,18 @@ export {
   deleteConversation,
   getAssistant,
   getCitation,
+  getConsent,
   getConversation,
   listConversations,
   renameConversation,
+  saveConsent,
 } from "./client";
+export {
+  CONSENT_CATEGORIES,
+  ConsentCard,
+  ConsentPrompt,
+  ConsentSwitches,
+} from "./consent";
 export { citationNumber, markCitations } from "./cite";
 export {
   HandoverBar,

@@ -19,6 +19,7 @@ import {
   type HandoverAnswer,
   type HandoverInfo,
   type PageContext,
+  answerToolCall,
   askForPerson,
   cancelPerson,
   createConversation,
@@ -80,6 +81,8 @@ export interface ChatController {
   stop: () => Promise<void>;
   feedback: (messageId: string, value: 1 | -1, note?: string) => Promise<void>;
   removeFile: (fileId: string) => Promise<void>;
+  /** Allow (`true`) or cancel (`false`) a tool call waiting for the person. */
+  answerTool: (callId: string, allow: boolean) => Promise<void>;
   /** Ask for a person (task 10.3). */
   requestHuman: () => Promise<void>;
   /** Stop waiting for a person (task 10.4). */
@@ -237,6 +240,19 @@ export function useChat(options: ChatOptions): ChatController {
     dispatch({ type: "remove-file", fileId });
   }, []);
 
+  const answerTool = useCallback(async (callId: string, allow: boolean) => {
+    try {
+      await answerToolCall(callId, allow);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) {
+        toast.error(errorText(error));
+        return;
+      }
+      toast.error("This step isn't waiting any more.");
+    }
+    dispatch({ type: "toolAnswered", callId });
+  }, []);
+
   const requestHuman = useCallback(async () => {
     let id: string;
     try {
@@ -323,5 +339,6 @@ export function useChat(options: ChatOptions): ChatController {
     stop,
     feedback,
     removeFile,
+    answerTool,
   };
 }

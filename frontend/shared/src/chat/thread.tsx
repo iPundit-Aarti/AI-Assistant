@@ -47,6 +47,7 @@ import {
   uploadSourceImportBatchFile,
   uploadSourceUpdate,
 } from "./client";
+import { ConsentPrompt } from "./consent";
 import { GrowingTextarea } from "./grow";
 import { selectSourceFiles } from "./source-files";
 import { HandoverBar } from "./handover";
@@ -369,6 +370,7 @@ export interface ChatThreadProps {
   assistant?: Assistant | null;
   onOpenCitation: (citation: Citation) => void;
   onRequestHuman?: () => void;
+  settingsHref?: string;
   isAdmin?: boolean;
   onSourceImportComplete?: (conversationId: string) => void;
   /** Where floating parts render (the widget's shadow root). */
@@ -381,6 +383,7 @@ export function ChatThread({
   assistant,
   onOpenCitation,
   onRequestHuman,
+  settingsHref,
   isAdmin = false,
   onSourceImportComplete,
   container,
@@ -607,6 +610,9 @@ export function ChatThread({
                         );
                       }}
                       onRemoveFile={chat.removeFile}
+                      onAnswerTool={(callId, allow) =>
+                        chat.answerTool(callId, allow)
+                      }
                       onRetrySourceUpload={(actionId) =>
                         chooseSourceFile(actionId)
                       }
@@ -643,6 +649,7 @@ export function ChatThread({
               onChange={(event) => void uploadSourceFile(event)}
             />
           )}
+          <ConsentPrompt settingsHref={settingsHref} />
           <Composer
             onStop={() => void stop()}
             onAddSource={isAdmin ? () => chooseSourceFile() : undefined}

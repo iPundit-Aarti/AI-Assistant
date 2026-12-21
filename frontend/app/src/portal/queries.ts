@@ -389,6 +389,14 @@ export const retentionSettingsQuery = queryOptions({
   queryFn: () => call(api.GET("/api/admin/settings/retention")),
 });
 
+// The memory policy text on the consent card (task 9.1).
+export type MemoryPolicy = Schema<"MemoryPolicyOut">;
+
+export const memoryPolicyQuery = queryOptions({
+  queryKey: ["settings", "memory-policy"],
+  queryFn: () => call(api.GET("/api/admin/settings/memory-policy")),
+});
+
 // --- Audit (task 6.2) -------------------------------------------------------------------
 
 export type AuditEntry = Schema<"AuditEntry">;
@@ -449,4 +457,14 @@ export const handoverQuery = queryOptions({
 export const agentsQuery = queryOptions({
   queryKey: ["handover", "agents"],
   queryFn: () => call(api.GET("/api/admin/handover/agents")),
+});
+
+// --- Tools (task 8.3) --------------------------------------------------------------------
+
+export type Tool = Schema<"ToolOut">;
+export type RemoteTool = Schema<"McpToolOut">;
+
+export const toolsQuery = queryOptions({
+  queryKey: ["tools"],
+  queryFn: () => call(api.GET("/api/admin/tools")),
 });

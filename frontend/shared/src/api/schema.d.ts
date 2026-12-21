@@ -1203,6 +1203,116 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tools/confirm/{call_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm
+         * @description Allow or cancel a tool call waiting for this person's decision.
+         */
+        post: operations["confirm_api_tools_confirm__call_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Consent
+         * @description The policy text and the person's choices for its current version.
+         */
+        get: operations["get_consent_api_me_consent_get"];
+        /**
+         * Put Consent
+         * @description Save the person's choices (both off is an answer too). 409 if the policy text
+         *     changed since it was shown.
+         */
+        put: operations["put_consent_api_me_consent_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/memories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Memories
+         * @description The person's memories, newest first.
+         */
+        get: operations["get_memories_api_me_memories_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete All
+         * @description Delete all the person's memories.
+         */
+        delete: operations["delete_all_api_me_memories_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/memories/{memory_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete One
+         * @description Delete one memory (404 if the person has none with this id).
+         */
+        delete: operations["delete_one_api_me_memories__memory_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export
+         * @description Everything Lumen keeps about the person (profile, memory choices, memories,
+         *     conversations with their messages) as a JSON file to download.
+         */
+        get: operations["export_api_me_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/sources": {
         parameters: {
             query?: never;
@@ -2389,6 +2499,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/settings/memory-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Memory Policy
+         * @description The text the consent card shows, and its version.
+         */
+        get: operations["get_memory_policy_api_admin_settings_memory_policy_get"];
+        /**
+         * Update Memory Policy
+         * @description Save the text. A changed text gets the next version: everyone sees the consent
+         *     card again, and earlier answers no longer count.
+         */
+        put: operations["update_memory_policy_api_admin_settings_memory_policy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/audit": {
         parameters: {
             query?: never;
@@ -2587,6 +2722,120 @@ export interface paths {
          *     until they return or close them.
          */
         delete: operations["remove_agent_api_admin_handover_agents__user_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tools
+         * @description All tools, by name (secrets never included).
+         */
+        get: operations["list_tools_api_admin_tools_get"];
+        put?: never;
+        /**
+         * Create Tool
+         * @description Register a tool. 409 if the name is taken.
+         */
+        post: operations["create_tool_api_admin_tools_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tools/{tool_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Tool
+         * @description One tool (without its secrets).
+         */
+        get: operations["get_tool_api_admin_tools__tool_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Tool
+         * @description Delete a tool; it is no longer offered from the next question on.
+         */
+        delete: operations["delete_tool_api_admin_tools__tool_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Tool
+         * @description Change a tool. 409 if the new name is taken.
+         */
+        patch: operations["update_tool_api_admin_tools__tool_id__patch"];
+        trace?: never;
+    };
+    "/api/admin/tools/mcp/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List Mcp Tools
+         * @description Connect to an MCP server and list its tools (changes nothing). 502 if it can't be
+         *     reached or doesn't answer in time.
+         */
+        post: operations["list_mcp_tools_api_admin_tools_mcp_tools_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tools/{tool_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Tool
+         * @description The health check: the tool's server answers and still has the tool.
+         */
+        post: operations["check_tool_api_admin_tools__tool_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tools/{tool_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Tool
+         * @description The test panel: run the tool once with these arguments (also when it is switched
+         *     off). The result is cut and screened as in a chat; audited as `tool.test`.
+         */
+        post: operations["test_tool_api_admin_tools__tool_id__test_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3221,6 +3470,30 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** ConsentIn */
+        ConsentIn: {
+            /** Preferences */
+            preferences: boolean;
+            /** Work Context */
+            work_context: boolean;
+            /** Policy Version */
+            policy_version: string;
+        };
+        /** ConsentOut */
+        ConsentOut: {
+            /** Available */
+            available: boolean;
+            /** Policy Text */
+            policy_text: string;
+            /** Policy Version */
+            policy_version: string;
+            /** Preferences */
+            preferences: boolean;
+            /** Work Context */
+            work_context: boolean;
+            /** Needs Answer */
+            needs_answer: boolean;
+        };
         /** ConversationChange */
         ConversationChange: {
             /** Title */
@@ -3265,6 +3538,7 @@ export interface components {
             answering: boolean;
             /** Answer Error */
             answer_error?: string | null;
+            confirm_tool?: components["schemas"]["ToolConfirmOut"] | null;
         };
         /** ConversationOut */
         ConversationOut: {
@@ -3422,6 +3696,16 @@ export interface components {
             /** Access */
             access?: string[] | null;
         };
+        /** DecisionOut */
+        DecisionOut: {
+            /**
+             * Call Id
+             * Format: uuid
+             */
+            call_id: string;
+            /** Allowed */
+            allowed: boolean;
+        };
         /** DeletePreview */
         DeletePreview: {
             /** Documents */
@@ -3448,6 +3732,11 @@ export interface components {
             folder_delete_modes?: {
                 [key: string]: "folder_only" | "with_sources";
             };
+        };
+        /** DeletedOut */
+        DeletedOut: {
+            /** Deleted */
+            deleted: number;
         };
         /** DocumentDetail */
         DocumentDetail: {
@@ -4103,6 +4392,34 @@ export interface components {
             /** Password */
             password: string;
         };
+        /**
+         * McpServerIn
+         * @description An MCP server to list: `url` (streamable HTTP) or `command` and `args` (stdio).
+         *     `secrets` (headers or environment) are used for this call only, never stored.
+         */
+        McpServerIn: {
+            /** Url */
+            url?: string | null;
+            /** Command */
+            command?: string | null;
+            /** Args */
+            args?: string[] | null;
+            /** Secrets */
+            secrets?: {
+                [key: string]: string;
+            } | null;
+        };
+        /** McpToolOut */
+        McpToolOut: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Parameters */
+            parameters: {
+                [key: string]: unknown;
+            };
+        };
         /** MembershipOut */
         MembershipOut: {
             /**
@@ -4121,6 +4438,42 @@ export interface components {
             display_name: string;
             /** Managed By */
             managed_by: string;
+        };
+        /** MemoryOut */
+        MemoryOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Category */
+            category: string;
+            /** Text */
+            text: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Last Used At */
+            last_used_at: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** MemoryPolicyIn */
+        MemoryPolicyIn: {
+            /** Text */
+            text: string;
+        };
+        /** MemoryPolicyOut */
+        MemoryPolicyOut: {
+            /** Text */
+            text: string;
+            /** Version */
+            version: string;
         };
         /** MessageOut */
         MessageOut: {
@@ -5119,6 +5472,140 @@ export interface components {
             ok: boolean;
             /** Message */
             message: string;
+        };
+        /**
+         * ToolChange
+         * @description What to change; a field left out (or null) stays as it is. `secrets` replaces all
+         *     secrets; `{}` removes them.
+         */
+        ToolChange: {
+            /** Name */
+            name?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Config */
+            config?: {
+                [key: string]: unknown;
+            } | null;
+            /** Secrets */
+            secrets?: {
+                [key: string]: string;
+            } | null;
+            /** Allowed */
+            allowed?: string[] | null;
+            /** Needs Confirmation */
+            needs_confirmation?: boolean | null;
+            /** Enabled */
+            enabled?: boolean | null;
+        };
+        /** ToolCheckOut */
+        ToolCheckOut: {
+            /** Ok */
+            ok: boolean;
+            /** Message */
+            message: string;
+        };
+        /**
+         * ToolConfirmOut
+         * @description A tool call waiting for the person's decision: `POST /api/tools/confirm/{call_id}`.
+         */
+        ToolConfirmOut: {
+            /**
+             * Call Id
+             * Format: uuid
+             */
+            call_id: string;
+            /** Name */
+            name: string;
+            /** Args */
+            args: {
+                [key: string]: unknown;
+            };
+        };
+        /** ToolDecision */
+        ToolDecision: {
+            /** Allow */
+            allow: boolean;
+        };
+        /** ToolIn */
+        ToolIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "mcp" | "http";
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Config */
+            config?: {
+                [key: string]: unknown;
+            };
+            /** Secrets */
+            secrets?: {
+                [key: string]: string;
+            } | null;
+            /** Allowed */
+            allowed?: string[];
+            /**
+             * Needs Confirmation
+             * @default false
+             */
+            needs_confirmation: boolean;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+        };
+        /** ToolOut */
+        ToolOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Config */
+            config: {
+                [key: string]: unknown;
+            };
+            /** Has Secrets */
+            has_secrets: boolean;
+            /** Allowed */
+            allowed: string[];
+            /** Needs Confirmation */
+            needs_confirmation: boolean;
+            /** Enabled */
+            enabled: boolean;
+        };
+        /**
+         * ToolTestIn
+         * @description The arguments to run the tool with, as the model would send them.
+         */
+        ToolTestIn: {
+            /** Arguments */
+            arguments?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * ToolTestOut
+         * @description What the model would get: cut and screened for personal data.
+         */
+        ToolTestOut: {
+            /** Ok */
+            ok: boolean;
+            /** Result */
+            result: string;
+            /** Duration Ms */
+            duration_ms: number;
         };
         /** TrialIn */
         TrialIn: {
@@ -7554,6 +8041,183 @@ export interface operations {
             };
         };
     };
+    confirm_api_tools_confirm__call_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                call_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_consent_api_me_consent_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentOut"];
+                };
+            };
+        };
+    };
+    put_consent_api_me_consent_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_memories_api_me_memories_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryOut"][];
+                };
+            };
+        };
+    };
+    delete_all_api_me_memories_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedOut"];
+                };
+            };
+        };
+    };
+    delete_one_api_me_memories__memory_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_api_me_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     list_sources_api_admin_sources_get: {
         parameters: {
             query?: never;
@@ -9843,6 +10507,59 @@ export interface operations {
             };
         };
     };
+    get_memory_policy_api_admin_settings_memory_policy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryPolicyOut"];
+                };
+            };
+        };
+    };
+    update_memory_policy_api_admin_settings_memory_policy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryPolicyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryPolicyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     search_audit_api_admin_audit_get: {
         parameters: {
             query?: {
@@ -10237,6 +10954,253 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tools_api_admin_tools_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolOut"][];
+                };
+            };
+        };
+    };
+    create_tool_api_admin_tools_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tool_api_admin_tools__tool_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_tool_api_admin_tools__tool_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_tool_api_admin_tools__tool_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_mcp_tools_api_admin_tools_mcp_tools_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpServerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpToolOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_tool_api_admin_tools__tool_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolCheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_tool_api_admin_tools__tool_id__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolTestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolTestOut"];
+                };
             };
             /** @description Validation Error */
             422: {

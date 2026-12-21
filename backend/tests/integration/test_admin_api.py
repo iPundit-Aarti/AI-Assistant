@@ -123,6 +123,7 @@ def env(
                 "chat_per_hour": 0,
                 "live_sockets_per_person": 0,
                 "live_requests_per_minute": 0,
+                "widget_sign_ins_per_minute": 0,
             },
         }
     )

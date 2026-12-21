@@ -28,6 +28,7 @@ from lumen.api import (
     admin_roles,
     admin_settings,
     admin_sources,
+    admin_tools,
     admin_widgets,
     agent,
     assistant,
@@ -38,8 +39,11 @@ from lumen.api import (
     health,
     live,
     source_import,
+    me,
+    tools,
     widget,
 )
+from lumen.api.body_limit import BodySizeLimit
 from lumen.api.cors import WidgetCors
 from lumen.api.errors import add_error_handlers
 from lumen.api.headers import SecurityHeaders
@@ -49,6 +53,7 @@ from lumen.config import Settings, load_settings
 from lumen.db.health import database_status, dsn_for
 from lumen.handover.live import Hub
 from lumen.jobs.worker import run_worker
+from lumen.tools.confirm import Confirmations
 
 POOL_SIZE = 10  # connections for API requests (as lumen_app)
 ADMIN_POOL_SIZE = 4  # connections for admin requests (as lumen_admin)
@@ -100,6 +105,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     app.state.database_status = database_status
     app.state.login_limiter = LoginLimiter()
     app.state.running_answers = RunningAnswers()  # answers being written, for stop
+    app.state.tool_confirmations = Confirmations()  # tool calls waiting for Allow (8.1)
     app.state.search_models = {}  # embedder and reranker for chat, loaded on first use
     app.state.search_models_lock = asyncio.Lock()
     app.state.widget_origins = None  # widgets' allowed sites, for CORS (task 7.2)
@@ -111,6 +117,14 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     ]
     app.state.live_sockets_per_person = security.live_sockets_per_person
     app.state.live_requests_per_minute = security.live_requests_per_minute
+    app.state.widget_sign_in_limits = [RateLimit(security.widget_sign_ins_per_minute, 60)]
+    # Innermost of the three: a widget site's preflight is answered by WidgetCors first,
+    # and a 413 still gets the security headers.
+    app.add_middleware(
+        BodySizeLimit,
+        max_request_mb=security.max_request_mb,
+        max_upload_mb=security.max_upload_mb,
+    )
     app.add_middleware(WidgetCors)
     # Added last, so it runs first: preflight answers from WidgetCors get the headers too.
     app.add_middleware(SecurityHeaders, https=settings.server.public_url.startswith("https://"))
@@ -125,6 +139,8 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
     app.include_router(live.router)
     app.include_router(widget.router)
     app.include_router(agent.router)
+    app.include_router(tools.router)
+    app.include_router(me.router)
     for router in (
         admin_sources,
         admin_connectors,
@@ -141,6 +157,7 @@ def create_app(settings: Settings, *, start_worker: bool = True) -> FastAPI:
         admin_audit,
         admin_widgets,
         admin_handover,
+        admin_tools,
     ):
         app.include_router(router.router)
 

@@ -82,6 +82,14 @@ class SecuritySettings(Section):
     chat_per_hour: int = Field(default=100, ge=0)
     live_sockets_per_person: int = Field(default=10, ge=0)  # open /api/live sockets
     live_requests_per_minute: int = Field(default=120, ge=0)  # per socket
+    # Widget sign-ins (task 11.2): per person for host tokens, per address for anonymous
+    # visitors. The portal's bridge signs in for every question and poll (about 15 a minute).
+    widget_sign_ins_per_minute: int = Field(default=60, ge=0)
+    # Request sizes (task 11.2, §19.1 "Harmful uploads"): bigger requests are refused with
+    # 413 before they are read. Admin uploads (files, folders, ZIPs, data sets) get
+    # `max_upload_mb`; chat attachments their own limit (§11); everything else this.
+    max_request_mb: int = Field(default=2, ge=1)
+    max_upload_mb: int = Field(default=1024, ge=1)
 
 
 class SearchSettings(Section):
@@ -206,6 +214,12 @@ class MemorySettings(Section):
     expire_months: int = 12
 
 
+class ToolsSettings(Section):
+    # Task 8.2 (DESIGN §13): MCP servers started as a local command (stdio) run a program
+    # on the Lumen machine, so they are for local runs only; servers with a URL always work.
+    allow_stdio: bool = False
+
+
 class RetentionSettings(Section):
     conversations_days: int = 365
     chat_files_days: int = 30
@@ -229,6 +243,7 @@ class Settings(BaseSettings):
     jobs: JobsSettings = Field(default_factory=JobsSettings)
     handover: HandoverSettings = Field(default_factory=HandoverSettings)
     memory: MemorySettings = Field(default_factory=MemorySettings)
+    tools: ToolsSettings = Field(default_factory=ToolsSettings)
     retention: RetentionSettings = Field(default_factory=RetentionSettings)
     _provider_api_key: str | None = PrivateAttr(default=None)
 

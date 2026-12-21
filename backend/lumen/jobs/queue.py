@@ -61,6 +61,26 @@ async def enqueue(
     return job_id
 
 
+async def enqueue_or_delay(
+    conn: asyncpg.Connection,
+    kind: str,
+    payload: dict[str, Any],
+    *,
+    unique_key: str,
+    run_after: datetime,
+) -> None:
+    """Add a job that runs at `run_after`; if one with `unique_key` is still waiting, move
+    it to `run_after` instead (a job that runs some time after the last event). A job
+    with the key that is already running is left alone."""
+    moved = await conn.fetchval(
+        "UPDATE jobs SET run_after = $2 WHERE unique_key = $1 AND status = 'queued' RETURNING id",
+        unique_key,
+        run_after,
+    )
+    if moved is None:
+        await enqueue(conn, kind, payload, unique_key=unique_key, run_after=run_after)
+
+
 async def take(conn: asyncpg.Connection, worker_id: str, kinds: list[str]) -> Job | None:
     """Take the next ready job of these kinds (highest priority, then oldest), or None."""
     row = await conn.fetchrow(

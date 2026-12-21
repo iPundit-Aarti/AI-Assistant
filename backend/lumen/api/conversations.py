@@ -77,6 +77,7 @@ from lumen.llm.types import Usage
 from lumen.plugins.registry import make_reranker, start_embedder
 from lumen.plugins.types import Embedder, Reranker
 from lumen.runtime_settings import load_runtime_settings
+from lumen.tools.confirm import Confirmations
 
 log = structlog.get_logger(__name__)
 router = APIRouter(prefix="/api", tags=["conversations"])
@@ -143,6 +144,14 @@ class HandoverInfo(BaseModel):
     contact_email: str | None  # prefilled in the form; None for a widget's visitor
 
 
+class ToolConfirmOut(BaseModel):
+    """A tool call waiting for the person's decision: `POST /api/tools/confirm/{call_id}`."""
+
+    call_id: uuid.UUID
+    name: str
+    args: dict[str, Any]
+
+
 class ConversationDetail(ConversationOut):
     messages: list[MessageOut]
     agent_name: str | None = None  # with a person: who it is (task 10.3)
@@ -151,6 +160,9 @@ class ConversationDetail(ConversationOut):
     answering: bool = False
     # The last answer failed: the plain message to show; None after a new question.
     answer_error: str | None = None
+    # A live tool call waiting for this person's Allow or Cancel (task 8.1), for callers
+    # that poll instead of reading the stream's `confirm_tool` event.
+    confirm_tool: ToolConfirmOut | None = None
 
 
 class NewConversation(BaseModel):
@@ -335,12 +347,19 @@ async def read(
     principals = await principals_for(conn, user.id)
     async with user_session(conn, sorted(principals), user.id):
         messages = await list_messages(conn, box, conversation_id)
+    confirmations: Confirmations = request.app.state.tool_confirmations
+    pending = confirmations.pending_for(conversation_id, user.id)
     return ConversationDetail(
         **_out(row).model_dump(),
         agent_name=await handling_agent_name(conn, conversation_id),
         handover=await handover_info(conn, settings, conversation_id, user.id),
         answering=answering,
         answer_error=None if answering else running.last_error(conversation_id),
+        confirm_tool=(
+            ToolConfirmOut(call_id=pending.call_id, name=pending.name, args=pending.arguments)
+            if pending is not None
+            else None
+        ),
         messages=[
             MessageOut(
                 id=m.id,
@@ -731,6 +750,7 @@ async def turn_context(
         reranker=reranker,
         persona=await load_persona(conn),
         admin_db=app.state.admin_db,  # only lookup_person_record uses it, after its checks
+        confirmations=app.state.tool_confirmations,  # tool calls waiting for Allow (8.1)
     )
 
 

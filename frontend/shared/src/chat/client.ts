@@ -101,6 +101,19 @@ export function stopAnswer(id: string): Promise<unknown> {
   );
 }
 
+/** Allow (`true`) or cancel (`false`) a tool call waiting for the person (task 8.1). */
+export function answerToolCall(
+  callId: string,
+  allow: boolean,
+): Promise<unknown> {
+  return call(
+    api.POST("/api/tools/confirm/{call_id}", {
+      params: { path: { call_id: callId } },
+      body: { allow },
+    }),
+  );
+}
+
 export function sendFeedback(
   messageId: string,
   value: 1 | -1,
@@ -711,4 +724,29 @@ export async function streamAnswer(
   }
   if (!response.ok || !response.body) throw await failure(response);
   await readStream(response.body, onEvent);
+}
+
+// --- Memory consent (task 9.1) ------------------------------------------------------------
+
+export type Consent = Schema<"ConsentOut">;
+export interface ConsentChoice {
+  preferences: boolean;
+  work_context: boolean;
+}
+
+/** The memory policy and the person's choices; `needs_answer` shows the consent card. */
+export function getConsent(): Promise<Consent> {
+  return call(api.GET("/api/me/consent"));
+}
+
+/** Save the choices for the policy version the person saw (409: the text changed). */
+export function saveConsent(
+  choice: ConsentChoice,
+  policyVersion: string,
+): Promise<Consent> {
+  return call(
+    api.PUT("/api/me/consent", {
+      body: { ...choice, policy_version: policyVersion },
+    }),
+  );
 }

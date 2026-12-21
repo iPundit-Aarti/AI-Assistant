@@ -26,6 +26,8 @@ CORE_TABLES = {
     "widgets", "widget_token_uses",  # task 7.2
     "handover_events",  # task 10.2
     "source_import_actions", "source_import_files", "source_archives",
+    "tools",  # task 8.1
+    "consents", "memories",  # task 9.1
 }  # fmt: skip
 
 

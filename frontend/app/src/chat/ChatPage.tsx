@@ -31,6 +31,7 @@ import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { signOut } from "../auth";
+import { basePath } from "../basePath";
 import { ConversationList } from "./ConversationList";
 import { assistantQuery, conversationQuery } from "./queries";
 
@@ -87,6 +88,9 @@ export function ChatLayout() {
               <Link to="/portal">Portal</Link>
             </Button>
           )}
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/me">My settings</Link>
+          </Button>
           <span className="hidden text-small text-muted sm:inline">
             {me.user.email}
           </span>
@@ -257,6 +261,7 @@ function ChatScreen({
         chat={chat}
         assistant={assistant.data}
         onOpenCitation={setSource}
+        settingsHref={`${basePath()}/me`}
         onRequestHuman={
           assistant.data?.handover_enabled === false
             ? undefined

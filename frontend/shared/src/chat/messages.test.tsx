@@ -125,6 +125,52 @@ describe("Editing the last question", () => {
   });
 });
 
+const WAITING: ChatMessage = {
+  ...QUESTION,
+  id: "a1",
+  role: "assistant",
+  text: "",
+  status: "streaming",
+  confirmTool: {
+    call_id: "t1",
+    name: "create_ticket",
+    args: { title: "VPN broken" },
+  },
+};
+
+function waiting(onAnswerTool = vi.fn(() => Promise.resolve())) {
+  render(
+    <TooltipProvider>
+      <MessageView
+        message={WAITING}
+        isLastAnswer
+        running
+        onOpenCitation={() => undefined}
+        onRegenerate={() => undefined}
+        onFeedback={() => Promise.resolve()}
+        onAnswerTool={onAnswerTool}
+      />
+    </TooltipProvider>,
+  );
+  return onAnswerTool;
+}
+
+describe("Confirming a tool", () => {
+  it("shows the tool and its details, and allows it", async () => {
+    const onAnswerTool = waiting();
+    expect(screen.getByText(/create_ticket/)).toBeTruthy();
+    expect(screen.getByText(/VPN broken/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+    expect(onAnswerTool).toHaveBeenCalledWith("t1", true);
+  });
+
+  it("cancels it", async () => {
+    const onAnswerTool = waiting();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onAnswerTool).toHaveBeenCalledWith("t1", false);
+  });
+});
+
 describe("Private attachment chips", () => {
   it("shows owner-only visibility and removes a ready file", async () => {
     const onRemoveFile = vi.fn(() => Promise.resolve());
