@@ -94,7 +94,7 @@ function textOf(message: AppendMessage): string {
 }
 
 function mayBeSourceCommand(text: string): boolean {
-  return /^(?:please\s+)?(?:add sources?|add files?|upload sources?|create folder\b|delete sources?|remove folder|i want to delete some sources|update source|modify source|replace source)[.! ]*$/i.test(
+  return /^(?:please\s+)?(?:add sources?|add files?|upload sources?|create folder\b|delete sources?|remove folder|i want to delete some sources|update source|modify source|replace source|(?:show\s+)?(?:older|archived)\s+files|show\s+all\s+sources|list\s+sources|show\s+all\s+documents|show\s+all\s+files)[.! ]*$/i.test(
     text.trim(),
   );
 }
