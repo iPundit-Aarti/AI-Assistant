@@ -136,9 +136,7 @@ function attachmentAdapter(
             ? error.message
             : "This file couldn't be attached.";
         failures.set(attachment.id, reason);
-        toast.error(
-          `${attachment.name}: ${reason}`,
-        );
+        toast.error(`${attachment.name}: ${reason}`);
         return {
           ...attachment,
           status: { type: "complete" },
@@ -468,10 +466,9 @@ export function ChatThread({
               })),
           );
           const byId = new Map(
-            [...(latest?.files ?? []), ...(uploaded.card.files ?? [])].map((item) => [
-              item.id,
-              item,
-            ]),
+            [...(latest?.files ?? []), ...(uploaded.card.files ?? [])].map(
+              (item) => [item.id, item],
+            ),
           );
           latest = {
             ...uploaded.card,
@@ -526,7 +523,10 @@ export function ChatThread({
       if (!text) return;
       const allFilesFailed =
         files.length > 0 && files.every((file) => file.status === "failed");
-      if (!allFilesFailed && (mayBeSourceCommand(text) || (isAdmin && files.length > 0))) {
+      if (
+        !allFilesFailed &&
+        (mayBeSourceCommand(text) || (isAdmin && files.length > 0))
+      ) {
         try {
           const conversationId = await ensureConversation();
           const result = await routeSourceIntent(
@@ -543,7 +543,9 @@ export function ChatThread({
           }
         } catch (error) {
           toast.error(
-            error instanceof Error ? error.message : "The source command failed.",
+            error instanceof Error
+              ? error.message
+              : "The source command failed.",
           );
           return;
         }

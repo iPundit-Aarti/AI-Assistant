@@ -201,7 +201,9 @@ describe("Private attachment chips", () => {
 
     expect(screen.getByText("Only you can see this file.")).toBeTruthy();
     expect(screen.getByText("Ready")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Remove notes.txt" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove notes.txt" }),
+    );
     expect(onRemoveFile).toHaveBeenCalledWith("file-1");
   });
 
@@ -234,6 +236,8 @@ describe("Private attachment chips", () => {
     expect(
       screen.getByText("Failed: This file couldn't be read."),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Remove broken.pdf" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Remove broken.pdf" }),
+    ).toBeNull();
   });
 });

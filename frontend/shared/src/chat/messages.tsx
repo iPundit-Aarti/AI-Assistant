@@ -221,7 +221,9 @@ function FileChips({
                   aria-label={`Remove ${file.name}`}
                   onClick={() =>
                     void onRemove(file.id).catch(() =>
-                      toast.error("Couldn't remove this file. Please try again."),
+                      toast.error(
+                        "Couldn't remove this file. Please try again.",
+                      ),
                     )
                   }
                 >
@@ -272,9 +274,7 @@ export function ConfirmToolCard({
   }
 
   return (
-    <div
-      className="flex items-start gap-3 rounded-card border border-border bg-surface-raised p-3"
-    >
+    <div className="flex items-start gap-3 rounded-card border border-border bg-surface-raised p-3">
       <Wrench
         className="mt-0.5 size-4 shrink-0 text-muted"
         aria-hidden="true"
@@ -458,9 +458,7 @@ export interface MessageViewProps {
   isAdmin?: boolean;
   conversationId?: string | null;
   onSourceActionUpdate?: (card: SourceActionCard) => void;
-  onAskAboutAttachments?: (
-    response: AttachmentChoiceResponse,
-  ) => Promise<void>;
+  onAskAboutAttachments?: (response: AttachmentChoiceResponse) => Promise<void>;
   onRemoveFile?: (fileId: string) => Promise<void>;
   onRetrySourceUpload?: (actionId: string) => void;
   sourceUploadProgress?: Record<string, number>;

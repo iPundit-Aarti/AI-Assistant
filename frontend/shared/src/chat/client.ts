@@ -206,12 +206,15 @@ export function setSourceImportFolder(
   body: Schema<"FolderIn">,
 ): Promise<SourceActionResponse> {
   return call(
-    api.POST("/api/conversations/{conversation_id}/source-import/{action_id}/folder", {
-      params: {
-        path: { conversation_id: conversationId, action_id: actionId },
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/folder",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body,
       },
-      body,
-    }),
+    ),
   );
 }
 
@@ -221,10 +224,15 @@ export function setSourceImportFolderName(
   name: string,
 ): Promise<SourceActionResponse> {
   return call(
-    api.POST("/api/conversations/{conversation_id}/source-import/{action_id}/folder-name", {
-      params: { path: { conversation_id: conversationId, action_id: actionId } },
-      body: { name },
-    }),
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/folder-name",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { name },
+      },
+    ),
   );
 }
 
@@ -255,12 +263,15 @@ export function selectSourceDeletion(
   body: Schema<"DeleteSelectionIn">,
 ): Promise<SourceActionResponse> {
   return call(
-    api.POST("/api/conversations/{conversation_id}/source-import/{action_id}/delete/select", {
-      params: {
-        path: { conversation_id: conversationId, action_id: actionId },
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/delete/select",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body,
       },
-      body,
-    }),
+    ),
   );
 }
 
@@ -269,12 +280,15 @@ export function confirmSourceDeletion(
   actionId: string,
 ): Promise<SourceActionResponse> {
   return call(
-    api.POST("/api/conversations/{conversation_id}/source-import/{action_id}/delete/confirm", {
-      params: {
-        path: { conversation_id: conversationId, action_id: actionId },
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/delete/confirm",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { confirmed: true, broaden_confirmed: false },
       },
-      body: { confirmed: true, broaden_confirmed: false },
-    }),
+    ),
   );
 }
 
@@ -284,10 +298,15 @@ export function chooseDeleteAccess(
   body: Schema<"AccessIn">,
 ): Promise<SourceActionResponse> {
   return call(
-    api.POST("/api/conversations/{conversation_id}/source-import/{action_id}/delete/access", {
-      params: { path: { conversation_id: conversationId, action_id: actionId } },
-      body,
-    }),
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/delete/access",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body,
+      },
+    ),
   );
 }
 
@@ -300,7 +319,9 @@ export function confirmDeleteAccess(
     api.POST(
       "/api/conversations/{conversation_id}/source-import/{action_id}/delete/access/confirm",
       {
-        params: { path: { conversation_id: conversationId, action_id: actionId } },
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
         body: { confirmed: true, broaden_confirmed: broadenConfirmed },
       },
     ),
@@ -315,7 +336,9 @@ export function confirmSourceArchive(
     api.POST(
       "/api/conversations/{conversation_id}/source-import/{action_id}/archive/confirm",
       {
-        params: { path: { conversation_id: conversationId, action_id: actionId } },
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
         body: { confirmed: true, broaden_confirmed: false },
       },
     ),
@@ -328,7 +351,9 @@ export function refreshSourceAction(
 ): Promise<SourceActionResponse> {
   return call(
     api.GET("/api/conversations/{conversation_id}/source-import/{action_id}", {
-      params: { path: { conversation_id: conversationId, action_id: actionId } },
+      params: {
+        path: { conversation_id: conversationId, action_id: actionId },
+      },
     }),
   );
 }
@@ -377,10 +402,15 @@ export function selectSourceUpdate(
   sourceId: string,
 ): Promise<SourceActionResponse> {
   return call(
-    api.POST("/api/conversations/{conversation_id}/source-import/{action_id}/update/select", {
-      params: { path: { conversation_id: conversationId, action_id: actionId } },
-      body: { source_id: sourceId },
-    }),
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/update/select",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { source_id: sourceId },
+      },
+    ),
   );
 }
 
@@ -392,7 +422,9 @@ export async function uploadSourceUpdate(
   const form = new FormData();
   form.append("file", file, file.name);
   const response = await fetch(
-    apiUrl(`/api/conversations/${conversationId}/source-import/${actionId}/update/file`),
+    apiUrl(
+      `/api/conversations/${conversationId}/source-import/${actionId}/update/file`,
+    ),
     {
       method: "POST",
       body: form,
@@ -409,10 +441,15 @@ export function confirmSourceUpdate(
   actionId: string,
 ): Promise<SourceActionResponse> {
   return call(
-    api.POST("/api/conversations/{conversation_id}/source-import/{action_id}/update/confirm", {
-      params: { path: { conversation_id: conversationId, action_id: actionId } },
-      body: { confirmed: true, broaden_confirmed: false },
-    }),
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/update/confirm",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { confirmed: true, broaden_confirmed: false },
+      },
+    ),
   );
 }
 
@@ -490,7 +527,13 @@ export function uploadSourceImportBatchFile(
       try {
         resolve(JSON.parse(request.responseText) as SourceActionResponse);
       } catch {
-        reject(new ApiError(request.status, "invalid_response", "The response was invalid."));
+        reject(
+          new ApiError(
+            request.status,
+            "invalid_response",
+            "The response was invalid.",
+          ),
+        );
       }
     });
     request.send(form);
