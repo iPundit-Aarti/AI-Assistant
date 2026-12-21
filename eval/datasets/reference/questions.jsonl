@@ -1,0 +1,100 @@
+{"id": "q-eng-01", "question": "How high can the mid-sized centrifugal pump push water at its sweet spot, and what's its pressure limit?", "expected_docs": ["eng-002"]}
+{"id": "q-eng-02", "question": "I need a number for a bearing we buy off the shelf from a supplier. What does that number look like and who gives it to me?", "expected_docs": ["eng-005"]}
+{"id": "q-eng-03", "question": "Which letters are we not allowed to use any more when bumping a drawing to its next issue?", "expected_docs": ["eng-008"]}
+{"id": "q-eng-04", "question": "What should the valve body be made of for a cold seawater intake line?", "expected_docs": ["eng-010"]}
+{"id": "q-eng-05", "question": "Who has to approve a small tweak like adding a note to a released part, and how long does it usually take?", "expected_docs": ["eng-011"]}
+{"id": "q-eng-06", "question": "How early do I need to reserve lab time at the UK site and how do I ask for it?", "expected_docs": ["eng-018"]}
+{"id": "q-eng-07", "question": "For inch drawings done for American clients, what's the default plus/minus on a three-decimal dimension?", "expected_docs": ["eng-022"]}
+{"id": "q-eng-08", "question": "What downstream pressure range can the bigger pilot-type regulator be adjusted to?", "expected_docs": ["eng-020"]}
+{"id": "q-eng-09", "question": "When I run a stress simulation on a casing, what margin against yield do I need at normal operating pressure?", "expected_docs": ["eng-028"]}
+{"id": "q-eng-10", "question": "How many years do we have to keep the CAD files of a pressure part after we stop using it?", "expected_docs": ["eng-031"]}
+{"id": "q-fac-01", "question": "If the alarm goes off in the UK office, where are we supposed to meet up outside?", "expected_docs": ["fac-002"]}
+{"id": "q-fac-02", "question": "What time is lunch served at the Pune cafeteria on a Saturday?", "expected_docs": ["fac-009"]}
+{"id": "q-fac-03", "question": "A customer wants to see our machines being run in the factory. How far ahead do I need to request it and what will they need to wear?", "expected_docs": ["fac-005"]}
+{"id": "q-fac-04", "question": "What's the earliest staff bus from Hinjewadi to the plant right now?", "expected_docs": ["fac-011"]}
+{"id": "q-fac-05", "question": "Where should a supplier coming to a meeting leave their car when they arrive at the India campus?", "expected_docs": ["fac-007"]}
+{"id": "q-fac-06", "question": "Can I get into the Texas office on a Sunday, and will the AC be on?", "expected_docs": ["fac-013"]}
+{"id": "q-fac-07", "question": "What safety gear do I need when doing pressure tests in the Manchester workshop?", "expected_docs": ["fac-018"]}
+{"id": "q-fac-08", "question": "A box nearly fell on me from a shelf but I wasn't hurt. How long do I have to let someone know?", "expected_docs": ["fac-024"]}
+{"id": "q-fac-09", "question": "How fast am I allowed to drive a forklift inside the building?", "expected_docs": ["fac-027"]}
+{"id": "q-fac-10", "question": "I left my badge at home today, how do I get in?", "expected_docs": ["fac-028"]}
+{"id": "q-fin-01", "question": "I work out of the Austin office and I'm on a work trip to Dallas. What's the most I can expense for my evening meal?", "expected_docs": ["fin-003"]}
+{"id": "q-fin-02", "question": "How much do I get paid per mile for driving my own car to a customer in Leeds this year?", "expected_docs": ["fin-006"]}
+{"id": "q-fin-03", "question": "What's the biggest PO a head of department in Pune can sign off on their own budget before it has to go up to the CFO?", "expected_docs": ["fin-009"]}
+{"id": "q-fin-04", "question": "When does my first version of the spending plan for the year starting April 2027 need to be handed in?", "expected_docs": ["fin-012"]}
+{"id": "q-fin-05", "question": "How much can I spend in total each month on my company credit card? I'm a regular employee in Manchester.", "expected_docs": ["fin-014"]}
+{"id": "q-fin-06", "question": "What time do I have to get my accruals to Finance when we close the books for the financial year?", "expected_docs": ["fin-016"]}
+{"id": "q-fin-07", "question": "What's the largest amount I can take from the cash box at the Pune office for a small urgent purchase?", "expected_docs": ["fin-017"]}
+{"id": "q-fin-08", "question": "One of our vendors sent me a festive hamper worth around 4,000 rupees. Am I allowed to keep it?", "expected_docs": ["fin-019"]}
+{"id": "q-fin-09", "question": "I paid for a dinner in euros with my own debit card on a trip. What exchange rate will I be reimbursed at?", "expected_docs": ["fin-036"]}
+{"id": "q-fin-10", "question": "I threw away the slip for a cab ride last week. Can I still get my money back?", "expected_docs": ["fin-026"]}
+{"id": "q-hr-01", "question": "I work in the UK office, how many vacation days do I get each year before any long-service increase?", "expected_docs": ["hr-002"]}
+{"id": "q-hr-02", "question": "Which dates is the India office closed for Diwali this year?", "expected_docs": ["hr-005"]}
+{"id": "q-hr-03", "question": "My wife is due in March and I'm based in Manchester. How much paid time off can I take as the dad?", "expected_docs": ["hr-009"]}
+{"id": "q-hr-04", "question": "I'm joining as a team lead with two reports. How long until I'm confirmed in the job?", "expected_docs": ["hr-012"]}
+{"id": "q-hr-05", "question": "How many days a week do I have to come into the office now, and which days are fixed?", "expected_docs": ["hr-014"]}
+{"id": "q-hr-06", "question": "I'm in Texas. How many paid days can I take when I'm ill, and do unused ones carry into next year?", "expected_docs": ["hr-017"]}
+{"id": "q-hr-07", "question": "How much money can I spend on courses and certifications between April 2026 and March 2027 if I'm in Pune?", "expected_docs": ["hr-021"]}
+{"id": "q-hr-08", "question": "What day of the month does salary land in my bank account in the UK, and when is the December payment?", "expected_docs": ["hr-025"]}
+{"id": "q-hr-09", "question": "My grandmother passed away. How many paid days off can I take?", "expected_docs": ["hr-033"]}
+{"id": "q-hr-10", "question": "Is there free therapy available through work, and how many sessions do I get?", "expected_docs": ["hr-034"]}
+{"id": "q-it-01", "question": "I work on a MacBook and need to reach company systems from home. How do I get the remote connection app working?", "expected_docs": ["it-002"]}
+{"id": "q-it-02", "question": "I've been given a second, elevated login for managing servers. How long does its password have to be and how often do I need to change it?", "expected_docs": ["it-006"]}
+{"id": "q-it-03", "question": "I'm a design engineer. How many years before my work notebook gets swapped for a newer one?", "expected_docs": ["it-011"]}
+{"id": "q-it-04", "question": "I'm flying over to the UK site next week. Which wireless network should my work laptop join when I get there?", "expected_docs": ["it-013"]}
+{"id": "q-it-05", "question": "Someone nicked my work mobile on the bus this morning. What should I do first?", "expected_docs": ["it-016"]}
+{"id": "q-it-06", "question": "I bought a new handset over the weekend. How do I get the sign-in approvals working on it again?", "expected_docs": ["it-008"]}
+{"id": "q-it-07", "question": "An agency worker in my team finishes on Friday. Will their emails be kept, and what happens to the files they saved?", "expected_docs": ["it-022"]}
+{"id": "q-it-08", "question": "I'll be at a customer plant with no internet for a week. Can I still run the 3D modelling software on my laptop while I'm there?", "expected_docs": ["it-028"]}
+{"id": "q-it-09", "question": "I got an odd message from a vendor asking us to pay into a new bank account. What's the right way to flag it?", "expected_docs": ["it-029"]}
+{"id": "q-it-10", "question": "The remote access program I've used for years just keeps spinning and says it can't reach the server. Can IT fix it?", "expected_docs": ["it-004"]}
+{"id": "q-sal-01", "question": "A customer's pressure regulator stopped holding pressure after two and a half years. Is it still covered, and do we fix it or send a new one?", "expected_docs": ["sal-003"]}
+{"id": "q-sal-02", "question": "Someone wants to send back an unused pump they bought about two months ago. Will they pay anything for that?", "expected_docs": ["sal-005"]}
+{"id": "q-sal-03", "question": "My rep wants to give 16% off a 12k dollar order. Can my regional boss sign that off, or does it need to go higher?", "expected_docs": ["sal-007"]}
+{"id": "q-sal-04", "question": "If a customer on our top-tier contract has a plant shutdown, how quickly do we have to get back to them, and what happens if we're late?", "expected_docs": ["sal-010"]}
+{"id": "q-sal-05", "question": "How many days do I have to send the customer a written reply after they complain about a faulty delivery?", "expected_docs": ["sal-012"]}
+{"id": "q-sal-06", "question": "How long does it take to build a large DN400 gate valve once we get the order?", "expected_docs": ["sal-014"]}
+{"id": "q-sal-07", "question": "What do we charge per day to send a technician to a plant in Ohio, and how much is the daily allowance for meals?", "expected_docs": ["sal-018"]}
+{"id": "q-sal-08", "question": "A customer received their valves last month and now wants a certificate with the actual chemistry of the steel. Can we still provide it?", "expected_docs": ["sal-022"]}
+{"id": "q-sal-09", "question": "A new buyer wants stainless valves shipped through a forwarder in another country and is vague about what plant they're for. What should I do before quoting?", "expected_docs": ["sal-029"]}
+{"id": "q-sal-10", "question": "A batch of regulators came out with slightly off paint colour but they work fine. How do we get the client to accept them anyway?", "expected_docs": ["sal-046"]}
+{"id": "r-eng-01", "question": "What is the maximum head of the smallest end-suction pump in the HX range?", "expected_docs": ["eng-001"]}
+{"id": "r-eng-02", "question": "Which form do I raise in VaultPDM for a major engineering change?", "expected_docs": ["eng-012"]}
+{"id": "r-eng-03", "question": "Is there an NPT-threaded version of the 1-inch pressure reducing valve for US customers?", "expected_docs": ["eng-019"]}
+{"id": "r-eng-04", "question": "How flat must a gasket face be on a DN100 flange drawing?", "expected_docs": ["eng-027"]}
+{"id": "r-eng-05", "question": "How long can I keep CAD files checked out while working offline?", "expected_docs": ["eng-035"]}
+{"id": "r-eng-06", "question": "Do we need a new first article inspection if the line has not run for over two years?", "expected_docs": ["eng-041"]}
+{"id": "r-eng-07", "question": "How do I find every assembly that uses a given part number?", "expected_docs": ["eng-047"]}
+{"id": "r-fac-01", "question": "Where do people from Building A gather during a fire alarm in Pune?", "expected_docs": ["fac-001"]}
+{"id": "r-fac-02", "question": "Can I stay in the Manchester building after 7 pm?", "expected_docs": ["fac-012"]}
+{"id": "r-fac-03", "question": "Which Manchester room holds 12 people and has video conferencing?", "expected_docs": ["fac-020"]}
+{"id": "r-fac-04", "question": "What is the first step before isolating a machine for maintenance?", "expected_docs": ["fac-029"]}
+{"id": "r-fac-05", "question": "Where am I allowed to vape at the Pune site?", "expected_docs": ["fac-035"]}
+{"id": "r-fac-06", "question": "How often must outdoor technicians in Texas take breaks when it is very hot?", "expected_docs": ["fac-041"]}
+{"id": "r-fac-07", "question": "At what times does internal post reach departments at the Pune plant?", "expected_docs": ["fac-047"]}
+{"id": "r-fin-01", "question": "What is the most I can claim for food per day on a work trip from Pune?", "expected_docs": ["fin-001"]}
+{"id": "r-fin-02", "question": "Up to what amount in pounds can the CFO sign a purchase order?", "expected_docs": ["fin-010"]}
+{"id": "r-fin-03", "question": "How long after receiving an invoice do we pay our vendors?", "expected_docs": ["fin-021"]}
+{"id": "r-fin-04", "question": "How far ahead should international flights be booked?", "expected_docs": ["fin-028"]}
+{"id": "r-fin-05", "question": "What is the minimum cost per item for something to count as capex in the UK?", "expected_docs": ["fin-034"]}
+{"id": "r-fin-06", "question": "Who approves a conference ticket costing 450 pounds?", "expected_docs": ["fin-041"]}
+{"id": "r-fin-07", "question": "How do I hand my approvals to a colleague while I am on holiday?", "expected_docs": ["fin-047"]}
+{"id": "r-hr-01", "question": "How many casual leave days do Pune employees get per year?", "expected_docs": ["hr-001"]}
+{"id": "r-hr-02", "question": "How long is paid maternity leave in India for a third child?", "expected_docs": ["hr-010"]}
+{"id": "r-hr-03", "question": "What notice must a UK manager give when resigning after confirmation?", "expected_docs": ["hr-019"]}
+{"id": "r-hr-04", "question": "By when must the mid-year self-reflection be submitted?", "expected_docs": ["hr-027"]}
+{"id": "r-hr-05", "question": "What is the health insurance sum for an M1 grade employee in Pune?", "expected_docs": ["hr-035"]}
+{"id": "r-hr-06", "question": "How many years of service do I need before taking a sabbatical?", "expected_docs": ["hr-041"]}
+{"id": "r-hr-07", "question": "How far back does the background check look at previous employers?", "expected_docs": ["hr-047"]}
+{"id": "r-it-01", "question": "Where do I get the company VPN app on my Windows laptop?", "expected_docs": ["it-001"]}
+{"id": "r-it-02", "question": "Which Wi-Fi network in Plant 1 is meant for the barcode scanners?", "expected_docs": ["it-012"]}
+{"id": "r-it-03", "question": "When do new CAD engineers get their VaultPDM training?", "expected_docs": ["it-020"]}
+{"id": "r-it-04", "question": "Which licence server should an Austin engineer point their CAD software at?", "expected_docs": ["it-027"]}
+{"id": "r-it-05", "question": "When do old emails move to the archive automatically?", "expected_docs": ["it-035"]}
+{"id": "r-it-06", "question": "What iPhone software version do I need to read work mail on my own phone?", "expected_docs": ["it-041"]}
+{"id": "r-it-07", "question": "I forgot my login password, how can I reset it myself?", "expected_docs": ["it-047"]}
+{"id": "r-sales-01", "question": "How long is the warranty on mechanical seals for HX pumps?", "expected_docs": ["sal-001"]}
+{"id": "r-sales-02", "question": "How often is the coordinate measuring machine fully calibrated?", "expected_docs": ["sal-020"]}
+{"id": "r-sales-03", "question": "How often are A-rated suppliers audited?", "expected_docs": ["sal-027"]}
+{"id": "r-sales-04", "question": "Can I give a customer a price at our trade show booth?", "expected_docs": ["sal-040"]}
+{"id": "r-sales-05", "question": "How quickly must warehouses move suspect stock into quarantine?", "expected_docs": ["sal-047"]}

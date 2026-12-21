@@ -45,3 +45,7 @@ frontend/widget/playwright-report/
 
 # Migration copy made by scripts/build_release.py for the wheel (task 2.9)
 backend/lumen/_migrations/
+
+# Quality tests (eval/run.py): embedding cache and reports
+eval/.cache/
+eval/reports/
