@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import fnmatch
+import re
 import urllib.robotparser
 from collections import deque
-from collections.abc import AsyncIterator
-from typing import Any, Self
+from collections.abc import AsyncIterator, Iterable
+from typing import Any, Literal, Self
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -37,6 +38,54 @@ REDIRECT_STATUS_CODES = {301, 302, 303, 307, 308}
 HTML_TYPES = {"text/html", "application/xhtml+xml"}
 
 
+_NOT_BARE = re.compile(r"^(?:https?[:/]|[a-z][a-z0-9+.-]*:(?!\d))", re.I)
+
+
+def web_address(text: str) -> str:
+    """A start or sitemap URL as typed -> `https://host/path`. A bare `www.example.com`
+    gets `https://`; anything else that is not a plain http(s) address is refused in
+    words an admin understands."""
+    value = text.strip()
+    problem = f"'{value}' is not a full web address. Use one like https://www.example.com/"
+    if "://" not in value:
+        if _NOT_BARE.match(value):  # "https//x", "https:x", "mailto:x" are typos, not hosts
+            raise ValueError(problem)
+        value = f"https://{value}"
+    try:
+        parts = urlsplit(value)
+        _ = parts.port
+    except ValueError:
+        raise ValueError(problem) from None
+    if (
+        parts.scheme.lower() not in {"http", "https"}
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+    ):
+        raise ValueError(problem)
+    return urlunsplit((parts.scheme.lower(), parts.netloc, parts.path or "/", parts.query, ""))
+
+
+def host_name(text: str) -> str:
+    """An allowed domain as typed (`www.example.com`, `https://www.example.com/`) -> its
+    lower-case host name."""
+    value = text.strip()
+    problem = f"'{value}' is not a host name. Use one like www.example.com"
+    try:
+        parts = urlsplit(value if "://" in value else f"//{value}")
+        if (
+            not parts.hostname
+            or parts.port is not None
+            or parts.username is not None
+            or parts.password is not None
+            or parts.scheme.lower() not in {"", "http", "https"}
+        ):
+            raise ValueError
+    except ValueError:
+        raise ValueError(problem) from None
+    return parts.hostname.lower().rstrip(".")
+
+
 class _RobotsDisallowed(ConnectorError):
     """A requested URL or redirect is excluded by the destination's robots.txt."""
 
@@ -47,43 +96,109 @@ class WebsiteConnector(Connector):
 
     type = "website"
     display_name = "Website"
+    stores_clean_settings = True
 
     class Settings(Connector.Settings):
-        start_urls: list[str] = Field(min_length=1)
-        allowed_domains: list[str] = Field(min_length=1)
-        max_depth: int = Field(default=3, ge=0, le=10)
-        max_pages: int = Field(default=1000, ge=1, le=10_000)
-        include_patterns: list[str] = Field(default_factory=list)
-        exclude_patterns: list[str] = Field(default_factory=list)
-        sitemap_url: str | None = None
-        allow_private_network: bool = False
+        mode: Literal["indexed", "live"] = Field(
+            default="indexed",
+            title="Mode",
+            description=(
+                "Indexed (stored): Lumen reads the pages ahead of time and keeps their text; "
+                "answers are fast, pages are as fresh as the last sync. Live (not stored): "
+                "Lumen keeps only these settings and reads the pages when someone asks; "
+                "slower, always current, no page text is saved."
+            ),
+            json_schema_extra={"x-enum-labels": ["Indexed (stored)", "Live (not stored)"]},
+        )
+        start_urls: list[str] = Field(
+            min_length=1,
+            title="Start URLs",
+            description="Full web addresses, for example https://www.example.com/",
+        )
+        allowed_domains: list[str] = Field(
+            default_factory=list,
+            title="Allowed domains",
+            description="Host names Lumen may read, for example www.example.com. "
+            "Leave empty to use the start URLs' hosts.",
+        )
+        max_depth: int = Field(default=3, ge=0, le=10, title="Max depth")
+        max_pages: int = Field(
+            default=50,
+            ge=1,
+            le=10_000,
+            title="Max pages",
+            description="Start small; raise it after the first sync looks right.",
+        )
+        include_patterns: list[str] = Field(
+            default_factory=list,
+            title="Include patterns",
+            description="Only pages matching one of these, for example */services/*",
+        )
+        exclude_patterns: list[str] = Field(
+            default_factory=list,
+            title="Exclude patterns",
+            description="Skip pages matching one of these, for example */login*",
+        )
+        sitemap_url: str | None = Field(
+            default=None,
+            title="Sitemap URL",
+            description="Optional, for example https://www.example.com/sitemap.xml",
+        )
+        allow_private_network: bool = Field(
+            default=False,
+            title="Allow private network",
+            description="Warning: lets Lumen read addresses inside your network "
+            "(intranet, 192.168.x.x, localhost). Turn on only for an internal site you trust.",
+        )
 
-        @field_validator("allowed_domains")
+        @field_validator("start_urls", mode="before")
         @classmethod
-        def _normalize_domains(cls, domains: list[str]) -> list[str]:
+        def _web_addresses(cls, urls: object) -> object:
+            if not isinstance(urls, list):
+                return urls
+            return [web_address(str(url)) for url in urls if str(url).strip()]
+
+        @field_validator("sitemap_url", mode="before")
+        @classmethod
+        def _sitemap_address(cls, url: object) -> object:
+            if url is None or (isinstance(url, str) and not url.strip()):
+                return None
+            return web_address(str(url))
+
+        @field_validator("allowed_domains", mode="before")
+        @classmethod
+        def _normalize_domains(cls, domains: object) -> object:
+            if not isinstance(domains, list):
+                return domains
             normalized: list[str] = []
             for domain in domains:
-                value = domain.strip()
-                try:
-                    parsed = urlsplit(f"//{value}")
-                    if (
-                        not parsed.hostname
-                        or parsed.port is not None
-                        or parsed.username is not None
-                        or parsed.password is not None
-                        or parsed.path
-                        or parsed.query
-                        or parsed.fragment
-                    ):
-                        raise ValueError
-                except ValueError:
-                    raise ValueError("allowed_domains must contain hostnames only") from None
-                normalized.append(parsed.hostname.lower().rstrip("."))
+                value = str(domain).strip()
+                if not value:
+                    continue
+                host = host_name(value)
+                if host not in normalized:
+                    normalized.append(host)
             return normalized
 
+        @model_validator(mode="after")
+        def _default_domains(self) -> Self:
+            if not self.allowed_domains:
+                hosts: list[str] = []
+                for url in self.start_urls:
+                    host = (urlsplit(url).hostname or "").rstrip(".")
+                    if host and host not in hosts:
+                        hosts.append(host)
+                self.allowed_domains = hosts
+            return self
+
     class Secrets(Connector.Secrets):
-        request_header_name: str | None = None
-        request_header_value: SecretStr | None = None
+        request_header_name: str | None = Field(default=None, title="Request header name")
+        request_header_value: SecretStr | None = Field(default=None, title="Request header value")
+
+        @field_validator("request_header_name", "request_header_value", mode="before")
+        @classmethod
+        def _empty_is_unset(cls, value: object) -> object:
+            return None if isinstance(value, str) and not value.strip() else value
 
         @field_validator("request_header_name")
         @classmethod
@@ -149,6 +264,17 @@ class WebsiteConnector(Connector):
         except ValueError:
             raise ConnectorError("website URL must be a valid http or https URL") from None
         return urlunsplit((parts.scheme.lower(), parts.netloc, parts.path or "/", parts.query, ""))
+
+    def _web_links(self, base: str, hrefs: Iterable[str]) -> list[str]:
+        """The http(s) addresses among a page's links or a sitemap's entries. `mailto:`,
+        `tel:`, `javascript:` and broken links are skipped instead of failing the sync."""
+        links: list[str] = []
+        for href in hrefs:
+            try:
+                links.append(self._clean_url(urljoin(base, href.strip())))
+            except (ConnectorError, ValueError):
+                continue
+        return links
 
     def _is_allowed_domain(self, url: str) -> bool:
         host = urlsplit(url).hostname
@@ -243,7 +369,10 @@ class WebsiteConnector(Connector):
         return TestResult(True, "website is reachable and allowed")
 
     async def list_changes(self, cursor: dict[str, Any] | None) -> AsyncIterator[ItemRef | Skipped]:
-        """List the current bounded set of crawlable pages."""
+        """List the current bounded set of crawlable pages. A live source stores no pages,
+        so it lists none."""
+        if self.settings.mode == "live":
+            return
         async with self._http() as http:
             robots_cache: dict[str, urllib.robotparser.RobotFileParser] = {}
             if self.settings.sitemap_url:
@@ -252,7 +381,7 @@ class WebsiteConnector(Connector):
                 urls = sitemap_urls(sitemap_url, sitemap_response.content)
                 if not urls:
                     raise ConnectorError("website sitemap is invalid or contains no page URLs")
-                queue = deque((self._clean_url(url), 0) for url in urls)
+                queue = deque((url, 0) for url in self._web_links(sitemap_url, urls))
                 recursive = False
             else:
                 queue = deque((self._clean_url(url), 0) for url in self.settings.start_urls)
@@ -283,8 +412,7 @@ class WebsiteConnector(Connector):
                         raise
                     content_type = response.headers.get("Content-Type", "").split(";", 1)[0]
                     if content_type.lower() in HTML_TYPES:
-                        for href in parse_page(response.text).links:
-                            linked = self._clean_url(urljoin(final_url, href))
+                        for linked in self._web_links(final_url, parse_page(response.text).links):
                             if self._is_allowed_domain(linked):
                                 queue.append((linked, depth + 1))
 

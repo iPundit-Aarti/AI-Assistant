@@ -35,7 +35,7 @@ from lumen.connectors.base import ConnectorContext, Skipped
 from lumen.crypto.box import load_box
 from lumen.errors import LumenError
 from lumen.ids import uuid7
-from lumen.ingest.delete import KEEP_ORIGINALS
+from lumen.ingest.delete import KEEP_ORIGINALS, delete_document
 from lumen.ingest.intake import IngestReport, ingest
 from lumen.ingest.reaccess import queue_source_access
 from lumen.ingest.sync import connector_for, encrypt_secrets, queue_sync
@@ -153,17 +153,43 @@ class FolderNode(BaseModel):
 # --- helpers --------------------------------------------------------------------------
 
 
-def check_type_and_settings(type_: str, config: dict[str, Any], secrets: dict[str, Any]) -> None:
+def check_type_and_settings(
+    type_: str, config: dict[str, Any], secrets: dict[str, Any]
+) -> dict[str, Any]:
+    """Refuse settings the connector can't use, in plain words. Returns the settings to
+    store: as typed, or as the connector cleaned them (`stores_clean_settings`)."""
     load_plugins()
     cls = CONNECTORS.get(type_, "type")
     try:
-        cls.Settings.model_validate(config)
+        settings = cls.Settings.model_validate(config)
         cls.Secrets.model_validate(secrets)
     except ValidationError as error:
         fields = [".".join(str(p) for p in e["loc"]) for e in error.errors()]
+        problems = [_problem(cls, e) for e in error.errors()]
         raise InvalidSettings(
-            f"The {cls.display_name} settings are not valid.", {"fields": fields}
+            f"The {cls.display_name} settings are not valid. " + " ".join(problems),
+            {"fields": fields, "problems": problems},
         ) from None
+    if cls.stores_clean_settings:
+        return dict(settings.model_dump(mode="json", exclude_unset=True))
+    return config
+
+
+def _problem(cls: type[Any], error: Any) -> str:
+    """One validation error in plain words: "Start URLs: 'x' is not a full web address…"."""
+    name = str(error["loc"][0]) if error["loc"] else ""
+    field = {**cls.Settings.model_fields, **cls.Secrets.model_fields}.get(name)
+    label = (field.title if field and field.title else name.replace("_", " ").capitalize()) or (
+        "Settings"
+    )
+    message = str(error["msg"]).removeprefix("Value error, ")
+    if error["type"] == "missing":
+        message = "this is required."
+    elif error["type"] == "extra_forbidden":
+        message = "this setting is unknown."
+    elif not message.endswith((".", "/")):
+        message += "."
+    return f"{label}: {message}"
 
 
 def _check_schedule(schedule: str | None, type_: str) -> None:
@@ -250,7 +276,7 @@ async def list_sources(_: Admin, conn: Conn) -> list[SourceOut]:
 @router.post("", status_code=201)
 async def create_source(body: SourceIn, request: Request, admin: Admin, conn: Conn) -> SourceOut:
     """Add a source. Credentials are stored encrypted (§19.3)."""
-    check_type_and_settings(body.type, body.config, body.secrets)
+    config = check_type_and_settings(body.type, body.config, body.secrets)
     access = parse_principals(body.default_access)
     _check_policy(body.pii_policy, body.confirm_no_personal_data)
     _check_schedule(body.schedule, body.type)
@@ -266,7 +292,7 @@ async def create_source(body: SourceIn, request: Request, admin: Admin, conn: Co
             source_id,
             body.type,
             body.name,
-            json.dumps(body.config),
+            json.dumps(config),
             encrypt_secrets(box, body.secrets),
             body.access_mode,
             access,
@@ -299,11 +325,16 @@ async def update_source(
     documents again (queued at once)."""
     current = await _out(conn, source_id)
     changes = body.model_dump(exclude_unset=True, exclude={"confirm_no_personal_data"})
-    check_type_and_settings(
+    config = check_type_and_settings(
         current.type,
         body.config if body.config is not None else current.config,
         body.secrets if body.secrets is not None else {},
     )
+    if body.config is not None:
+        changes["config"] = config
+    to_live = _becomes_live(current, changes)
+    if to_live:
+        changes["schedule"] = None  # a live website has nothing to sync
     _check_policy(body.pii_policy, body.confirm_no_personal_data)
     if "schedule" in changes:
         _check_schedule(body.schedule, current.type)
@@ -327,7 +358,7 @@ async def update_source(
                 value,
             )
         if "schedule" in changes:
-            await _save_schedule(conn, source_id, body.schedule)
+            await _save_schedule(conn, source_id, changes["schedule"])
         if {"default_access", "access_mode"} & changes.keys():
             await queue_source_access(conn, source_id)
         await audit.write(
@@ -337,7 +368,37 @@ async def update_source(
             target=f"source:{source_id}",
             details={"fields": sorted(changes)},  # names only: values may be secrets
         )
+    if to_live:
+        await _remove_stored_pages(conn, admin.id, source_id)
     return await _out(conn, source_id)
+
+
+def _becomes_live(current: SourceOut, changes: dict[str, Any]) -> bool:
+    """A website source switched from indexed to live (pilot change 2026-12-23)."""
+    return (
+        current.type == "website"
+        and "config" in changes
+        and changes["config"].get("mode") == "live"
+        and current.config.get("mode") != "live"
+    )
+
+
+async def _remove_stored_pages(
+    conn: asyncpg.Connection, admin_id: uuid.UUID, source_id: uuid.UUID
+) -> None:
+    """A live source keeps no page text: delete the pages it stored while indexed. (The
+    daily deletion check refuses to empty a source, so it would never do this.)"""
+    ids = await conn.fetch(
+        "SELECT id FROM documents WHERE connector_id = $1 AND status <> 'deleted'", source_id
+    )
+    removed = sum([await delete_document(conn, row["id"]) for row in ids])
+    await audit.write(
+        conn,
+        admin_id,
+        "source.live_pages_removed",
+        target=f"source:{source_id}",
+        details={"documents": removed},
+    )
 
 
 @router.get("/{source_id}/delete-preview")

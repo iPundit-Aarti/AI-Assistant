@@ -926,3 +926,65 @@ def test_reembedding_keeps_search_available_until_the_new_model_is_ready(
     assert query(
         env["dsn"], "SELECT embedding_next IS NULL AS clear FROM chunks WHERE id = $1", chunk_id
     )[0]["clear"]
+
+
+# --- Website source fix (pilot change 2026-12-23) -------------------------------------
+
+
+def test_website_source_saves_with_defaults_and_plain_errors(
+    admin: TestClient, env: dict[str, Any]
+) -> None:
+    bad = admin.post(
+        "/api/admin/sources",
+        json={"type": "website", "name": "Site", "config": {"start_urls": ["https//x"]}},
+    )
+    assert bad.status_code == 400
+    assert "Start URLs" in bad.json()["message"]
+    assert "full web address" in bad.json()["message"]
+
+    site = admin.post(
+        "/api/admin/sources",
+        json={
+            "type": "website",
+            "name": "Site",
+            "config": {"start_urls": ["www.example.com"], "allowed_domains": []},
+            "secrets": {"request_header_name": "", "request_header_value": ""},
+        },
+    )
+    assert site.status_code == 201, site.text
+    config = site.json()["config"]
+    assert config["start_urls"] == ["https://www.example.com/"]
+    assert config["allowed_domains"] == ["www.example.com"]
+
+
+def test_switching_a_website_source_to_live_removes_its_stored_pages(
+    admin: TestClient, env: dict[str, Any]
+) -> None:
+    site = admin.post(
+        "/api/admin/sources",
+        json={
+            "type": "website",
+            "name": "Site",
+            "config": {"start_urls": ["https://www.example.com/"]},
+            "schedule": "0 2 * * *",
+        },
+    ).json()
+    document_id = uuid7()
+    query(
+        env["dsn"],
+        "INSERT INTO documents (id, connector_id, external_id, title, access, status) "
+        "VALUES ($1, $2, 'https://www.example.com/', 'Home', '{everyone}', 'indexed')",
+        document_id,
+        uuid.UUID(site["id"]),
+    )
+
+    live = admin.patch(
+        f"/api/admin/sources/{site['id']}",
+        json={"config": {"start_urls": ["https://www.example.com/"], "mode": "live"}},
+    )
+
+    assert live.status_code == 200, live.text
+    assert live.json()["config"]["mode"] == "live"
+    assert live.json()["schedule"] is None
+    status = query(env["dsn"], "SELECT status FROM documents WHERE id = $1", document_id)
+    assert status[0]["status"] == "deleted"

@@ -35,6 +35,7 @@ import { type FormEvent, useState } from "react";
 import {
   DOCUMENT_STATUS,
   type Folder,
+  connectorTypesQuery,
   type Source,
   foldersQuery,
   principalLabel,
@@ -43,7 +44,9 @@ import {
   sourceJobsQuery,
   sourceQuery,
 } from "../queries";
+import { type JsonSchema, SchemaForm } from "./SchemaForm";
 import { UploadPanel } from "./UploadPanel";
+import { isLive, modeLabel } from "./website";
 
 const who = (access: string[]) =>
   access.map(principalLabel).join(", ") || "Nobody";
@@ -79,8 +82,15 @@ export function SourcePage() {
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <PageHeader
         title={data.name}
-        description={`${data.type === "upload" ? "Upload source" : data.type} · ${who(data.default_access)} by default`}
-        actions={data.type !== "upload" && <SyncButton sourceId={sourceId} />}
+        description={`${data.type === "upload" ? "Upload source" : data.type}${
+          modeLabel(data.type, data.config)
+            ? ` (${modeLabel(data.type, data.config)})`
+            : ""
+        } · ${who(data.default_access)} by default`}
+        actions={
+          data.type !== "upload" &&
+          !isLive(data.config) && <SyncButton sourceId={sourceId} />
+        }
       />
       <Tabs defaultValue="documents">
         <TabsList>
@@ -543,7 +553,8 @@ function SettingsTab({ source }: { source: Source }) {
           />
           <p id="settings-access-help" className="text-small text-muted">
             "everyone", or roles like "role:finance", separated by commas.
-            Changes apply to existing documents at once.
+            Changes apply to existing documents at once. Now:{" "}
+            {who(source.default_access)}.
           </p>
         </div>
         <div>
@@ -552,6 +563,7 @@ function SettingsTab({ source }: { source: Source }) {
           </Button>
         </div>
       </form>
+      {source.type !== "upload" && <ConnectionSettings source={source} />}
       <section
         aria-labelledby="delete-title"
         className="flex max-w-xl flex-col gap-3 rounded-card border border-danger p-4"
@@ -629,5 +641,78 @@ function DeleteButton({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Change a connected source's settings, then test them (pilot change 2026-12-23: a
+ * broken website source could only be fixed by adding it again). Saved secrets stay
+ * unless new ones are typed; they are never shown. */
+function ConnectionSettings({ source }: { source: Source }) {
+  const queryClient = useQueryClient();
+  const types = useQuery(connectorTypesQuery);
+  const type = types.data?.find((t) => t.type === source.type);
+  const [config, setConfig] = useState<Record<string, unknown>>(source.config);
+  const [secrets, setSecrets] = useState<Record<string, unknown>>({});
+  const save = useMutation({
+    mutationFn: async () => {
+      const typed = Object.values(secrets).some(
+        (v) => v !== undefined && v !== "",
+      );
+      await call(
+        api.PATCH("/api/admin/sources/{source_id}", {
+          params: { path: { source_id: source.id } },
+          body: {
+            config,
+            ...(typed ? { secrets } : {}),
+            confirm_no_personal_data: false,
+          },
+        }),
+      );
+      return call(
+        api.POST("/api/admin/sources/{source_id}/test", {
+          params: { path: { source_id: source.id } },
+        }),
+      );
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sources"] }),
+  });
+  if (!type) return null;
+  return (
+    <form
+      className="flex max-w-xl flex-col gap-4"
+      aria-labelledby="connection-title"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save.mutate();
+      }}
+    >
+      <h2 id="connection-title" className="text-heading font-semibold">
+        Connection
+      </h2>
+      <SchemaForm
+        schema={type.settings_schema as JsonSchema}
+        values={config}
+        onChange={setConfig}
+      />
+      <SchemaForm
+        schema={type.secrets_schema as JsonSchema}
+        values={secrets}
+        onChange={setSecrets}
+        secret
+      />
+      <p className="text-small text-muted">
+        Saved passwords and headers are kept unless you type new ones.
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" loading={save.isPending}>
+          {save.isPending ? "Saving and testing…" : "Save and test"}
+        </Button>
+        {save.data && (
+          <StatusChip tone={save.data.ok ? "success" : "danger"}>
+            {save.data.message}
+          </StatusChip>
+        )}
+      </div>
+    </form>
   );
 }
