@@ -2841,6 +2841,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/web-providers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Web Providers
+     * @description Every provider in the order they are tried; keys never shown.
+     */
+    get: operations["list_web_providers_api_admin_web_providers_get"];
+    put?: never;
+    /**
+     * Create Web Provider
+     * @description Add a provider; its key is stored encrypted.
+     */
+    post: operations["create_web_provider_api_admin_web_providers_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/web-providers/{provider_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Update Web Provider
+     * @description Change a provider; leaving out `secrets` keeps the saved key.
+     */
+    put: operations["update_web_provider_api_admin_web_providers__provider_id__put"];
+    post?: never;
+    /**
+     * Delete Web Provider
+     * @description Delete a provider and its usage counts.
+     */
+    delete: operations["delete_web_provider_api_admin_web_providers__provider_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/web-providers/{provider_id}/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Test Web Provider
+     * @description Run one search with this provider (counted like any call) and show the titles.
+     */
+    post: operations["test_web_provider_api_admin_web_providers__provider_id__test_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5863,6 +5931,88 @@ export interface components {
       score: number;
       /** Rerank Score */
       rerank_score: number | null;
+    };
+    /** WebProviderIn */
+    WebProviderIn: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "searxng" | "serper" | "jina" | "you" | "firecrawl" | "custom";
+      /** Name */
+      name: string;
+      /**
+       * Enabled
+       * @default true
+       */
+      enabled: boolean;
+      /**
+       * Priority
+       * @default 100
+       */
+      priority: number;
+      /** Daily Limit */
+      daily_limit?: number | null;
+      /** Config */
+      config?: {
+        [key: string]: unknown;
+      };
+      /** Secrets */
+      secrets?: {
+        [key: string]: string;
+      } | null;
+    };
+    /** WebProviderOut */
+    WebProviderOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Kind */
+      kind: string;
+      /** Name */
+      name: string;
+      /** Enabled */
+      enabled: boolean;
+      /** Priority */
+      priority: number;
+      /** Daily Limit */
+      daily_limit: number | null;
+      /** Config */
+      config: {
+        [key: string]: unknown;
+      };
+      /** Secret Names */
+      secret_names: string[];
+      /** Used Today */
+      used_today: number;
+      /** Breaker */
+      breaker: string;
+    };
+    /** WebProviderTestHit */
+    WebProviderTestHit: {
+      /** Title */
+      title: string;
+      /** Url */
+      url: string;
+    };
+    /** WebProviderTestIn */
+    WebProviderTestIn: {
+      /**
+       * Query
+       * @default Lumen test search
+       */
+      query: string;
+    };
+    /** WebProviderTestOut */
+    WebProviderTestOut: {
+      /** Ok */
+      ok: boolean;
+      /** Message */
+      message: string;
+      /** Results */
+      results?: components["schemas"]["WebProviderTestHit"][];
     };
     /**
      * WidgetChange
@@ -11273,6 +11423,158 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ToolTestOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_web_providers_api_admin_web_providers_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WebProviderOut"][];
+        };
+      };
+    };
+  };
+  create_web_provider_api_admin_web_providers_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WebProviderIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WebProviderOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_web_provider_api_admin_web_providers__provider_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WebProviderIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WebProviderOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_web_provider_api_admin_web_providers__provider_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  test_web_provider_api_admin_web_providers__provider_id__test_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WebProviderTestIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WebProviderTestOut"];
         };
       };
       /** @description Validation Error */

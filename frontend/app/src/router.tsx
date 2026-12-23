@@ -36,6 +36,7 @@ import { HandoverPage } from "./portal/handover/HandoverPage";
 import { WidgetPage } from "./portal/widgets/WidgetPage";
 import { WidgetsPage } from "./portal/widgets/WidgetsPage";
 import { ToolsPage } from "./portal/tools/ToolsPage";
+import { WebProvidersPage } from "./portal/web-providers/WebProvidersPage";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   // Each screen places its own <Toaster /> (one per page: the gallery has its own).
@@ -196,6 +197,12 @@ const modelsRoute = createRoute({
   component: ModelsPage,
 });
 
+const webProvidersRoute = createRoute({
+  getParentRoute: () => portalRoute,
+  path: "/web-search",
+  component: WebProvidersPage,
+});
+
 const toolsRoute = createRoute({
   getParentRoute: () => portalRoute,
   path: "/tools",
@@ -265,6 +272,7 @@ const routeTree = rootRoute.addChildren([
     peopleRoute,
     datasetsRoute,
     modelsRoute,
+    webProvidersRoute,
     toolsRoute,
     widgetsRoute,
     widgetRoute,
