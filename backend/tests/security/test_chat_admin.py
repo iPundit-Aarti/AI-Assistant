@@ -20,7 +20,7 @@ def person(*, is_admin: bool, kind: str = "widget", anonymous: bool = False) -> 
         display_name=None,
         is_admin=is_admin,
         session_id="hash",
-        csrf_token="csrf",
+        csrf_token="csrf",  # noqa: S106 (test value, not a password)
         kind=kind,
         anonymous=anonymous,
     )
