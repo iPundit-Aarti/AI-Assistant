@@ -4,6 +4,7 @@ import {
   Bot,
   FileText,
   Gauge,
+  Globe,
   History,
   House,
   type LucideIcon,
@@ -51,6 +52,12 @@ export const SECTIONS: Section[] = [
     available: true,
   }, // task 4.5
   { label: "AI models", to: "/portal/models", icon: Bot, available: true }, // task 6.2
+  {
+    label: "Web search",
+    to: "/portal/web-search",
+    icon: Globe,
+    available: true,
+  }, // pilot part C1
   { label: "Tools", to: "/portal/tools", icon: Wrench, available: true }, // task 8.3
   {
     label: "Widget",
