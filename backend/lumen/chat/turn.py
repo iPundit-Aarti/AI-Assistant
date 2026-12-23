@@ -44,7 +44,7 @@ import json
 import string
 import time
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -107,6 +107,10 @@ from lumen.tools import live as live_tools
 from lumen.tools import personal
 from lumen.tools import registry as tool_registry
 from lumen.tools.confirm import Confirmations
+from lumen.websearch import live as live_web
+from lumen.websearch import research
+from lumen.websearch import service as web_search
+from lumen.websearch.types import SearchResult
 
 log = structlog.get_logger(__name__)
 
@@ -571,6 +575,26 @@ async def run_turn(
     else:
         yield Status("Answering")
 
+    # 5b. Live web answers (pilot C2) and links to research (C3); never for personal data.
+    research_found: research.Research | None = None
+    if not attachment_question and not understanding.wants_person_data:
+        numbered = len(sources or []) + 1
+        urls = research.find_urls(text)
+        if urls and await research.may_research(conn, user_id):
+            yield Status(f"Reading {len(urls)} link" + ("s" if len(urls) != 1 else ""))
+            step = time.monotonic()
+            research_found = await research.read_urls(
+                urls, understanding.search_query or text, first_number=numbered
+            )
+            timings["research_ms"] = _ms(step)
+            sources = [*(sources or []), *research_found.sources]
+            numbered += len(research_found.sources)
+        if understanding.needs_search:
+            web = await web_sources(conn, ctx, principals, understanding, text, numbered)
+            if web is not None:
+                yield Status("Searching the web")
+                sources = [*(sources or []), *(await web)]
+
     # 7. Build the prompt.
     messages = build_messages(
         ctx.persona,
@@ -583,6 +607,8 @@ async def run_turn(
         attachment_texts=attachment_texts,
         attachment_question=attachment_question,
     )
+    if research_found is not None:
+        messages[0]["content"] += "\n\n" + research.research_rules(research_found)
     if not attachment_question and not tools and understanding.wants_person_data:
         record = await person_data_without_tools(conn, ctx, principals, user_id)
         if record:
@@ -766,6 +792,39 @@ async def run_turn(
     if handover is not None:
         yield handover
     yield done
+
+
+async def web_sources(
+    conn: asyncpg.Connection,
+    ctx: TurnContext,
+    principals: frozenset[str],
+    understanding: Understanding,
+    text: str,
+    first_number: int,
+) -> Awaitable[list[Source]] | None:
+    """The live web search for this person (pilot C2), or None when there is none to run:
+    no Live website source they may use, no screener (fail closed), or nothing left of
+    the query once personal data is removed."""
+    sites = await live_web.live_sites(conn, principals)
+    if not sites:
+        return None
+    try:
+        screener = await asyncio.to_thread(make_pii_screener, ctx.settings)
+        query = await asyncio.to_thread(
+            live_web.safe_query, understanding.search_query or text, screener
+        )
+    except Exception:  # a screener that can't run means no web search
+        log.warning("live_web_screen_failed")
+        return None
+    if query is None:
+        return None
+
+    async def search(site_query: str) -> list[SearchResult]:
+        outcome = await web_search.search(conn, ctx.box, site_query)
+        return outcome.results if outcome else []
+
+    audience = hashlib.sha256(",".join(sorted(principals)).encode()).hexdigest()
+    return live_web.retrieve(sites, query, search, first_number=first_number, audience=audience)
 
 
 async def _update_rolling_summary(

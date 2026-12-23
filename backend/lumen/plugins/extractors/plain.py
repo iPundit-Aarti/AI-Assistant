@@ -241,13 +241,18 @@ class _HtmlText(HTMLParser):
             self.text.append(data)
 
 
-def read_html(path: Path) -> list[Block]:
-    """Visible text: headings and one paragraph per block element."""
+def html_blocks(html: str) -> list[Block]:
+    """Visible text of an HTML string: headings and one paragraph per block element."""
     parser = _HtmlText()
-    parser.feed(read_text(path))
+    parser.feed(html)
     parser.close()
     parser.flush()
     return parser.blocks
+
+
+def read_html(path: Path) -> list[Block]:
+    """Visible text: headings and one paragraph per block element."""
+    return html_blocks(read_text(path))
 
 
 READERS: dict[str, Callable[[Path], Iterable[Block]]] = {
