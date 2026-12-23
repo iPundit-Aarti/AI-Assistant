@@ -138,6 +138,17 @@ async def require_admin(user: Annotated[SignedIn, Depends(require_user)]) -> Sig
     return user
 
 
+async def require_chat_admin(user: Annotated[SignedIn, Depends(require_user)]) -> SignedIn:
+    """An administrator managing sources from the chat: in the web app, or signed in
+    through the portal (a widget session; pilot change 2026-12-23). `is_admin` comes from
+    Lumen's database on every request, never from the portal's token. Anonymous widget
+    visitors are refused. Only for the chat's source routes; the admin portal keeps
+    `require_admin` (web only)."""
+    if not user.is_admin or user.anonymous or user.kind not in ("web", "widget"):
+        raise AdminOnly("Only administrators can do this.")
+    return user
+
+
 @dataclass(frozen=True)
 class AccessContext:
     """Who is asking, for reading documents and chunks: pass `principals` and `user_id`
