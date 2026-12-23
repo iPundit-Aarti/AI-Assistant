@@ -105,6 +105,12 @@ const SOURCE_ICONS: Record<string, typeof FileText> = {
   onedrive: Share2,
 };
 
+/** A web page or search snippet read for this answer only (pilot parts C2, C3): it has no
+ * stored passage, so its chip opens the page instead of the source panel. */
+export function isWebOrigin(origin?: string | null): boolean {
+  return origin === "web_page" || origin === "web_snippet";
+}
+
 /** The icon of a source type (a chat file shows a paperclip). */
 export function SourceIcon({
   type,
@@ -118,7 +124,9 @@ export function SourceIcon({
   const Icon =
     origin === "chat_file"
       ? Paperclip
-      : ((type ? SOURCE_ICONS[type] : undefined) ?? FileText);
+      : isWebOrigin(origin)
+        ? Globe
+        : ((type ? SOURCE_ICONS[type] : undefined) ?? FileText);
   return (
     <Icon className={cn("size-4 shrink-0", className)} aria-hidden="true" />
   );
@@ -165,7 +173,8 @@ export function CitationChip({
   container,
 }: CitationChipProps) {
   const [open, setOpen] = useState(false);
-  const state = useCitationPreview(citation.chunk_id, open);
+  const web = isWebOrigin(citation.origin);
+  const state = useCitationPreview(citation.chunk_id, open && !web);
   return (
     <HoverCard
       open={open}
@@ -176,7 +185,11 @@ export function CitationChip({
       <HoverCardTrigger asChild>
         <button
           type="button"
-          onClick={() => onOpen(citation)}
+          onClick={() =>
+            web && citation.url
+              ? window.open(citation.url, "_blank", "noopener,noreferrer")
+              : onOpen(citation)
+          }
           aria-label={`Source ${citation.n}: ${citation.title}`}
           className={cn(
             "mx-0.5 inline-flex h-5 min-w-5 -translate-y-px items-center justify-center rounded-control border border-border bg-surface-sunken px-1 align-baseline text-small leading-none font-medium text-muted",
@@ -233,7 +246,11 @@ function PreviewCard({
         </div>
       )}
       <p className="text-small text-muted">
-        Click the number to see the whole passage.
+        {isWebOrigin(citation.origin)
+          ? citation.origin === "web_page"
+            ? "Web page, read for this answer. Click the number to open it."
+            : "Web search snippet. Click the number to open the page."
+          : "Click the number to see the whole passage."}
       </p>
     </div>
   );
