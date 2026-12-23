@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from lumen import audit
 from lumen.access.principals import PrincipalError, parse_principals
+from lumen.api import source_import_websites as websites
 from lumen.api.deps import (
     Conflict,
     NotFound,
@@ -184,6 +185,9 @@ class SourceActionCard(BaseModel):
         "update_source",
         "update_file_required",
         "review_update",
+        "choose_website_mode",
+        "update_website",
+        "review_website_update",
         "complete",
         "cancelled",
         "expired",
@@ -221,6 +225,9 @@ class SourceActionCard(BaseModel):
     archive_items: list[dict[str, Any]] = Field(default_factory=list)
     selected_mode: Literal["delete", "access", "archive"] | None = None
     attachment_choice: bool = False
+    website_url: str | None = None
+    website_mode: Literal["indexed", "live"] | None = None
+    website_name: str | None = None
 
 
 class SourceFolderOption(BaseModel):
@@ -243,7 +250,10 @@ class SourceIntentIn(BaseModel):
 class SourceIntentOut(BaseModel):
     matched: bool
     intent: (
-        Literal["add", "create_folder", "delete", "update", "older_files", "all_sources"] | None
+        Literal[
+            "add", "add_website", "create_folder", "delete", "update", "older_files", "all_sources"
+        ]
+        | None
     ) = None
     refusal: str | None = None
     card: SourceActionCard | None = None
@@ -287,6 +297,25 @@ class UpdateSelectionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     source_id: uuid.UUID
+
+
+class WebsiteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(min_length=1, max_length=2000)
+
+
+class WebsiteModeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["indexed", "live"]
+
+
+class WebsiteUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(min_length=1, max_length=2000)
+    mode: Literal["indexed", "live"]
 
 
 class StartOut(BaseModel):
@@ -507,8 +536,9 @@ async def route_source_intent(
             refusal="Only an administrator can manage sources. Please contact your admin.",
         )
 
+    website_url = websites.clean_url(argument or "") if intent == "add_website" else None
     async with conn.transaction():
-        if intent in {"add", "create_folder"}:
+        if intent in {"add", "add_website", "create_folder"}:
             action = await start_action(conversation_id, request, user, conn)
             row, payload = await _locked_action(
                 conn,
@@ -519,6 +549,8 @@ async def route_source_intent(
             )
             del row
             payload["action_kind"] = "add"
+            if website_url is not None:
+                payload["website"] = {"url": website_url}
             if intent == "create_folder":
                 try:
                     payload["suggested_folder_name"] = validate_folder_name(argument or "")
@@ -532,7 +564,7 @@ async def route_source_intent(
                 action.action_id,
                 _seal_payload(await load_box(conn, request.app.state.settings), payload),
             )
-            if body.file_ids:
+            if body.file_ids and website_url is None:
                 files = await conn.fetch(
                     "SELECT f.id, f.name, f.file_path FROM chat_files f "
                     "JOIN conversations v ON v.id = f.conversation_id AND v.user_id = $2 "
@@ -565,7 +597,21 @@ async def route_source_intent(
                 )
                 action = uploaded
             else:
-                status = "choose_folder_name" if intent == "create_folder" else "file_required"
+                status = (
+                    "choose_folder_name"
+                    if intent == "create_folder"
+                    else "choose_website_mode"
+                    if website_url is not None
+                    else "file_required"
+                )
+                if website_url is not None:
+                    await _save_action(
+                        conn,
+                        action.action_id,
+                        status,
+                        payload,
+                        await load_box(conn, request.app.state.settings),
+                    )
                 action = StartOut(
                     action_id=action.action_id,
                     card=_card(action.action_id, status, payload),
@@ -770,6 +816,22 @@ async def select_source_update(
     async with conn.transaction():
         row, payload = await _locked_action(conn, action_id, conversation_id, admin.id, box)
         _require_state(row, "update_source")
+        website = await websites.website_row(conn, body.source_id)
+        if website is not None:
+            payload.update(
+                {
+                    "action_kind": "update",
+                    "update_website": {
+                        "id": str(website["id"]),
+                        "name": website["name"],
+                        "url": (websites.config_of(website).get("start_urls") or [""])[0],
+                        "mode": websites.mode_of(website),
+                    },
+                }
+            )
+            await _save_action(conn, action_id, "update_website", payload, box)
+            await _audit_step(conn, admin.id, action_id, "update_select")
+            return StartOut(action_id=action_id, card=_card(action_id, "update_website", payload))
         document = await conn.fetchrow(
             "SELECT d.id, d.title, d.external_id, d.mime_type, d.file_path, d.folder_id, "
             "d.access, d.connector_id, c.type AS connector_type "
@@ -1198,6 +1260,11 @@ async def confirm_source_deletion(
             for item in payload["selected_sources"]
             if item.get("kind") == "personal_dataset"
         ]
+        selected_websites = [
+            uuid.UUID(item["id"])
+            for item in payload["selected_sources"]
+            if item.get("kind") == "website"
+        ]
         folder_ids = [uuid.UUID(item["id"]) for item in payload["selected_folders"]]
         deleting_folders = [
             uuid.UUID(item["id"])
@@ -1218,6 +1285,11 @@ async def confirm_source_deletion(
             selected_datasets,
         ) != len(selected_datasets):
             raise Conflict("A selected data set changed after review. Review the list again.")
+        if selected_websites and await conn.fetchval(
+            "SELECT count(*) FROM connectors WHERE type = 'website' AND id = ANY($1::uuid[])",
+            selected_websites,
+        ) != len(selected_websites):
+            raise Conflict("A selected website changed after review. Review the list again.")
         if folder_ids and await conn.fetchval(
             "SELECT count(*) FROM source_folders WHERE id = ANY($1::uuid[])", folder_ids
         ) != len(folder_ids):
@@ -1281,10 +1353,15 @@ async def confirm_source_deletion(
             if folder_ids
             else []
         )
+        websites_removed, website_pages = await websites.delete_websites(
+            conn, admin, selected_websites
+        )
         payload["management_result"] = {
             "documents": len(docs),
             "folders": len(deleted_folders),
             "datasets": len(dataset_names),
+            "websites": websites_removed,
+            "website_pages": website_pages,
             "chunks": chunks_removed,
         }
         payload["result"] = payload["management_result"]
@@ -1303,6 +1380,7 @@ async def confirm_source_deletion(
                 "document_ids": [str(item["id"]) for item in docs],
                 "folder_ids": [str(item["id"]) for item in deleted_folders],
                 "dataset_ids": [str(item["id"]) for item in dataset_names],
+                "website_ids": [str(item) for item in selected_websites],
                 "documents_count": len(docs),
                 "chunks_count": chunks_removed,
             },
@@ -1946,9 +2024,13 @@ async def choose_access(
         payload["audience_columns_display"] = await _audience_columns_display(
             conn, audience_columns, admin.id
         )
-        await _save_action(conn, action_id, "choose_exclusions", payload, box)
+        next_status = "choose_exclusions"
+        if payload.get("website"):  # a website has no file to exclude parts of
+            next_status = "review"
+            payload["review_hash"] = _review_hash(payload)
+        await _save_action(conn, action_id, next_status, payload, box)
         await _audit_step(conn, admin.id, action_id, "choose_access")
-    return StartOut(action_id=action_id, card=_card(action_id, "choose_exclusions", payload))
+    return StartOut(action_id=action_id, card=_card(action_id, next_status, payload))
 
 
 @router.post(
@@ -2101,6 +2183,8 @@ async def import_action(
         _require_state(row, "confirmed")
         if payload.get("review_hash") != _review_hash(payload):
             raise Conflict("The reviewed settings changed. Start a new import action.")
+        if payload.get("website"):
+            return await _import_website(conn, request, admin, box, action_id, payload)
         pending_files = await conn.fetch(
             "SELECT id, name, mime_type, content_enc, details FROM source_import_files "
             "WHERE action_id = $1 ORDER BY position FOR UPDATE",
@@ -2224,6 +2308,147 @@ async def import_action(
                 "queued": result.get("queued", 0),
             },
         )
+    return StartOut(action_id=action_id, card=_card(action_id, "complete", payload))
+
+
+async def _import_website(
+    conn: asyncpg.Connection,
+    request: Request,
+    admin: SignedIn,
+    box: Box,
+    action_id: uuid.UUID,
+    payload: dict[str, Any],
+) -> StartOut:
+    """Save the confirmed website as a source (pilot part B)."""
+    website = payload["website"]
+    result = await websites.create_website(
+        conn, request, admin, website["url"], website["mode"], payload["principals"]
+    )
+    result["access_label"] = payload.get("audience_label")
+    payload["result"] = result
+    payload.pop("review_hash", None)
+    await conn.execute(
+        "UPDATE source_import_actions SET status = 'complete', payload_enc = $2, "
+        "updated_at = now() WHERE id = $1",
+        action_id,
+        _seal_payload(box, payload),
+    )
+    await audit.write(
+        conn,
+        admin.id,
+        "source_import.website",
+        target=f"source-import-action:{action_id}",
+        details={"source_id": result["source_id"], "mode": website["mode"]},
+    )
+    return StartOut(action_id=action_id, card=_card(action_id, "complete", payload))
+
+
+@router.post(
+    "/{conversation_id}/source-import/{action_id}/website",
+    response_model=StartOut,
+)
+async def choose_website(
+    conversation_id: uuid.UUID,
+    action_id: uuid.UUID,
+    body: WebsiteIn,
+    request: Request,
+    admin: Admin,
+    conn: Conn,
+) -> StartOut:
+    """The "Website link" choice of the add card: check the address, then ask the mode."""
+    url = websites.clean_url(body.url)
+    box = await load_box(conn, request.app.state.settings)
+    async with conn.transaction():
+        row, payload = await _locked_action(conn, action_id, conversation_id, admin.id, box)
+        _require_state(row, "file_required")
+        if payload.get("files") or payload.get("action_kind") not in {None, "add"}:
+            raise InvalidSourceImport("Add files or a website link, not both in one action.")
+        payload["action_kind"] = "add"
+        payload["website"] = {"url": url}
+        await _save_action(conn, action_id, "choose_website_mode", payload, box)
+        await _audit_step(conn, admin.id, action_id, "website")
+    return StartOut(action_id=action_id, card=_card(action_id, "choose_website_mode", payload))
+
+
+@router.post(
+    "/{conversation_id}/source-import/{action_id}/website/mode",
+    response_model=StartOut,
+)
+async def choose_website_mode(
+    conversation_id: uuid.UUID,
+    action_id: uuid.UUID,
+    body: WebsiteModeIn,
+    request: Request,
+    admin: Admin,
+    conn: Conn,
+) -> StartOut:
+    """Live (read when asked, nothing stored) or Indexed (synced and searched)."""
+    box = await load_box(conn, request.app.state.settings)
+    async with conn.transaction():
+        row, payload = await _locked_action(conn, action_id, conversation_id, admin.id, box)
+        _require_state(row, "choose_website_mode")
+        payload["website"] = {**payload["website"], "mode": body.mode}
+        await _save_action(conn, action_id, "choose_access", payload, box)
+        await _audit_step(conn, admin.id, action_id, "website_mode")
+    return StartOut(action_id=action_id, card=_card(action_id, "choose_access", payload))
+
+
+@router.post(
+    "/{conversation_id}/source-import/{action_id}/website/update",
+    response_model=StartOut,
+)
+async def choose_website_update(
+    conversation_id: uuid.UUID,
+    action_id: uuid.UUID,
+    body: WebsiteUpdateIn,
+    request: Request,
+    admin: Admin,
+    conn: Conn,
+) -> StartOut:
+    """The new address and mode of the chosen website, for review."""
+    url = websites.clean_url(body.url)
+    box = await load_box(conn, request.app.state.settings)
+    async with conn.transaction():
+        row, payload = await _locked_action(conn, action_id, conversation_id, admin.id, box)
+        _require_state(row, "update_website")
+        payload["website_update"] = {"url": url, "mode": body.mode}
+        payload["review_hash"] = _review_hash(payload)
+        await _save_action(conn, action_id, "review_website_update", payload, box)
+        await _audit_step(conn, admin.id, action_id, "website_update")
+    return StartOut(action_id=action_id, card=_card(action_id, "review_website_update", payload))
+
+
+@router.post(
+    "/{conversation_id}/source-import/{action_id}/website/update/confirm",
+    response_model=StartOut,
+)
+async def confirm_website_update(
+    conversation_id: uuid.UUID,
+    action_id: uuid.UUID,
+    body: ConfirmIn,
+    request: Request,
+    admin: Admin,
+    conn: Conn,
+) -> StartOut:
+    """Apply the reviewed website change. Switching to Live removes its stored pages."""
+    box = await load_box(conn, request.app.state.settings)
+    async with conn.transaction():
+        row, payload = await _locked_action(conn, action_id, conversation_id, admin.id, box)
+        _require_state(row, "review_website_update")
+        if payload.get("review_hash") != _review_hash(payload):
+            raise Conflict("The reviewed settings changed. Review them again before confirming.")
+        change = payload["website_update"]
+        payload["result"] = await websites.update_website(
+            conn,
+            request,
+            admin,
+            uuid.UUID(payload["update_website"]["id"]),
+            change["url"],
+            change["mode"],
+        )
+        payload.pop("review_hash", None)
+        await _save_action(conn, action_id, "complete", payload, box)
+        await _audit_step(conn, admin.id, action_id, "website_update_confirm")
     return StartOut(action_id=action_id, card=_card(action_id, "complete", payload))
 
 
@@ -2368,8 +2593,24 @@ def _card(action_id: uuid.UUID, status: str, payload: dict[str, Any]) -> SourceA
             "archive_items": payload.get("archive_items", []),
             "selected_mode": payload.get("selected_mode"),
             "attachment_choice": payload.get("attachment_choice", False),
+            **_website_fields(payload),
         }
     )
+
+
+def _website_fields(payload: dict[str, Any]) -> dict[str, Any]:
+    """The website a card is about: the one being added, or the one being changed (with the
+    new address and mode once chosen)."""
+    website = (
+        payload.get("website_update") or payload.get("update_website") or payload.get("website")
+    )
+    if not website:
+        return {}
+    return {
+        "website_url": website.get("url"),
+        "website_mode": website.get("mode"),
+        "website_name": (payload.get("update_website") or {}).get("name"),
+    }
 
 
 async def _management_items(
@@ -2381,7 +2622,7 @@ async def _management_items(
         "FROM documents d "
         "JOIN connectors c ON c.id = d.connector_id "
         "LEFT JOIN source_folders f ON f.id = d.folder_id "
-        "WHERE d.status <> 'deleted' ORDER BY lower(d.title), d.id"
+        "WHERE d.status <> 'deleted' AND c.type <> 'website' ORDER BY lower(d.title), d.id"
     )
     sources = [
         {
@@ -2425,6 +2666,11 @@ async def _management_items(
         }
         for row in datasets
     )
+
+    async def readable(principals: list[str]) -> str:
+        return await _readable_audience(conn, principals, owner_id)
+
+    sources.extend(await websites.website_items(conn, readable))
     folder_rows = await conn.fetch(
         "SELECT f.id, f.name, f.audience, count(d.id) AS documents "
         "FROM source_folders f LEFT JOIN documents d ON d.folder_id = f.id "

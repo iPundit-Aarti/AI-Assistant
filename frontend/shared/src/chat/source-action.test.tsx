@@ -2,8 +2,12 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Schema } from "../api";
-import { SourceActionView } from "./source-action";
+import { SourceActionView, sourceModeSuffix } from "./source-action";
 import {
+  confirmSourceWebsiteUpdate,
+  setSourceImportWebsite,
+  setSourceImportWebsiteMode,
+  updateSourceWebsite,
   confirmSourceImport,
   confirmSourceDeletion,
   getSourceAudiences,
@@ -22,6 +26,10 @@ vi.mock("./client", () => ({
   setSourceImportAccess: vi.fn(),
   setSourceImportExclusions: vi.fn(),
   setSourceImportType: vi.fn(),
+  setSourceImportWebsite: vi.fn(),
+  setSourceImportWebsiteMode: vi.fn(),
+  updateSourceWebsite: vi.fn(),
+  confirmSourceWebsiteUpdate: vi.fn(),
 }));
 
 const card: Schema<"SourceActionCard"> = {
@@ -272,5 +280,129 @@ describe("SourceActionView", () => {
         "action-1",
       ),
     );
+  });
+
+  it("adds a website by its link from the add card", async () => {
+    const websiteCard: Schema<"SourceActionCard"> = {
+      ...card,
+      status: "file_required",
+      filename: null,
+      import_type: null,
+      dataset: null,
+    };
+    vi.mocked(setSourceImportWebsite).mockResolvedValue({
+      action_id: card.action_id,
+      card: {
+        ...websiteCard,
+        status: "choose_website_mode",
+        website_url: "https://example.com",
+      },
+    });
+    const onUpdate = vi.fn();
+    render(
+      <SourceActionView
+        card={websiteCard}
+        conversationId="conversation-1"
+        onUpdate={onUpdate}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Website link" }));
+    fireEvent.change(screen.getByLabelText("Website address"), {
+      target: { value: " example.com " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() =>
+      expect(setSourceImportWebsite).toHaveBeenCalledWith(
+        "conversation-1",
+        "action-1",
+        "example.com",
+      ),
+    );
+    expect(onUpdate).toHaveBeenCalled();
+  });
+
+  it("asks Live or Indexed for a new website", async () => {
+    vi.mocked(setSourceImportWebsiteMode).mockResolvedValue(
+      result("choose_access"),
+    );
+    render(
+      <SourceActionView
+        card={{
+          ...card,
+          status: "choose_website_mode",
+          filename: null,
+          website_url: "https://example.com",
+        }}
+        conversationId="conversation-1"
+        onUpdate={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /Indexed/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() =>
+      expect(setSourceImportWebsiteMode).toHaveBeenCalledWith(
+        "conversation-1",
+        "action-1",
+        "indexed",
+      ),
+    );
+  });
+
+  it("changes a website and warns before switching it to Live", async () => {
+    vi.mocked(updateSourceWebsite).mockResolvedValue(
+      result("review_website_update"),
+    );
+    vi.mocked(confirmSourceWebsiteUpdate).mockResolvedValue(result("complete"));
+    const website = {
+      ...card,
+      filename: null,
+      website_url: "https://example.com",
+      website_mode: "indexed" as const,
+      website_name: "example.com",
+    };
+    const { rerender } = render(
+      <SourceActionView
+        card={{ ...website, status: "update_website" }}
+        conversationId="conversation-1"
+        onUpdate={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /Live/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Review change" }));
+    await waitFor(() =>
+      expect(updateSourceWebsite).toHaveBeenCalledWith(
+        "conversation-1",
+        "action-1",
+        "https://example.com",
+        "live",
+      ),
+    );
+    rerender(
+      <SourceActionView
+        card={{
+          ...website,
+          status: "review_website_update",
+          website_mode: "live",
+        }}
+        conversationId="conversation-1"
+        onUpdate={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/will be removed/);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm change" }));
+    await waitFor(() =>
+      expect(confirmSourceWebsiteUpdate).toHaveBeenCalledWith(
+        "conversation-1",
+        "action-1",
+      ),
+    );
+  });
+
+  it("labels websites Live or Indexed in source lists", () => {
+    expect(sourceModeSuffix({ kind: "website", mode: "live" })).toBe(" · Live");
+    expect(sourceModeSuffix({ kind: "website", mode: "indexed" })).toBe(
+      " · Indexed",
+    );
+    expect(sourceModeSuffix({ kind: "document" })).toBe("");
   });
 });

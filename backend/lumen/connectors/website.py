@@ -47,6 +47,8 @@ def web_address(text: str) -> str:
     words an admin understands."""
     value = text.strip()
     problem = f"'{value}' is not a full web address. Use one like https://www.example.com/"
+    if any(char.isspace() for char in value):
+        raise ValueError(problem)
     if "://" not in value:
         if _NOT_BARE.match(value):  # "https//x", "https:x", "mailto:x" are typos, not hosts
             raise ValueError(problem)

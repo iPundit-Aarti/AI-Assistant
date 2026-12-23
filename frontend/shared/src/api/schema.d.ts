@@ -855,6 +855,86 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/website": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Choose Website
+     * @description The "Website link" choice of the add card: check the address, then ask the mode.
+     */
+    post: operations["choose_website_api_conversations__conversation_id__source_import__action_id__website_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/website/mode": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Choose Website Mode
+     * @description Live (read when asked, nothing stored) or Indexed (synced and searched).
+     */
+    post: operations["choose_website_mode_api_conversations__conversation_id__source_import__action_id__website_mode_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/website/update": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Choose Website Update
+     * @description The new address and mode of the chosen website, for review.
+     */
+    post: operations["choose_website_update_api_conversations__conversation_id__source_import__action_id__website_update_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{conversation_id}/source-import/{action_id}/website/update/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm Website Update
+     * @description Apply the reviewed website change. Switching to Live removes its stored pages.
+     */
+    post: operations["confirm_website_update_api_conversations__conversation_id__source_import__action_id__website_update_confirm_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/conversations/{conversation_id}/source-import/{action_id}/cancel": {
     parameters: {
       query?: never;
@@ -5265,6 +5345,9 @@ export interface components {
         | "update_source"
         | "update_file_required"
         | "review_update"
+        | "choose_website_mode"
+        | "update_website"
+        | "review_website_update"
         | "complete"
         | "cancelled"
         | "expired";
@@ -5356,6 +5439,12 @@ export interface components {
        * @default false
        */
       attachment_choice: boolean;
+      /** Website Url */
+      website_url?: string | null;
+      /** Website Mode */
+      website_mode?: ("indexed" | "live") | null;
+      /** Website Name */
+      website_name?: string | null;
     };
     /** SourceFileCard */
     SourceFileCard: {
@@ -5481,6 +5570,7 @@ export interface components {
       intent?:
         | (
             | "add"
+            | "add_website"
             | "create_folder"
             | "delete"
             | "update"
@@ -6013,6 +6103,29 @@ export interface components {
       message: string;
       /** Results */
       results?: components["schemas"]["WebProviderTestHit"][];
+    };
+    /** WebsiteIn */
+    WebsiteIn: {
+      /** Url */
+      url: string;
+    };
+    /** WebsiteModeIn */
+    WebsiteModeIn: {
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode: "indexed" | "live";
+    };
+    /** WebsiteUpdateIn */
+    WebsiteUpdateIn: {
+      /** Url */
+      url: string;
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode: "indexed" | "live";
     };
     /**
      * WidgetChange
@@ -7677,6 +7790,150 @@ export interface operations {
       cookie?: never;
     };
     requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  choose_website_api_conversations__conversation_id__source_import__action_id__website_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WebsiteIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  choose_website_mode_api_conversations__conversation_id__source_import__action_id__website_mode_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WebsiteModeIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  choose_website_update_api_conversations__conversation_id__source_import__action_id__website_update_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WebsiteUpdateIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_website_update_api_conversations__conversation_id__source_import__action_id__website_update_confirm_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmIn"];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {

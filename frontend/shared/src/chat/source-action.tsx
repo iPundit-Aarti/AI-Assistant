@@ -31,6 +31,10 @@ import {
   type SourceAudienceDirectory,
   type SourceFolderDirectory,
   confirmSourceUpdate,
+  confirmSourceWebsiteUpdate,
+  setSourceImportWebsite,
+  setSourceImportWebsiteMode,
+  updateSourceWebsite,
 } from "./client";
 
 const fieldClass =
@@ -317,9 +321,76 @@ export function SourceActionView({
           </Button>
         )}
       {card.status === "file_required" && (
-        <p className="mt-2 text-small text-muted">
-          Select one or more files to add to this action.
-        </p>
+        <>
+          <p className="mt-2 text-small text-muted">
+            Upload files, or add a website by its link.
+          </p>
+          {card.file_count === 0 && (
+            <WebsiteLinkStep
+              busy={busy}
+              onSubmit={(url) =>
+                void submit(() =>
+                  setSourceImportWebsite(conversationId, card.action_id, url),
+                )
+              }
+            />
+          )}
+        </>
+      )}
+      {card.status === "choose_website_mode" && (
+        <WebsiteModeStep
+          card={card}
+          busy={busy}
+          onSubmit={(mode) =>
+            void submit(() =>
+              setSourceImportWebsiteMode(conversationId, card.action_id, mode),
+            )
+          }
+        />
+      )}
+      {card.status === "update_website" && (
+        <WebsiteUpdateStep
+          card={card}
+          busy={busy}
+          onSubmit={(url, mode) =>
+            void submit(() =>
+              updateSourceWebsite(conversationId, card.action_id, url, mode),
+            )
+          }
+        />
+      )}
+      {card.status === "review_website_update" && (
+        <div className="flex flex-col gap-3 text-small">
+          <p>
+            Change <strong>{card.website_name ?? "this website"}</strong> to{" "}
+            <span className="break-all">{card.website_url}</span> (
+            {websiteModeLabel(card.website_mode)}).
+          </p>
+          {card.website_mode === "live" && (
+            <p
+              className="rounded-control border border-warning p-3 text-warning"
+              role="alert"
+            >
+              Live websites keep no pages: any pages stored for this website
+              will be removed.
+            </p>
+          )}
+          <div className="flex gap-2">
+            <Button
+              loading={busy}
+              onClick={() =>
+                void submit(() =>
+                  confirmSourceWebsiteUpdate(conversationId, card.action_id),
+                )
+              }
+            >
+              Confirm change
+            </Button>
+            <Button variant="secondary" disabled={busy} onClick={cancel}>
+              Cancel
+            </Button>
+          </div>
+        </div>
       )}
       {card.status === "choose_type" && (
         <TypeStep
@@ -526,6 +597,7 @@ export function SourceActionView({
             (item) => (
               <p key={String(item.id)} className="break-all">
                 {String(item.name)}
+                {sourceModeSuffix(item)}
                 {item.audience_label ? ` — ${String(item.audience_label)}` : ""}
               </p>
             ),
@@ -555,6 +627,12 @@ export function SourceActionView({
               Folder: {card.folder_name} (
               {card.folder_audience_label ?? card.audience_label})
             </p>
+          )}
+          {card.website_url && (
+            <div className="rounded-control border border-border p-3">
+              <p className="font-medium break-all">{card.website_url}</p>
+              <p>Type: Website · {websiteModeLabel(card.website_mode)}</p>
+            </div>
           )}
           <p>Audience: {card.audience_label ?? "Only me"}</p>
           {card.audience_change_warning && (
@@ -719,7 +797,14 @@ export function SourceActionView({
               ? "Access updated"
               : card.action_kind === "delete"
                 ? "Deletion complete"
-                : "Import complete"}
+                : card.website_url && card.action_kind === "update"
+                  ? "Website updated"
+                  : card.website_url
+                    ? "Website added"
+                    : "Import complete"}
+          {card.website_url && card.result?.queued
+            ? " — the first sync is queued"
+            : ""}
           {card.result?.rows ? ` — ${card.result.rows} rows processed` : ""}.
         </p>
       )}
@@ -732,6 +817,172 @@ export function SourceActionView({
         </p>
       )}
     </section>
+  );
+}
+
+type WebsiteMode = "indexed" | "live";
+
+/** "Live" or "Indexed", for a website's mode. */
+export function websiteModeLabel(mode: unknown): string {
+  return mode === "live" ? "Live" : "Indexed";
+}
+
+/** " · Live" / " · Indexed" after a website in source lists; nothing for files. */
+export function sourceModeSuffix(item: Record<string, unknown>): string {
+  return item.kind === "website" ? ` · ${websiteModeLabel(item.mode)}` : "";
+}
+
+function WebsiteLinkStep({
+  busy,
+  onSubmit,
+}: {
+  busy: boolean;
+  onSubmit: (url: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState("");
+  if (!open)
+    return (
+      <Button
+        className="mt-2"
+        variant="secondary"
+        disabled={busy}
+        onClick={() => setOpen(true)}
+      >
+        Website link
+      </Button>
+    );
+  return (
+    <form
+      className="mt-3 flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (url.trim()) onSubmit(url.trim());
+      }}
+    >
+      <Label>
+        Website address
+        <input
+          className={fieldClass}
+          type="text"
+          inputMode="url"
+          placeholder="https://www.example.com"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          required
+        />
+      </Label>
+      <Button type="submit" loading={busy} disabled={!url.trim()}>
+        Continue
+      </Button>
+    </form>
+  );
+}
+
+function WebsiteModeChoice({
+  mode,
+  onChange,
+}: {
+  mode: WebsiteMode;
+  onChange: (mode: WebsiteMode) => void;
+}) {
+  const options: { value: WebsiteMode; label: string; help: string }[] = [
+    {
+      value: "live",
+      label: "Live",
+      help: "Pages are read when someone asks. Nothing is stored.",
+    },
+    {
+      value: "indexed",
+      label: "Indexed",
+      help: "Pages are copied and searched. Synced now and every night.",
+    },
+  ];
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-1 font-medium">How should it be used?</legend>
+      {options.map((option) => (
+        <label key={option.value} className="flex items-start gap-2">
+          <input
+            type="radio"
+            name="website-mode"
+            value={option.value}
+            checked={mode === option.value}
+            onChange={() => onChange(option.value)}
+          />
+          <span>
+            {option.label}
+            <span className="block text-small text-muted">{option.help}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function WebsiteModeStep({
+  card,
+  busy,
+  onSubmit,
+}: {
+  card: SourceActionCard;
+  busy: boolean;
+  onSubmit: (mode: WebsiteMode) => void;
+}) {
+  const [mode, setMode] = useState<WebsiteMode>("live");
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit(mode);
+      }}
+    >
+      <p className="break-all text-small">{card.website_url}</p>
+      <WebsiteModeChoice mode={mode} onChange={setMode} />
+      <Button type="submit" loading={busy}>
+        Continue
+      </Button>
+    </form>
+  );
+}
+
+function WebsiteUpdateStep({
+  card,
+  busy,
+  onSubmit,
+}: {
+  card: SourceActionCard;
+  busy: boolean;
+  onSubmit: (url: string, mode: WebsiteMode) => void;
+}) {
+  const [url, setUrl] = useState(card.website_url ?? "");
+  const [mode, setMode] = useState<WebsiteMode>(card.website_mode ?? "live");
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (url.trim()) onSubmit(url.trim(), mode);
+      }}
+    >
+      <p className="font-medium">{card.website_name}</p>
+      <Label>
+        Website address
+        <input
+          className={fieldClass}
+          type="text"
+          inputMode="url"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          required
+        />
+      </Label>
+      <WebsiteModeChoice mode={mode} onChange={setMode} />
+      <Button type="submit" loading={busy} disabled={!url.trim()}>
+        Review change
+      </Button>
+    </form>
   );
 }
 
@@ -764,7 +1015,8 @@ function UpdateSelectionStep({
           <option value="">Choose a source</option>
           {(card.source_items ?? []).map((item) => (
             <option key={String(item.id)} value={String(item.id)}>
-              {String(item.name)} — {String(item.audience_label)} —{" "}
+              {String(item.name)}
+              {sourceModeSuffix(item)} — {String(item.audience_label)} —{" "}
               {String(item.status)}
             </option>
           ))}
@@ -860,8 +1112,10 @@ function DeleteSelectionStep({
                   />
                   <span className="break-all">{String(item.name)}</span>
                   <span className="text-muted">
-                    {String(item.folder_name ?? "No folder")} ·{" "}
-                    {String(item.audience_label)} · {String(item.status)}
+                    {item.kind === "website"
+                      ? `Website${sourceModeSuffix(item)}`
+                      : String(item.folder_name ?? "No folder")}{" "}
+                    · {String(item.audience_label)} · {String(item.status)}
                   </span>
                 </Label>
                 {String(item.kind) === "document" && sources.includes(id) && (
@@ -1206,7 +1460,9 @@ function SourceListStep({
                 <p>
                   {source.kind === "personal_dataset"
                     ? "Personal data set"
-                    : "Company file"}{" "}
+                    : source.kind === "website"
+                      ? `Website${sourceModeSuffix(source)}`
+                      : "Company file"}{" "}
                   · {String(source.folder_name || "No folder")} ·{" "}
                   {String(source.audience_label)} · {String(source.status)} ·{" "}
                   {formatSize(source.size_bytes)}
