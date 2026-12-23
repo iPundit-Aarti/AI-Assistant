@@ -436,6 +436,78 @@ export async function uploadSourceUpdate(
   return (await response.json()) as SourceActionResponse;
 }
 
+export function setSourceImportWebsite(
+  conversationId: string,
+  actionId: string,
+  url: string,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/website",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { url },
+      },
+    ),
+  );
+}
+
+export function setSourceImportWebsiteMode(
+  conversationId: string,
+  actionId: string,
+  mode: "indexed" | "live",
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/website/mode",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { mode },
+      },
+    ),
+  );
+}
+
+export function updateSourceWebsite(
+  conversationId: string,
+  actionId: string,
+  url: string,
+  mode: "indexed" | "live",
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/website/update",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { url, mode },
+      },
+    ),
+  );
+}
+
+export function confirmSourceWebsiteUpdate(
+  conversationId: string,
+  actionId: string,
+): Promise<SourceActionResponse> {
+  return call(
+    api.POST(
+      "/api/conversations/{conversation_id}/source-import/{action_id}/website/update/confirm",
+      {
+        params: {
+          path: { conversation_id: conversationId, action_id: actionId },
+        },
+        body: { confirmed: true, broaden_confirmed: false },
+      },
+    ),
+  );
+}
+
 export function confirmSourceUpdate(
   conversationId: string,
   actionId: string,
