@@ -28,6 +28,7 @@ CORE_TABLES = {
     "source_import_actions", "source_import_files", "source_archives",
     "tools",  # task 8.1
     "consents", "memories",  # task 9.1
+    "web_providers", "web_provider_usage_daily",  # pilot part C1
 }  # fmt: skip
 
 
