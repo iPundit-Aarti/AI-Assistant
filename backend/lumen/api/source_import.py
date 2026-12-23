@@ -27,7 +27,7 @@ from lumen.api.deps import (
     NotFound,
     SignedIn,
     admin_connection,
-    require_admin,
+    require_chat_admin,
     require_user,
 )
 from lumen.chat.files import MAX_DOCUMENT_BYTES, check_attachable
@@ -72,7 +72,7 @@ from lumen.storage import FileStore
 
 router = APIRouter(prefix="/api/conversations", tags=["conversation: source import"])
 
-Admin = Annotated[SignedIn, Depends(require_admin)]
+Admin = Annotated[SignedIn, Depends(require_chat_admin)]  # web app or portal
 IntentUser = Annotated[SignedIn, Depends(require_user)]
 Conn = Annotated[asyncpg.Connection, Depends(admin_connection)]
 MAX_ACTION_HOURS = 24
