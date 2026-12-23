@@ -141,6 +141,9 @@ class Connector(ABC):
     # False for sources that can't list every current item (uploads): the daily
     # deletion check (DESIGN §8.8) must skip them, and their list_all_ids raises.
     lists_all_ids: ClassVar[bool] = True
+    # True: the portal stores the settings as the connector cleaned them (a bare
+    # "www.example.com" saved as "https://www.example.com/"), not as typed.
+    stores_clean_settings: ClassVar[bool] = False
 
     class Settings(BaseModel):
         """Non-secret settings (become the portal form; stored in `connectors.config`)."""

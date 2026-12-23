@@ -12,7 +12,8 @@ import {
   SelectValue,
   Textarea,
 } from "@lumen/shared";
-import { useId } from "react";
+import { type ReactNode, useId, useState } from "react";
+import { parseLines } from "./website";
 
 interface Property {
   title?: string;
@@ -22,6 +23,7 @@ interface Property {
   items?: { type?: string };
   anyOf?: Property[];
   default?: unknown;
+  "x-enum-labels"?: string[];
 }
 
 export interface JsonSchema {
@@ -120,9 +122,9 @@ function Field({
             <SelectValue placeholder="Choose…" />
           </SelectTrigger>
           <SelectContent>
-            {property.enum.map((option) => (
+            {property.enum.map((option, index) => (
               <SelectItem key={option} value={option}>
-                {option}
+                {property["x-enum-labels"]?.[index] ?? option}
               </SelectItem>
             ))}
           </SelectContent>
@@ -133,24 +135,14 @@ function Field({
   }
   if (property.type === "array") {
     return (
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={id}>{label}</Label>
-        <Textarea
-          id={id}
-          aria-describedby={described}
-          value={Array.isArray(value) ? value.join("\n") : ""}
-          onChange={(event) =>
-            onChange(
-              event.target.value
-                .split("\n")
-                .map((s) => s.trim())
-                .filter(Boolean),
-            )
-          }
-        />
-        <p className="text-small text-muted">One per line.</p>
-        {help}
-      </div>
+      <ListField
+        id={id}
+        label={label}
+        described={described}
+        value={Array.isArray(value) ? (value as string[]) : []}
+        onChange={onChange}
+        help={help}
+      />
     );
   }
   const numeric = property.type === "integer" || property.type === "number";
@@ -166,9 +158,55 @@ function Field({
         value={value === undefined || value === null ? "" : String(value)}
         onChange={(event) => {
           const text = event.target.value;
-          onChange(numeric ? (text === "" ? undefined : Number(text)) : text);
+          // An emptied field is "not set", never "" (an empty header name was refused).
+          onChange(
+            text.trim() === "" ? undefined : numeric ? Number(text) : text,
+          );
         }}
       />
+      {help}
+    </div>
+  );
+}
+
+/** One entry per line. Keeps what is typed (new lines, spaces) and reports the entries,
+ * so Enter starts a new line instead of being removed at once. */
+function ListField({
+  id,
+  label,
+  described,
+  value,
+  onChange,
+  help,
+}: {
+  id: string;
+  label: string;
+  described?: string;
+  value: string[];
+  onChange: (value: unknown) => void;
+  help: ReactNode;
+}) {
+  const [text, setText] = useState(value.join("\n"));
+  const joined = value.join("\n");
+  const [seen, setSeen] = useState(joined);
+  if (seen !== joined) {
+    // Replaced from outside (another source type chosen): show the new entries.
+    setSeen(joined);
+    if (parseLines(text).join("\n") !== joined) setText(joined);
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Textarea
+        id={id}
+        aria-describedby={described}
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+          onChange(parseLines(event.target.value));
+        }}
+      />
+      <p className="text-small text-muted">One per line.</p>
       {help}
     </div>
   );

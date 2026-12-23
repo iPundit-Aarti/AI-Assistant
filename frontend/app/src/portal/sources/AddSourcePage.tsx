@@ -20,6 +20,7 @@ import { type ReactNode, useState } from "react";
 
 import { type ConnectorType, connectorTypesQuery } from "../queries";
 import { type JsonSchema, SchemaForm } from "./SchemaForm";
+import { defaultDomains, domainsLeftEmpty, isLive, modeLabel } from "./website";
 
 type Step = "type" | "connect" | "access" | "personal" | "schedule" | "review";
 const STEP_TITLES: Record<Step, string> = {
@@ -87,7 +88,8 @@ export function AddSourcePage() {
     "connect",
     "access",
     "personal",
-    ...(type?.can_sync ? (["schedule"] as Step[]) : []),
+    // A live website stores nothing, so it has nothing to sync on a schedule.
+    ...(type?.can_sync && !isLive(config) ? (["schedule"] as Step[]) : []),
     "review",
   ];
   const index = steps.indexOf(step);
@@ -116,7 +118,7 @@ export function AddSourcePage() {
             pii_policy: policy,
             access_mode: "portal_roles",
             confirm_no_personal_data: policy === "allow" && confirmed,
-            schedule: schedule || null,
+            schedule: isLive(config) ? null : schedule || null,
           },
         }),
       ),
@@ -202,6 +204,7 @@ export function AddSourcePage() {
               values={config}
               onChange={setConfig}
             />
+            {type.type === "website" && <WebsiteHints config={config} />}
             <SchemaForm
               schema={type.secrets_schema as JsonSchema}
               values={secrets}
@@ -321,9 +324,22 @@ export function AddSourcePage() {
                 ? "Everyone who signs in"
                 : access.map((p) => p.replace("role:", "Role ")).join(", ")}
             </dd>
+            {modeLabel(type.type, config) && (
+              <>
+                <dt className="text-muted">Mode</dt>
+                <dd>{modeLabel(type.type, config)}</dd>
+                <dt className="text-muted">Allowed domains</dt>
+                <dd>
+                  {(domainsLeftEmpty(config)
+                    ? defaultDomains(config)
+                    : (config.allowed_domains as string[])
+                  ).join(", ") || "From the start URLs"}
+                </dd>
+              </>
+            )}
             <dt className="text-muted">Personal data</dt>
             <dd>{POLICIES.find((p) => p.value === policy)?.label}</dd>
-            {type.can_sync && (
+            {type.can_sync && !isLive(config) && (
               <>
                 <dt className="text-muted">Sync</dt>
                 <dd>{SCHEDULES.find((s) => s.value === schedule)?.label}</dd>
@@ -407,5 +423,31 @@ function Choice({
         {note && <span className="text-small text-muted">{note}</span>}
       </span>
     </label>
+  );
+}
+
+/** What the server will do with what the admin typed (pilot change 2026-12-23). */
+function WebsiteHints({ config }: { config: Record<string, unknown> }) {
+  const hosts = defaultDomains(config);
+  return (
+    <div className="flex flex-col gap-2" aria-live="polite">
+      {domainsLeftEmpty(config) && hosts.length > 0 && (
+        <p className="text-small text-muted">
+          Allowed domains left empty: Lumen will read only {hosts.join(", ")}.
+        </p>
+      )}
+      {config.allow_private_network === true && (
+        <StatusChip tone="warning">
+          Lumen may read addresses inside your network. Use this only for an
+          internal site you trust.
+        </StatusChip>
+      )}
+      {isLive(config) && (
+        <p className="text-small text-muted">
+          Live: no page text is stored and there is no sync schedule. The pages
+          are read when someone asks a question.
+        </p>
+      )}
+    </div>
   );
 }
