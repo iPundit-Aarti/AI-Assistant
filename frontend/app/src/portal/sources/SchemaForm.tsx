@@ -12,7 +12,7 @@ import {
   SelectValue,
   Textarea,
 } from "@lumen/shared";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { parseLines } from "./website";
 
 interface Property {
@@ -188,12 +188,12 @@ function ListField({
 }) {
   const [text, setText] = useState(value.join("\n"));
   const joined = value.join("\n");
-  useEffect(() => {
+  const [seen, setSeen] = useState(joined);
+  if (seen !== joined) {
     // Replaced from outside (another source type chosen): show the new entries.
-    setText((current) =>
-      parseLines(current).join("\n") === joined ? current : joined,
-    );
-  }, [joined]);
+    setSeen(joined);
+    if (parseLines(text).join("\n") !== joined) setText(joined);
+  }
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
