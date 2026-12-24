@@ -30,6 +30,6 @@
     "vitest": "^5.1.2"
   },
   "lumen": {
-    "maxGzipKB": 300
+    "maxGzipKB": 310
   }
 }

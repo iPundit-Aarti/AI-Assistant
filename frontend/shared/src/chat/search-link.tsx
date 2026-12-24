@@ -9,7 +9,7 @@ import { ArrowLeft, ExternalLink, Globe, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
 import { ApiError, type Schema, api, call } from "../api";
-import { Button, Checkbox, Input, Label } from "../ui";
+import { Button, Input, Label } from "../ui";
 import type { SearchOffer } from "./state";
 
 export type SearchCard = Schema<"CardOut">;
@@ -421,21 +421,23 @@ function FilterField({
     <fieldset className="flex flex-col gap-1">
       <legend className="text-small font-medium">{filter.label}</legend>
       <div className="flex items-center gap-2">
-        <Checkbox
+        <input
+          type="checkbox"
           id={`${id}-any`}
           checked={value.length === 0}
-          onCheckedChange={() => onChange([])}
+          onChange={() => onChange([])}
         />
         <Label htmlFor={`${id}-any`}>Any</Label>
       </div>
       {filter.options.map((option, index) => (
         <div key={option.value} className="flex items-center gap-2">
-          <Checkbox
+          <input
+            type="checkbox"
             id={`${id}-${index}`}
             checked={value.includes(option.value)}
-            onCheckedChange={(checked) =>
+            onChange={(event) =>
               onChange(
-                checked === true
+                event.target.checked
                   ? [...value, option.value]
                   : value.filter((v) => v !== option.value),
               )
