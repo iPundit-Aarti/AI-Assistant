@@ -134,6 +134,12 @@ class SearchLinkConfig(_Strict):
     languages: list[str] = Field(default=[], max_length=50)
     max_url_length: int = Field(default=2048, ge=200, le=8000)
 
+    @field_validator("url_template")
+    @classmethod
+    def _decode_braces(cls, value: str) -> str:
+        """A template copied from the address bar has its braces encoded (%7Bquery%7D)."""
+        return re.sub(r"%7[bB]", "{", re.sub(r"%7[dD]", "}", value))
+
     @field_validator("approved_domains")
     @classmethod
     def _domains(cls, value: list[str]) -> list[str]:

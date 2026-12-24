@@ -22,7 +22,7 @@ from typing import Any
 
 import asyncpg
 
-SYSTEM_PROMPT = "system_v1.txt"
+SYSTEM_PROMPT = "system_v2.txt"  # v2: English when the language is unclear
 UNDERSTAND_PROMPT = "understand_v2.txt"
 PERSONA_KEY = "chat.persona"
 # Decided 2026-12-05: the greeting is a setting with these two placeholders.
