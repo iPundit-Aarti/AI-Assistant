@@ -180,3 +180,59 @@ def test_attachment_choice_cannot_be_replayed(admin: TestClient, env: dict[str, 
     assert first.json()["text"] == "process this file"
     assert first.json()["attachments"][0]["id"] == str(file_id)
     assert replay.status_code == 409
+
+
+def test_admin_widget_session_can_add_sources(env: dict[str, Any]) -> None:
+    """The company portal and S3DChat chat through a widget session: their conversations
+    have channel 'widget', and an admin's source commands work there too."""
+    from tests.integration.test_widget_session import (
+        as_widget,
+        host_token,
+        make_widget,
+        signed_out,
+        start,
+    )
+
+    client = env["client"]
+    widget = make_widget(sign_in(client, "admin@example.com"))
+    signed_out(client)
+    session = start(client, widget, host_token(widget, sub="admin@example.com")).json()["token"]
+    headers = as_widget(session)
+    conversation = client.post("/api/conversations", json={}, headers=headers).json()
+    assert conversation["channel"] == "widget"
+
+    result = client.post(
+        f"/api/conversations/{conversation['id']}/source-import/intent",
+        json={"text": "add sources"},
+        headers=headers,
+    )
+
+    assert result.status_code == 200, result.text
+    assert result.json()["matched"] is True
+    assert result.json()["card"]["status"] == "file_required"
+
+
+def test_widget_source_commands_stay_limited_to_own_conversations(env: dict[str, Any]) -> None:
+    """Accepting 'widget' conversations doesn't open other people's conversations."""
+    from tests.integration.test_widget_session import (
+        as_widget,
+        host_token,
+        make_widget,
+        signed_out,
+        start,
+    )
+
+    client = env["client"]
+    widget = make_widget(sign_in(client, "admin@example.com"))
+    signed_out(client)
+    other = start(client, widget, host_token(widget, sub="user@example.com")).json()["token"]
+    theirs = client.post("/api/conversations", json={}, headers=as_widget(other)).json()
+    session = start(client, widget, host_token(widget, sub="admin@example.com")).json()["token"]
+
+    result = client.post(
+        f"/api/conversations/{theirs['id']}/source-import/intent",
+        json={"text": "add sources"},
+        headers=as_widget(session),
+    )
+
+    assert result.status_code == 404, result.text

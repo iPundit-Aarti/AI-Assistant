@@ -491,3 +491,19 @@ def test_two_dismissals_turn_offers_off() -> None:
     assert offers.was_dismissed(conversation, "Q  one")
     second = offers.create(user, conversation, "q two", "", [], prominent=False)
     assert offers.dismiss(second) is True
+
+
+def test_template_with_encoded_braces_is_filled() -> None:
+    """A template copied from the address bar (%7Bquery%7D) works like {query}."""
+    config = SearchLinkConfig.model_validate(
+        {
+            "description": "Hexagon product documentation",
+            "approved_domains": ["docs.hexagonppm.com"],
+            "url_template": "https://docs.hexagonppm.com/search/all?query=%7Bquery%7D"
+            "&content-lang=en-US",
+        }
+    )
+    assert config.url_template.endswith("query={query}&content-lang=en-US")
+    assert build_url(config, "BSC training", {}) == (
+        "https://docs.hexagonppm.com/search/all?query=BSC+training&content-lang=en-US"
+    )
