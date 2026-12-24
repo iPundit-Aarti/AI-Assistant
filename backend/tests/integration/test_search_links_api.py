@@ -236,7 +236,7 @@ def test_audit_and_logs_hold_no_search_text(
     rows = query(
         env["dsn"],
         "SELECT actor_id, action, target, details::text AS details FROM audit_log "
-        "WHERE action LIKE 'search_link.%' ORDER BY created_at",
+        "WHERE action LIKE 'search_link.%' ORDER BY id",
     )
     assert [r["action"] for r in rows] == [
         "search_link.built",
