@@ -2481,9 +2481,10 @@ async def cancel_action(
 async def _owned_conversation(
     conn: asyncpg.Connection, conversation_id: uuid.UUID, user_id: uuid.UUID
 ) -> None:
+    # 'widget': the company portal and S3DChat chat through a widget session.
     exists = await conn.fetchval(
         "SELECT EXISTS (SELECT FROM conversations WHERE id = $1 AND user_id = $2 "
-        "AND channel = 'app')",
+        "AND channel IN ('app', 'widget'))",
         conversation_id,
         user_id,
     )

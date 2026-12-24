@@ -133,6 +133,19 @@ function Field({
       </div>
     );
   }
+  if (property.type === "array" && property.items?.type !== "string") {
+    // A list of objects (a search link's filters): edited as JSON.
+    return (
+      <JsonField
+        id={id}
+        label={label}
+        described={described}
+        value={value}
+        onChange={onChange}
+        help={help}
+      />
+    );
+  }
   if (property.type === "array") {
     return (
       <ListField
@@ -164,6 +177,66 @@ function Field({
           );
         }}
       />
+      {help}
+    </div>
+  );
+}
+
+/** A JSON list. Keeps what is typed; reports the list only while it is valid JSON. */
+function JsonField({
+  id,
+  label,
+  described,
+  value,
+  onChange,
+  help,
+}: {
+  id: string;
+  label: string;
+  described?: string;
+  value: unknown;
+  onChange: (value: unknown) => void;
+  help: ReactNode;
+}) {
+  const [text, setText] = useState(() =>
+    Array.isArray(value) && value.length > 0
+      ? JSON.stringify(value, null, 2)
+      : "",
+  );
+  const [invalid, setInvalid] = useState(false);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{label} (JSON list)</Label>
+      <Textarea
+        id={id}
+        rows={8}
+        className="font-mono"
+        aria-describedby={described}
+        aria-invalid={invalid}
+        value={text}
+        onChange={(event) => {
+          const next = event.target.value;
+          setText(next);
+          if (next.trim() === "") {
+            setInvalid(false);
+            onChange(undefined);
+            return;
+          }
+          try {
+            const parsed: unknown = JSON.parse(next);
+            const ok = Array.isArray(parsed);
+            setInvalid(!ok);
+            if (ok) onChange(parsed);
+          } catch {
+            setInvalid(true);
+          }
+        }}
+      />
+      {invalid && (
+        <p className="text-small text-danger" role="alert">
+          Not a valid JSON list yet.
+        </p>
+      )}
       {help}
     </div>
   );
