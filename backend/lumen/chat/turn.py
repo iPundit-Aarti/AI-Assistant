@@ -25,7 +25,9 @@
 while the model answers (`ToolState` around tool calls; `ToolConfirm` before a live tool
 call that needs the person's Allow, task 8.1), then one `AnswerDone` with the
 cleaned text (invalid citations removed), the citations and the confidence; or one
-`Forwarded` when a person is handling the conversation. Just before `AnswerDone` comes
+`Forwarded` when a person is handling the conversation. After `AnswerDone` may come
+`SearchElsewhere` when the person may use Search link sources (pilot 2026-12-24, never
+for personal questions). Just before `AnswerDone` comes
 `HandoverOffered` when a trigger offers a person, or `HandoverStarted` when one was asked
 for (the `request_human` tool, or a trigger with `handover.auto` on). Setting `stop` ends
 the model call at once (task 5.3); what was streamed so far is saved. With `regenerate`,
@@ -102,6 +104,9 @@ from lumen.memory.extract import queue_extraction
 from lumen.memory.recall import Recalled, recall
 from lumen.plugins.registry import make_pii_screener
 from lumen.plugins.types import Embedder, Reranker
+from lumen.searchlinks import store as link_store
+from lumen.searchlinks.links import is_personal, personal_warning, topical_query
+from lumen.searchlinks.offers import OFFERS
 from lumen.tools import handover as handover_tool
 from lumen.tools import live as live_tools
 from lumen.tools import personal
@@ -227,6 +232,19 @@ class HandoverStarted:
     reason: str
 
 
+@dataclass(frozen=True)
+class SearchElsewhere:
+    """After an answer (pilot 2026-12-24): "Search a website too?" with the Search link
+    sources the person may open in their own browser (best description match first) and a
+    short topic with personal data removed. Only the open card is kept, in memory."""
+
+    offer_id: str  # the card, tied to this person and conversation (searchlinks.offers)
+    prominent: bool  # nothing confident found: the full card, else a small line
+    query: str  # the suggested topic
+    warning: str | None  # the topic looks like a name, an ID or other personal data
+    sources: list[dict[str, str]]  # id, name, description
+
+
 TurnEvent = (
     Started
     | Status
@@ -236,6 +254,7 @@ TurnEvent = (
     | Forwarded
     | HandoverOffered
     | HandoverStarted
+    | SearchElsewhere
     | AnswerDone
 )
 SNIPPET_CHARACTERS = 200
@@ -792,6 +811,76 @@ async def run_turn(
     if handover is not None:
         yield handover
     yield done
+    # Pilot 2026-12-24: after the answer has ended (never delays it), offer to search a
+    # website too; prominent when nothing confident was found. Never for personal data.
+    if (
+        not stopped
+        and understanding.needs_search
+        and not understanding.wants_person_data
+        and not attachment_question
+        and not is_personal(text)
+    ):
+        try:
+            elsewhere = await search_elsewhere(
+                conn, ctx, principals, conversation_id, user_id, understanding, text, done
+            )
+        except Exception as error:  # noqa: BLE001 (the answer is already complete)
+            log.warning("search_link_offer_failed", error=type(error).__name__)
+            elsewhere = None
+        if elsewhere is not None:
+            yield elsewhere
+
+
+async def search_elsewhere(
+    conn: asyncpg.Connection,
+    ctx: TurnContext,
+    principals: frozenset[str],
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    understanding: Understanding,
+    text: str,
+    done: AnswerDone,
+) -> SearchElsewhere | None:
+    """The "Search a website" card, or None: no Search link source this person may use,
+    the conversation turned offers off, or this question's card was dismissed. The
+    suggested topic is screened for personal data; a screener that can't run suggests
+    none. Lumen sends nothing to these sites."""
+    off = await conn.fetchval(
+        "SELECT search_offers_off FROM conversations WHERE id = $1", conversation_id
+    )
+    if off is not False or OFFERS.was_dismissed(conversation_id, text):
+        return None
+    sources = link_store.ranked(await link_store.usable_sources(conn, principals), text)
+    if not sources:
+        return None
+    topic, warning = "", None
+    try:
+        screener = await asyncio.to_thread(make_pii_screener, ctx.settings)
+        topic = await asyncio.to_thread(topical_query, text, screener)
+        if not topic and understanding.search_query:  # the helper model's search words
+            topic = await asyncio.to_thread(topical_query, understanding.search_query, screener)
+        warning = await asyncio.to_thread(personal_warning, topic, screener) if topic else None
+    except Exception:  # no suggestion; the person types their own
+        log.warning("search_link_screen_failed")
+    offer = OFFERS.create(
+        user_id,
+        conversation_id,
+        text,
+        topic,
+        [s.id for s in sources],
+        prominent=done.low_confidence,
+    )
+    for source in sources:
+        await audit.write(conn, user_id, "search_link.offered", target=f"source:{source.id}")
+    return SearchElsewhere(
+        offer_id=offer.id,
+        prominent=offer.prominent,
+        query=topic,
+        warning=warning,
+        sources=[
+            {"id": str(s.id), "name": s.name, "description": s.config.description} for s in sources
+        ],
+    )
 
 
 async def web_sources(

@@ -51,6 +51,7 @@ import {
 } from "../ui";
 import { citationNumber, markCitations } from "./cite";
 import { CitationChip } from "./sources";
+import { SearchOfferCard } from "./search-link";
 import { SourceActionView } from "./source-action";
 import type {
   ChatMessage,
@@ -458,6 +459,8 @@ export interface MessageViewProps {
   isAdmin?: boolean;
   conversationId?: string | null;
   onSourceActionUpdate?: (card: SourceActionCard) => void;
+  /** Close the "Search a website" card (pilot 2026-12-24). */
+  onCloseSearchOffer?: () => void;
   onAskAboutAttachments?: (response: AttachmentChoiceResponse) => Promise<void>;
   onRemoveFile?: (fileId: string) => Promise<void>;
   onRetrySourceUpload?: (actionId: string) => void;
@@ -616,6 +619,8 @@ function AnswerView({
   onRequestHuman,
   onAnswerTool,
   container,
+  conversationId,
+  onCloseSearchOffer,
 }: MessageViewProps) {
   const [askingWhy, setAskingWhy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -674,6 +679,17 @@ function AnswerView({
       )}
       {finished && message.lowConfidence && <LowConfidenceHint />}
       {message.offerHuman && <OfferHumanCard onAccept={onRequestHuman} />}
+      {message.searchOffer &&
+        message.status !== "streaming" &&
+        conversationId &&
+        onCloseSearchOffer && (
+          <SearchOfferCard
+            key={message.searchOffer.offer_id}
+            offer={message.searchOffer}
+            conversationId={conversationId}
+            onClose={onCloseSearchOffer}
+          />
+        )}
       {finished && saved && (
         <div className="-ml-2 flex items-center gap-0.5">
           <IconAction
