@@ -156,12 +156,15 @@ describe("SearchOfferCard", () => {
     fireEvent.change(product, { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Get link" }));
     await screen.findByRole("link", { name: "Open search" });
-    const linkCall = post.mock.calls.find(([path]) =>
-      String(path).endsWith("/link"),
-    );
-    expect(
-      (linkCall?.[1] as { body: { selections: object } }).body.selections,
-    ).toEqual({ PPMProduct: [], Version_APM: [] });
+    const calls = post.mock.calls as unknown as [
+      string,
+      { body: { selections: object } },
+    ][];
+    const linkCall = calls.find(([path]) => String(path).endsWith("/link"));
+    expect(linkCall?.[1].body.selections).toEqual({
+      PPMProduct: [],
+      Version_APM: [],
+    });
   });
 
   it("Back returns one step and the cross closes", async () => {

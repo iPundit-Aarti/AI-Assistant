@@ -70,6 +70,7 @@ const QUESTION: ChatMessage = {
   confirmTool: null,
   offerHuman: null,
   sourceAction: null,
+  searchOffer: null,
 };
 
 function question(canEdit: boolean, onEdit = vi.fn()) {

@@ -103,7 +103,7 @@ export function SearchOfferCard({
   const [history, setHistory] = useState<Step[]>([]);
   const [sourceId, setSourceId] = useState<string | null>(
     offer.sourceId ??
-      (offer.sources.length === 1 ? offer.sources[0]!.id : null),
+      (offer.sources.length === 1 ? (offer.sources[0]?.id ?? null) : null),
   );
   const [card, setCard] = useState<SearchCard | null>(null);
   const [topic, setTopic] = useState(offer.query);
@@ -181,7 +181,10 @@ export function SearchOfferCard({
   const opensAtTopic = firstStep(offer) === "topic";
   const startId = sourceId;
   useEffect(() => {
-    if (opensAtTopic && startId) void chooseSite(startId, false);
+    if (!opensAtTopic || !startId) return;
+    // Load after the first render, not inside the effect itself.
+    const timer = setTimeout(() => void chooseSite(startId, false), 0);
+    return () => clearTimeout(timer);
     // Only when the card first opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -244,7 +247,7 @@ export function SearchOfferCard({
             disabled={busy}
             onClick={() =>
               offer.sources.length === 1
-                ? void chooseSite(offer.sources[0]!.id)
+                ? void chooseSite(offer.sources[0]?.id ?? null)
                 : go("pick")
             }
           >
