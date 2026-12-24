@@ -27,6 +27,7 @@ from lumen.auth.limits import take
 from lumen.auth.sessions import WIDGET_SESSION, create_widget_session, load_session
 from lumen.auth.widgets import (
     WidgetSignInRefused,
+    apply_designation,
     check_origin,
     load_widget,
     new_visitor,
@@ -90,6 +91,7 @@ async def start_session(body: WidgetSessionIn, request: Request, conn: Conn) -> 
             _limit(request, f"{widget.id}:person:{claims.email.lower()}")
             await use_jti(conn, widget.id, claims.jti)
             user_id, display_name, created = await person_for(conn, widget, claims)
+            await apply_designation(conn, widget, claims, user_id)
             anonymous = False
         elif widget.allow_anonymous:
             _limit(request, f"{widget.id}:address:{_address(request)}")

@@ -11,6 +11,9 @@ Task 7.3 adds what the portal's Widget page edits: the look (`appearance`: accen
 and window title), the greeting and suggested questions, the handover switch (in
 `behaviour`) and the AI model profile. Unset values fall back to the general settings;
 the widget reads them from `GET /api/assistant` (`lumen.chat.widget_settings`).
+
+Admin designations (pilot, 2026-12-24, `behaviour.admin_designations`): host-token
+designations that make a person an admin at sign-in (`lumen.auth.widgets`). Empty: off.
 """
 
 from __future__ import annotations
@@ -28,7 +31,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from lumen import audit
 from lumen.api.cors import forget_widget_origins
 from lumen.api.deps import NotFound, SignedIn, admin_connection, require_admin, settings_of
-from lumen.auth.widgets import normalise_origin
+from lumen.auth.widgets import (
+    MAX_ADMIN_DESIGNATIONS,
+    MAX_DESIGNATION,
+    clean_designation,
+    normalise_origin,
+)
 from lumen.chat.widget_settings import widget_chat_from
 from lumen.crypto.box import load_box
 from lumen.ids import uuid7
@@ -98,10 +106,23 @@ class WidgetLook(BaseModel):
 
 
 Question = Annotated[str, Field(max_length=MAX_QUESTION_CHARACTERS)]
+Designation = Annotated[str, Field(max_length=MAX_DESIGNATION)]
 
 
 def _clean_questions(questions: list[str]) -> list[str]:
     return [q.strip() for q in questions if q.strip()]
+
+
+def _clean_designations(values: list[str] | Any) -> list[str]:
+    """Tidied, without blanks or duplicates (case ignored), in the order given."""
+    seen: set[str] = set()
+    found: list[str] = []
+    for value in values if isinstance(values, list) else []:
+        text = clean_designation(value)
+        if text is not None and text.casefold() not in seen:
+            seen.add(text.casefold())
+            found.append(text)
+    return found
 
 
 class WidgetIn(BaseModel):
@@ -132,6 +153,10 @@ class WidgetChange(BaseModel):
     )
     handover_enabled: bool | None = None
     model_profile_id: uuid.UUID | None = None
+    # Host-token designations that make a person an admin; empty turns it off.
+    admin_designations: list[Designation] | None = Field(
+        default=None, max_length=MAX_ADMIN_DESIGNATIONS
+    )
 
     @field_validator("allowed_origins")
     @classmethod
@@ -150,6 +175,7 @@ class WidgetOut(BaseModel):
     suggested_questions: list[str]  # empty: the general suggested questions
     handover_enabled: bool
     model_profile_id: uuid.UUID | None  # None: the default profile
+    admin_designations: list[str]  # empty: sign-in never changes admin
     created_at: datetime
 
 
@@ -179,6 +205,7 @@ def _out(row: asyncpg.Record) -> WidgetOut:
         suggested_questions=list(chat.suggested_questions),
         handover_enabled=chat.handover_enabled,
         model_profile_id=row["model_profile_id"],
+        admin_designations=_clean_designations(behaviour.get("admin_designations")),
         created_at=row["created_at"],
     )
 
@@ -238,8 +265,8 @@ async def get_widget(widget_id: uuid.UUID, admin: Admin, conn: Conn) -> WidgetOu
 async def update_widget(
     widget_id: uuid.UUID, body: WidgetChange, request: Request, admin: Admin, conn: Conn
 ) -> WidgetOut:
-    """Change a widget's sites, sign-in, look, greeting, questions, handover switch or
-    AI model profile. A null name, site list or switch changes nothing."""
+    """Change a widget's sites, sign-in, look, greeting, questions, handover switch, AI
+    model profile or admin designations. A null name, site list or switch changes nothing."""
     changes: dict[str, Any] = body.model_dump(exclude_unset=True)
     columns: dict[str, Any] = {}
     behaviour: dict[str, Any] = {}
@@ -258,6 +285,8 @@ async def update_widget(
         columns["appearance"] = json.dumps(body.appearance.model_dump())
     if "model_profile_id" in changes:
         columns["model_profile_id"] = changes["model_profile_id"]
+    if changes.get("admin_designations") is not None:
+        behaviour["admin_designations"] = _clean_designations(changes["admin_designations"])
     async with conn.transaction():
         await _row(conn, widget_id)
         if columns.get("model_profile_id") is not None:
@@ -275,7 +304,14 @@ async def update_widget(
             admin.id,
             "widget.update",
             target=f"widget:{widget_id}",
-            details={"changed": sorted(set(columns) | set(behaviour))},
+            details={
+                "changed": sorted(set(columns) | set(behaviour)),
+                **(
+                    {"admin_designations": behaviour["admin_designations"]}
+                    if "admin_designations" in behaviour
+                    else {}
+                ),
+            },
         )
         row = await _row(conn, widget_id)
     forget_widget_origins(request.app)
