@@ -7,8 +7,16 @@ widget's allowed sites; the signature, issuer and expiry (tokens live at most 5 
 the `jti` hasn't been used (kept 10 minutes); the person exists, is a person and is active
 (or is created, without any roles, when `behaviour.auto_create_users` is on).
 
-**Roles and groups never come from the token**: only `sub` and `name` are read; the
-person's access comes from Lumen's own data.
+**Roles and groups never come from the token**: only `sub`, `name` and `designation` are
+read; the person's access comes from Lumen's own data.
+
+Admin by designation (pilot, decided by the user on 2026-12-24): when the widget lists
+admin designations (`behaviour.admin_designations`, set by a Lumen admin), a token whose
+`designation` is in that list (exact, case ignored) makes the person an admin at sign-in,
+marked `users.admin_by_designation`. A later sign-in with another designation takes that
+admin away again; admins made by hand (`admin_by_designation = false`) are never changed.
+A token without `designation`, or an empty list, changes nothing. Every change is audited
+(without the designation itself).
 
 Anonymous visitors (`allow_anonymous`) need no token. Each gets a hidden visitor account
 (`users.kind = 'anonymous'`, principals `{public}` only; decided by the developer on
@@ -28,6 +36,7 @@ from urllib.parse import urlsplit
 import asyncpg
 import jwt
 
+from lumen import audit
 from lumen.errors import LumenError
 from lumen.ids import uuid7
 
@@ -37,6 +46,8 @@ JTI_KEPT = timedelta(minutes=10)  # §16.2 step 3
 MAX_EMAIL = 320
 MAX_NAME = 200
 MAX_JTI = 200
+MAX_DESIGNATION = 100
+MAX_ADMIN_DESIGNATIONS = 50
 VISITOR_DOMAIN = "visitors.invalid"  # a reserved name: no real mailbox can match it
 DEFAULT_PORTS = {"http": 80, "https": 443}
 
@@ -64,6 +75,7 @@ class Widget:
     allow_anonymous: bool
     auto_create_users: bool
     signing_secret_enc: bytes
+    admin_designations: frozenset[str] = frozenset()  # case-folded
 
 
 @dataclass(frozen=True)
@@ -73,6 +85,7 @@ class HostClaims:
     email: str
     name: str | None
     jti: str
+    designation: str | None = None
 
 
 def normalise_origin(value: str | None) -> str | None:
@@ -120,7 +133,23 @@ async def load_widget(conn: asyncpg.Connection, widget_id: uuid.UUID) -> Widget 
         allow_anonymous=row["allow_anonymous"],
         auto_create_users=bool(behaviour.get("auto_create_users", False)),
         signing_secret_enc=bytes(row["signing_secret_enc"]),
+        admin_designations=fold_designations(behaviour.get("admin_designations")),
     )
+
+
+def clean_designation(value: Any) -> str | None:
+    """A designation with spaces tidied, or None if it isn't a usable text."""
+    if not isinstance(value, str):
+        return None
+    text = " ".join(value.split())
+    return text if text and len(text) <= MAX_DESIGNATION else None
+
+
+def fold_designations(values: Any) -> frozenset[str]:
+    """The stored admin designations, tidied and case-folded for matching."""
+    if not isinstance(values, list):
+        return frozenset()
+    return frozenset(d.casefold() for v in values if (d := clean_designation(v)) is not None)
 
 
 def check_origin(widget: Widget, origin: str | None) -> str:
@@ -167,7 +196,12 @@ def read_host_token(
     ):
         raise _invalid()
     clean_name = name.strip()[:MAX_NAME] if isinstance(name, str) and name.strip() else None
-    return HostClaims(email=email.strip(), name=clean_name, jti=jti)
+    return HostClaims(
+        email=email.strip(),
+        name=clean_name,
+        jti=jti,
+        designation=clean_designation(claims.get("designation")),
+    )
 
 
 def _invalid() -> WidgetSignInRefused:
@@ -222,6 +256,44 @@ async def person_for(
             "This person can't use the assistant. Ask your administrator.", {"reason": "user"}
         )
     return row["id"], row["display_name"] or claims.name, False
+
+
+async def apply_designation(
+    conn: asyncpg.Connection, widget: Widget, claims: HostClaims, user_id: uuid.UUID
+) -> bool | None:
+    """Make the person an admin, or take designation-given admin away, from the token's
+    designation. Returns the new `is_admin` when it changed, else None. Call inside the
+    sign-in transaction, after `person_for`."""
+    if not widget.admin_designations or claims.designation is None:
+        return None
+    should_be_admin = claims.designation.casefold() in widget.admin_designations
+    row = await conn.fetchrow(
+        "SELECT is_admin, admin_by_designation FROM users WHERE id = $1 FOR UPDATE", user_id
+    )
+    if row is None:
+        return None
+    if should_be_admin and not row["is_admin"]:
+        await conn.execute(
+            "UPDATE users SET is_admin = true, admin_by_designation = true WHERE id = $1",
+            user_id,
+        )
+        action = "user.admin_by_designation"
+    elif not should_be_admin and row["is_admin"] and row["admin_by_designation"]:
+        await conn.execute(
+            "UPDATE users SET is_admin = false, admin_by_designation = false WHERE id = $1",
+            user_id,
+        )
+        action = "user.admin_removed_by_designation"
+    else:
+        return None
+    await audit.write(
+        conn,
+        None,
+        action,
+        target=f"user:{user_id}",
+        details={"widget": str(widget.id)},  # no designation: personal data (AGENTS §2.6)
+    )
+    return should_be_admin
 
 
 async def new_visitor(conn: asyncpg.Connection) -> uuid.UUID:

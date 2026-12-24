@@ -1530,8 +1530,9 @@ export interface paths {
     put?: never;
     /**
      * Dismiss
-     * @description The person said "No thanks": the card closes and isn't offered again for this question; after the
-     *     second time, no more cards in this conversation (the only thing saved).
+     * @description The person said "No thanks": the card closes and isn't offered again
+     *     for this question; after the second time,
+     *     no more cards in this conversation (the only thing saved).
      */
     post: operations["dismiss_api_search_links_offers__offer_id__dismiss_post"];
     delete?: never;
@@ -2858,8 +2859,8 @@ export interface paths {
     head?: never;
     /**
      * Update Widget
-     * @description Change a widget's sites, sign-in, look, greeting, questions, handover switch or
-     *     AI model profile. A null name, site list or switch changes nothing.
+     * @description Change a widget's sites, sign-in, look, greeting, questions, handover switch, AI
+     *     model profile or admin designations. A null name, site list or switch changes nothing.
      */
     patch: operations["update_widget_api_admin_widgets__widget_id__patch"];
     trace?: never;
@@ -6575,6 +6576,8 @@ export interface components {
       handover_enabled?: boolean | null;
       /** Model Profile Id */
       model_profile_id?: string | null;
+      /** Admin Designations */
+      admin_designations?: string[] | null;
     };
     /** WidgetIn */
     WidgetIn: {
@@ -6637,6 +6640,8 @@ export interface components {
       handover_enabled: boolean;
       /** Model Profile Id */
       model_profile_id: string | null;
+      /** Admin Designations */
+      admin_designations: string[];
       /**
        * Created At
        * Format: date-time
@@ -6691,6 +6696,8 @@ export interface components {
       handover_enabled: boolean;
       /** Model Profile Id */
       model_profile_id: string | null;
+      /** Admin Designations */
+      admin_designations: string[];
       /**
        * Created At
        * Format: date-time

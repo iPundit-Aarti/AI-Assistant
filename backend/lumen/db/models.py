@@ -67,6 +67,10 @@ class User(Base):
     password_hash: Mapped[str | None] = mapped_column(Text)  # local accounts only (argon2id)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="active")
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # admin given by widget sign-in from the portal designation (pilot, migration 0026)
+    admin_by_designation: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     is_agent: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     # available | away: an agent's status in the agent console (task 10.3)
     agent_status: Mapped[str] = mapped_column(Text, nullable=False, server_default="away")

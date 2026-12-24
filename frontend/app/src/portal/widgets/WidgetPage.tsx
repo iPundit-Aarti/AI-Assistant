@@ -137,6 +137,9 @@ function SettingsForm({
   );
   const [handover, setHandover] = useState(saved.handover_enabled);
   const [profile, setProfile] = useState(saved.model_profile_id ?? "");
+  const [adminDesignations, setAdminDesignations] = useState(
+    saved.admin_designations.join("\n"),
+  );
 
   const questions = siteLines(suggestions);
   const tooManyQuestions =
@@ -167,6 +170,7 @@ function SettingsForm({
             suggested_questions: questions,
             handover_enabled: handover,
             model_profile_id: profile || null,
+            admin_designations: siteLines(adminDesignations),
           },
         }),
       ),
@@ -250,6 +254,27 @@ function SettingsForm({
                 They start without roles. Roles never come from the host app.
               </p>
             </div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="widget-admin-designations">
+              Designations that make someone an admin (optional)
+            </Label>
+            <Textarea
+              id="widget-admin-designations"
+              value={adminDesignations}
+              placeholder={"Director\nHR\nManager"}
+              aria-describedby="widget-admin-designations-help"
+              onChange={(event) => setAdminDesignations(event.target.value)}
+            />
+            <p
+              id="widget-admin-designations-help"
+              className="text-small text-muted"
+            >
+              One per line, exactly as the host app sends it (capitals don't
+              matter). At each sign-in, a listed designation makes the person an
+              admin, and another one takes that admin away again. Admins you
+              made by hand never change. Leave empty to turn this off.
+            </p>
           </div>
         </Section>
 

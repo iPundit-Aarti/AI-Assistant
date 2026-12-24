@@ -39,7 +39,8 @@ async def create_admin(
             )
         if existing is not None:
             await conn.execute(
-                "UPDATE users SET password_hash = $2, is_admin = true, status = 'active', "
+                "UPDATE users SET password_hash = $2, is_admin = true, "
+                "admin_by_designation = false, status = 'active', "
                 "display_name = coalesce($3, display_name) WHERE id = $1",
                 existing,
                 hash_password(password),
