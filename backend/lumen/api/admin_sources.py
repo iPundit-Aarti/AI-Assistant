@@ -197,6 +197,8 @@ def _check_schedule(schedule: str | None, type_: str) -> None:
         return
     if type_ == "upload":
         raise InvalidSchedule("Upload sources have nothing to sync, so they have no schedule.")
+    if type_ == "search_link":
+        raise InvalidSchedule("Search link sources store no documents, so they have no schedule.")
     if not croniter.is_valid(schedule):
         raise InvalidSchedule(f"{schedule!r} is not a cron schedule like '0 */2 * * *'.")
 
@@ -482,8 +484,11 @@ async def test_source(source_id: uuid.UUID, request: Request, admin: Admin, conn
 @router.post("/{source_id}/sync", status_code=202)
 async def sync_source(source_id: uuid.UUID, admin: Admin, conn: Conn) -> SyncOut:
     """Sync now (queued for the worker)."""
-    if await _type_of(conn, source_id) == "upload":
+    type_ = await _type_of(conn, source_id)
+    if type_ == "upload":
         raise Conflict("Upload sources have nothing to sync: upload files to them instead.")
+    if type_ == "search_link":
+        raise Conflict("Search link sources store no documents, so there is nothing to sync.")
     async with conn.transaction():
         queued = await queue_sync(conn, source_id)
         await audit.write(conn, admin.id, "source.sync", target=f"source:{source_id}")

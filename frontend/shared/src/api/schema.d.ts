@@ -1393,6 +1393,153 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/search-links": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Link Sources
+     * @description The Search link sources the person may use, by name.
+     */
+    get: operations["list_link_sources_api_search_links_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/search-links/parse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Parse Pasted Link
+     * @description Propose settings from a search link copied from the site, for the admin to edit
+     *     and confirm. Only the pasted text is read: the site is never contacted.
+     */
+    post: operations["parse_pasted_link_api_search_links_parse_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/search-links/shortcut": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Shortcut
+     * @description Typed "yes" / "search online" (only while a card is open) or "search on <site>"
+     *     (a site the person may use, by name). Anything else: `offer` is None.
+     */
+    post: operations["shortcut_api_search_links_shortcut_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/search-links/offers/{offer_id}/card": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Search Card
+     * @description One site's topic and filter step: only its own filters, options preselected from
+     *     the question by its keyword rules (else "Any"), the suggested topic and a warning
+     *     when it looks like personal data.
+     */
+    post: operations["search_card_api_search_links_offers__offer_id__card_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/search-links/offers/{offer_id}/link": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Search Link
+     * @description The link for the chosen options and topic, built by the server from the site's
+     *     template only (https, approved domains, a length cap, unknown options ignored).
+     *     Refused when the topic looks like personal data or can't be checked.
+     */
+    post: operations["search_link_api_search_links_offers__offer_id__link_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/search-links/offers/{offer_id}/opened": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Link Opened
+     * @description Record that the person opened a link of this site (no text, options or link).
+     */
+    post: operations["link_opened_api_search_links_offers__offer_id__opened_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/search-links/offers/{offer_id}/dismiss": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Dismiss
+     * @description The person said "No thanks": the card closes and isn't offered again for this question; after the
+     *     second time, no more cards in this conversation (the only thing saved).
+     */
+    post: operations["dismiss_api_search_links_offers__offer_id__dismiss_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/admin/sources": {
     parameters: {
       query?: never;
@@ -3514,6 +3661,30 @@ export interface components {
         [key: string]: string;
       };
     };
+    /** CardOut */
+    CardOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Description */
+      description: string;
+      /** Filters */
+      filters: components["schemas"]["FilterOut"][];
+      /** Languages */
+      languages: string[];
+      /** Language */
+      language: string;
+      /** Query */
+      query: string;
+      /** Warning */
+      warning: string | null;
+      /** Notice */
+      notice: string;
+    };
     /** ChatFileOut */
     ChatFileOut: {
       /**
@@ -3893,6 +4064,19 @@ export interface components {
       /** Deleted */
       deleted: number;
     };
+    /** DismissIn */
+    DismissIn: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string;
+    };
+    /** DismissOut */
+    DismissOut: {
+      /** Offers Off */
+      offers_off: boolean;
+    };
     /** DocumentDetail */
     DocumentDetail: {
       /**
@@ -4111,6 +4295,52 @@ export interface components {
       /** Embedding Model */
       embedding_model: string;
     };
+    /**
+     * Encoding
+     * @description How selected filter values become text in the link.
+     *
+     *     A group is `key~"value"_"value"`; groups are joined with `*`. The joined text is
+     *     URL-encoded `passes` times (form encoding: a space becomes `+`); a `+` made by an
+     *     earlier pass is kept. `safe_characters` are never encoded.
+     */
+    Encoding: {
+      /**
+       * Group Separator
+       * @default *
+       */
+      group_separator: string;
+      /**
+       * Value Separator
+       * @default _
+       */
+      value_separator: string;
+      /**
+       * Key Separator
+       * @default ~
+       */
+      key_separator: string;
+      /**
+       * Quote
+       * @description Empty: values are not quoted.
+       * @default "
+       */
+      quote: string;
+      /**
+       * URL-encoding passes for filters
+       * @default 2
+       */
+      passes: number;
+      /**
+       * URL-encoding passes for the query
+       * @default 1
+       */
+      query_passes: number;
+      /**
+       * Safe Characters
+       * @default *~
+       */
+      safe_characters: string;
+    };
     /** ExclusionCard */
     ExclusionCard: {
       /** Columns */
@@ -4171,6 +4401,67 @@ export interface components {
        * @default false
        */
       sensitive: boolean;
+    };
+    /** FilterDef */
+    FilterDef: {
+      /** Label */
+      label: string;
+      /** Key */
+      key: string;
+      /**
+       * Placeholder
+       * @description The template placeholder this filter fills, like value_filters.
+       * @default value_filters
+       */
+      placeholder: string;
+      /**
+       * Several options may be chosen
+       * @default false
+       */
+      multi: boolean;
+      /**
+       * Quote Values
+       * @default true
+       */
+      quote_values: boolean;
+      /**
+       * Include Key
+       * @description Off: only the values are written.
+       * @default true
+       */
+      include_key: boolean;
+      /** Options */
+      options: components["schemas"]["FilterOption"][];
+      /**
+       * Default
+       * @default []
+       */
+      default: string[];
+      /**
+       * Keyword Rules
+       * @default []
+       */
+      keyword_rules: components["schemas"]["KeywordRule"][];
+    };
+    /** FilterOption */
+    FilterOption: {
+      /** Label */
+      label: string;
+      /** Value */
+      value: string;
+    };
+    /** FilterOut */
+    FilterOut: {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /** Multi */
+      multi: boolean;
+      /** Options */
+      options: components["schemas"]["OptionOut"][];
+      /** Selected */
+      selected: string[];
     };
     /**
      * Findings
@@ -4544,6 +4835,17 @@ export interface components {
       finished_at: string | null;
     };
     /**
+     * KeywordRule
+     * @description When the question mentions one of `keywords` (case-insensitive, whole words),
+     *     the option `value` is preselected.
+     */
+    KeywordRule: {
+      /** Keywords */
+      keywords: string[];
+      /** Value */
+      value: string;
+    };
+    /**
      * LeaveMessageIn
      * @description The "leave a message" form (task 10.4): where support should answer, and the
      *     message.
@@ -4553,6 +4855,50 @@ export interface components {
       email: string;
       /** Message */
       message: string;
+    };
+    /** LinkIn */
+    LinkIn: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string;
+      /**
+       * Source Id
+       * Format: uuid
+       */
+      source_id: string;
+      /**
+       * Query
+       * @default
+       */
+      query: string;
+      /**
+       * Selections
+       * @default {}
+       */
+      selections: {
+        [key: string]: string[];
+      };
+      /** Lang */
+      lang?: string | null;
+    };
+    /** LinkOut */
+    LinkOut: {
+      /** Url */
+      url: string;
+    };
+    /** LinkSourceOut */
+    LinkSourceOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Description */
+      description: string;
     };
     /** LoginRequest */
     LoginRequest: {
@@ -4712,6 +5058,35 @@ export interface components {
       signing_secret: string;
     };
     /**
+     * OfferOut
+     * @description The same fields as the chat's `search_elsewhere` event.
+     */
+    OfferOut: {
+      /** Offer Id */
+      offer_id: string;
+      /** Prominent */
+      prominent: boolean;
+      /** Query */
+      query: string;
+      /** Warning */
+      warning: string | null;
+      /** Sources */
+      sources: components["schemas"]["LinkSourceOut"][];
+    };
+    /** OfferRef */
+    OfferRef: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string;
+      /**
+       * Source Id
+       * Format: uuid
+       */
+      source_id: string;
+    };
+    /**
      * OidcSettingsIn
      * @description What an admin saves. `client_secret`: a new secret, or None to keep the saved one.
      */
@@ -4776,6 +5151,13 @@ export interface components {
       /** Pulls */
       pulls: components["schemas"]["PullOut"][];
     };
+    /** OptionOut */
+    OptionOut: {
+      /** Label */
+      label: string;
+      /** Value */
+      value: string;
+    };
     /**
      * PageContextIn
      * @description What the host page says the person is looking at (the widget's `setContext`, task
@@ -4786,6 +5168,31 @@ export interface components {
       page?: string | null;
       /** Record Id */
       record_id?: string | null;
+    };
+    /** ParseIn */
+    ParseIn: {
+      /** Url */
+      url: string;
+    };
+    /** ParseOut */
+    ParseOut: {
+      /** Url Template */
+      url_template: string;
+      /** Approved Domains */
+      approved_domains: string[];
+      encoding: components["schemas"]["Encoding"];
+      /** Filters */
+      filters: components["schemas"]["FilterDef"][];
+      /** Default Language */
+      default_language: string;
+      /** Example Query */
+      example_query: string;
+      /** Found */
+      found: {
+        [key: string]: string[];
+      };
+      /** Notes */
+      notes: string[];
     };
     /** PendingEmbedding */
     PendingEmbedding: {
@@ -5303,6 +5710,24 @@ export interface components {
       has_provider_api_key: boolean;
       pending_embedding: components["schemas"]["PendingEmbedding"] | null;
       reembed: components["schemas"]["ReembedStatus"] | null;
+    };
+    /** ShortcutIn */
+    ShortcutIn: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string;
+      /** Text */
+      text: string;
+      /** Offer Id */
+      offer_id?: string | null;
+    };
+    /** ShortcutOut */
+    ShortcutOut: {
+      offer: components["schemas"]["OfferOut"] | null;
+      /** Source Id */
+      source_id?: string | null;
     };
     /** SkippedOut */
     SkippedOut: {
@@ -8683,6 +9108,230 @@ export interface operations {
         };
         content: {
           "application/json": unknown;
+        };
+      };
+    };
+  };
+  list_link_sources_api_search_links_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LinkSourceOut"][];
+        };
+      };
+    };
+  };
+  parse_pasted_link_api_search_links_parse_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ParseIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ParseOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  shortcut_api_search_links_shortcut_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ShortcutIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ShortcutOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  search_card_api_search_links_offers__offer_id__card_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        offer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OfferRef"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CardOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  search_link_api_search_links_offers__offer_id__link_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        offer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LinkIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LinkOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  link_opened_api_search_links_offers__offer_id__opened_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        offer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OfferRef"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  dismiss_api_search_links_offers__offer_id__dismiss_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        offer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DismissIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DismissOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

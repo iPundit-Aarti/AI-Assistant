@@ -37,6 +37,7 @@ import {
   type ChatState,
   type Handover,
   type MessageFile,
+  type SearchOffer,
   type SourceActionCard,
   NO_DESK,
   chatReducer,
@@ -90,6 +91,8 @@ export interface ChatController {
   /** Send the "leave a message" form to support (task 10.4); throws if it wasn't sent. */
   leaveMessage: (email: string, message: string) => Promise<void>;
   updateSourceAction: (card: SourceActionCard) => void;
+  /** Show (an offer) or close (null) the "Search a website" card. */
+  setSearchOffer: (offer: SearchOffer | null) => void;
 }
 
 function errorText(error: unknown): string {
@@ -284,6 +287,10 @@ export function useChat(options: ChatOptions): ChatController {
     dispatch({ type: "source-action", card });
   }, []);
 
+  const setSearchOffer = useCallback((offer: SearchOffer | null) => {
+    dispatch({ type: "search-offer", offer });
+  }, []);
+
   // Follow live updates while a person is asked for or answering.
   const following =
     conversationId !== null &&
@@ -332,6 +339,7 @@ export function useChat(options: ChatOptions): ChatController {
     cancelHuman,
     leaveMessage,
     updateSourceAction,
+    setSearchOffer,
     ensureConversation,
     send,
     regenerate,

@@ -18,13 +18,14 @@ from lumen.plugins.registry import CONNECTORS, load_plugins, make_connector
 router = APIRouter(prefix="/api/admin/connector-types", tags=["admin: sources"])
 
 Admin = Annotated[SignedIn, Depends(require_admin)]
+NO_SYNC = frozenset({"upload", "search_link"})
 HIDDEN = "x-lumen-hidden"  # a settings field the portal never shows (`lumen ingest` only)
 
 
 class ConnectorTypeOut(BaseModel):
     type: str
     display_name: str
-    can_sync: bool  # uploads receive files; every other type syncs
+    can_sync: bool  # uploads receive files, search links store nothing; the rest sync
     supports_source_permissions: bool
     settings_schema: dict[str, Any]  # JSON Schema of the non-secret settings
     secrets_schema: dict[str, Any]  # JSON Schema of the credentials (stored encrypted)
@@ -55,7 +56,7 @@ async def list_types(_: Admin) -> list[ConnectorTypeOut]:
         ConnectorTypeOut(
             type=name,
             display_name=cls.display_name,
-            can_sync=name != "upload",
+            can_sync=name not in NO_SYNC,
             supports_source_permissions=cls.supports_source_permissions,
             settings_schema=form_schema(cls.Settings),
             secrets_schema=form_schema(cls.Secrets),

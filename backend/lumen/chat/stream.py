@@ -5,10 +5,11 @@ The stream reads `start → status → token… → citations → done` (with `t
 tool calls, and `confirm_tool` when a live tool call waits for the person's Allow, task
 8.1; a cancelled call's `tool` state is `cancelled`), or ends with `error`. Before
 `citations` may come `offer_human` (a handover trigger offers a person) or `handover` (a
-person was asked for; task 10.2). Stop works within this process: `lumen serve` runs the
-app in one process (DESIGN §21). The answer is written by a background task, so it is
-finished and saved even if the caller disconnects (pilot fix 2026-12-09, for
-server-to-server callers that can't hold a long request).
+person was asked for; task 10.2). After `done` may come `search_elsewhere` (Search link
+sources the person may open in their browser, pilot 2026-12-24). Stop works within this
+process: `lumen serve` runs the app in one process (DESIGN §21). The answer is written
+by a background task, so it is finished and saved even if the caller disconnects (pilot
+fix 2026-12-09, for server-to-server callers that can't hold a long request).
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from lumen.chat.turn import (
     Forwarded,
     HandoverOffered,
     HandoverStarted,
+    SearchElsewhere,
     Started,
     Status,
     ToolConfirm,
@@ -148,6 +150,19 @@ def event_for(event: TurnEvent) -> list[str]:
         return [sse("offer_human", {"reason": event.reason})]
     if isinstance(event, HandoverStarted):
         return [sse("handover", {"state": "waiting_for_agent", "reason": event.reason})]
+    if isinstance(event, SearchElsewhere):
+        return [
+            sse(
+                "search_elsewhere",
+                {
+                    "offer_id": event.offer_id,
+                    "prominent": event.prominent,
+                    "query": event.query,
+                    "warning": event.warning,
+                    "sources": event.sources,
+                },
+            )
+        ]
     done: AnswerDone = event
     return [
         sse("citations", done.citations),

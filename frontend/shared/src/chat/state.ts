@@ -55,6 +55,20 @@ export interface ChatMessage {
   /** Why a person is offered (placeholder until task 10.2). */
   offerHuman: string | null;
   sourceAction: SourceActionCard | null;
+  /** "Search a website too?" after this answer (pilot 2026-12-24); not saved. */
+  searchOffer: SearchOffer | null;
+}
+
+/** The `search_elsewhere` event: a card tied to this person and conversation. */
+export interface SearchOffer {
+  offer_id: string;
+  prominent: boolean;
+  query: string;
+  warning: string | null;
+  sources: { id: string; name: string; description: string }[];
+  /** Typed "yes" / "search on <site>": open past the question, at this site if set. */
+  open?: boolean;
+  sourceId?: string | null;
 }
 
 /** Who handles the conversation (task 10.3): the assistant (`bot`), nobody yet
@@ -109,7 +123,9 @@ export type ChatAction =
       sentTo?: string | null;
     }
   | { type: "incoming"; message: ChatMessage }
-  | { type: "source-action"; card: SourceActionCard };
+  | { type: "source-action"; card: SourceActionCard }
+  /** Show (an offer) or close (null) the "Search a website" card on the last answer. */
+  | { type: "search-offer"; offer: SearchOffer | null };
 
 export const BOT: Handover = { state: "bot", agentName: null };
 export const NO_DESK: Desk = { info: null, nobody: null, sentTo: null };
@@ -136,6 +152,7 @@ function message(
     confirmTool: null,
     offerHuman: null,
     sourceAction: null,
+    searchOffer: null,
     ...fields,
   };
 }
@@ -203,6 +220,34 @@ function record(data: unknown): Record<string, unknown> {
   return typeof data === "object" && data !== null && !Array.isArray(data)
     ? (data as Record<string, unknown>)
     : {};
+}
+
+/** Put the card on the last answer (finished or not), or close it with null. */
+function withSearchOffer(
+  state: ChatState,
+  offer: SearchOffer | null,
+): ChatState {
+  let index = -1;
+  for (let i = state.messages.length - 1; i >= 0; i -= 1)
+    if (state.messages[i]?.role === "assistant") {
+      index = i;
+      break;
+    }
+  if (index < 0) {
+    if (!offer) return state;
+    const id = `search-${offer.offer_id}`;
+    return {
+      ...state,
+      messages: [
+        ...state.messages,
+        message({ id, role: "assistant", searchOffer: offer }),
+      ],
+    };
+  }
+  const messages = state.messages.map((m, i) =>
+    i === index ? { ...m, searchOffer: offer } : m,
+  );
+  return { ...state, messages };
 }
 
 function applyEvent(state: ChatState, { event, data }: SseEvent): ChatState {
@@ -279,6 +324,16 @@ function applyEvent(state: ChatState, { event, data }: SseEvent): ChatState {
         }),
         false,
       );
+    case "search_elsewhere": // comes after `done`: the answer is never delayed
+      return withSearchOffer(state, {
+        offer_id: String(fields.offer_id ?? ""),
+        prominent: fields.prominent === true,
+        query: String(fields.query ?? ""),
+        warning: typeof fields.warning === "string" ? fields.warning : null,
+        sources: Array.isArray(fields.sources)
+          ? (fields.sources as SearchOffer["sources"])
+          : [],
+      });
     case "error":
       return updateAnswer(
         state,
@@ -466,6 +521,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         },
       };
     }
+    case "search-offer":
+      return withSearchOffer(state, action.offer);
     case "source-action": {
       const id = action.card.action_id;
       const exists = state.messages.some((m) => m.id === id);

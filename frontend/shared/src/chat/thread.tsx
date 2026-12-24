@@ -49,6 +49,7 @@ import {
 } from "./client";
 import { ConsentPrompt } from "./consent";
 import { GrowingTextarea } from "./grow";
+import { SEARCH_SHORTCUT, searchShortcut } from "./search-link";
 import { selectSourceFiles } from "./source-files";
 import { HandoverBar } from "./handover";
 import { MessageView, fileSize } from "./messages";
@@ -550,6 +551,30 @@ export function ChatThread({
           return;
         }
       }
+      // "yes" / "search online" (while a card is open) or "search on <site>".
+      if (files.length === 0 && SEARCH_SHORTCUT.test(text)) {
+        const open = [...state.messages]
+          .reverse()
+          .find((m) => m.searchOffer)?.searchOffer;
+        try {
+          const conversationId = await ensureConversation();
+          const result = await searchShortcut(
+            conversationId,
+            text,
+            open?.offer_id ?? null,
+          );
+          if (result.offer) {
+            chat.setSearchOffer({
+              ...result.offer,
+              open: true,
+              sourceId: result.source_id ?? null,
+            });
+            return;
+          }
+        } catch {
+          // Not a shortcut after all: ask it as a question.
+        }
+      }
       await send(text, files);
     },
     onCancel: stop,
@@ -598,6 +623,7 @@ export function ChatThread({
                       isAdmin={isAdmin}
                       conversationId={chat.conversationId}
                       onSourceActionUpdate={chat.updateSourceAction}
+                      onCloseSearchOffer={() => chat.setSearchOffer(null)}
                       onAskAboutAttachments={async (response) => {
                         if (!response.text) return;
                         await send(
